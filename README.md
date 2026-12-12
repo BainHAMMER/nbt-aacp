@@ -233,9 +233,17 @@ How to get there:
 
 ## Troubleshooting
 
-**Holding <kbd>BACK</kbd> does nothing.** Check that REMOTE_HMI and TERMINAL_UI are active in the HU_NBT coding. Some units only
-showed it after 6NR was added to the vehicle order. If it stopped working after a crash or a coding change, run
-**Install / Update** again.
+**There's no CarPlay / Android Auto in Multimedia, and holding <kbd>BACK</kbd> does nothing.** CarPlay / Android Auto
+isn't running at all. Check that:
+- REMOTE_HMI and TERMINAL_UI are active in the HU_NBT coding. Some units only showed it after 6NR was added to the
+  vehicle order.
+- you restarted the head unit after installing.
+- the 2-minute check after the first start wasn't cut short.
+
+If none of that helps, or it stopped working after a crash or a coding change, run **Install / Update** again.
+
+**CarPlay / Android Auto is in Multimedia, but holding <kbd>BACK</kbd> does nothing.** Check that **Hold BACK button to
+open CarPlay / Android Auto** is ticked in the [Settings](#settings).
 
 **CarPlay keeps going connected / disconnected, or the Trust prompt disappears.** Most of the time it's the cable, a
 dirty port on the phone or not enough power. Use a good data cable straight into the NBT's USB port, without adapters.
