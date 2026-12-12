@@ -156,7 +156,8 @@ What owners reported, as of 2026-12-12. Add yours in [Compatibility Reports](../
 
 ## Usage
 
-There's no CarPlay / Android Auto entry in the iDrive menu. You open it by holding <kbd>BACK</kbd>.
+Open it from <kbd>MENU</kbd> → **Multimedia** → **CarPlay / Android Auto** (it takes the place of BMW's Online
+Entertainment row), or just hold <kbd>BACK</kbd> on any iDrive screen.
 
 | Button | On an iDrive screen | While CarPlay / Android Auto is open |
 |---|---|---|
@@ -176,7 +177,7 @@ How to get there:
 
 1. Hold <kbd>BACK</kbd> until the CarPlay / Android Auto screen shows up.
 2. While it's on screen, press <kbd>OPTION</kbd>.
-3. Choose **CarPlay Settings** (or **Android Auto Settings**).
+3. Choose **Settings**.
 
 **Settings**
 
