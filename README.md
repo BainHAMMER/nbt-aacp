@@ -175,7 +175,8 @@ It also opens by itself the first time a phone connects after the car starts. Wi
 
 How to get there:
 
-1. Hold <kbd>BACK</kbd> until the CarPlay / Android Auto screen shows up.
+1. Open the CarPlay / Android Auto screen: hold <kbd>BACK</kbd>, or go to <kbd>MENU</kbd> → **Multimedia** →
+   **CarPlay / Android Auto**.
 2. While it's on screen, press <kbd>OPTION</kbd>.
 3. Choose **Settings**.
 
