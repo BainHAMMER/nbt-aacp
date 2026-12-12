@@ -198,6 +198,9 @@ How to get there:
 > These options are experimental. The defaults are set up for the best experience, so leave them alone unless you
 > have a reason to change them. Options marked **\*** only take effect after the NBT reboots.
 
+<details>
+<summary><b>Show all advanced options</b></summary>
+
 | Option | What it does | Default |
 |---|---|---|
 | Open when connected | When it opens by itself: never, for the first phone after the car starts (At startup), or every time a phone connects (Always). | At startup |
@@ -225,6 +228,8 @@ How to get there:
 | Android Auto DPI | Size of Android Auto's text and icons, 100 to 200. Changing it reconnects the phone. | 150 |
 | Reset | Puts every option back to its default (asks first). | |
 | Reboot | Restarts the NBT (asks first). | |
+
+</details>
 
 ## Troubleshooting
 
