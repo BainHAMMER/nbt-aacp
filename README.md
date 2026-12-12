@@ -165,7 +165,7 @@ Entertainment row), or just hold <kbd>BACK</kbd> on any iDrive screen.
 | <kbd>BACK</kbd>, short press | Back, as usual | Back inside the phone, like the phone's own back button |
 | <kbd>MENU</kbd> | iDrive's main menu, as usual | Goes to iDrive's main menu. The phone keeps running |
 | <kbd>MEDIA</kbd>, <kbd>COM</kbd>, <kbd>NAV</kbd> | As usual | Go to that iDrive screen. The phone keeps running |
-| <kbd>OPTION</kbd> | As usual | Opens the CarPlay / Android Auto settings |
+| <kbd>OPTION</kbd> | As usual | Opens the option panel with **Settings** |
 | Controller: turn, tilt, push | As usual | Moves around the phone's screen |
 
 It also opens by itself the first time a phone connects after the car starts. Without a phone plugged in, holding
