@@ -292,10 +292,8 @@ If the same error keeps coming back, click **Save diagnostic logs** and attach t
   ([docs/WIRELESS.md](docs/WIRELESS.md)). Wireless CarPlay needs the bridge board instead.
 - CarPlay calls go through the car's own call audio without Bluetooth by default, and the <kbd>PHONE</kbd> key shows the
   iPhone's recent calls in the instrument cluster ([docs/CARPLAY.md](docs/CARPLAY.md),
-  [docs/CLUSTER-LISTS.md](docs/CLUSTER-LISTS.md)). This hasn't been tried in a car yet. If calls don't work, tick
-  **Maintain Bluetooth** (Advanced) to keep them on Bluetooth.
-- After changing the picture mode or the decoder, the picture comes back only after a system restart (the iDrive page
-  asks for it).
+  [docs/CLUSTER-LISTS.md](docs/CLUSTER-LISTS.md)). If calls don't work for you, tick **Always keep telephone connected
+  via Bluetooth \*** in Advanced to keep them on Bluetooth (after a reboot).
 
 ## Reporting problems
 
