@@ -887,10 +887,11 @@ static struct bp* info_plist(void)
     area = bp_add(list, bp_dict());
     {
         const int vh = g_opt.view_height > 0 && g_opt.view_height <= g_opt.height ? g_opt.view_height : g_opt.height;
+        const int mini = g_opt.mini && g_opt.width == 1280 ? 40 : 0;   /* "Enable MINI screen": 1200 wide, 40 px in */
         bp_set(area, "viewAreaIndex", bp_int(0));
-        bp_set(area, "widthPixels", bp_int(g_opt.width));
+        bp_set(area, "widthPixels", bp_int(g_opt.width - 2 * mini));
         bp_set(area, "heightPixels", bp_int(vh));
-        bp_set(area, "originXPixels", bp_int(0));
+        bp_set(area, "originXPixels", bp_int(mini));
         bp_set(area, "originYPixels", bp_int(0));
         bp_set(area, "viewAreaTransitionControl", bp_int(0));
         bp_set(area, "viewAreaStatusBarEdge", bp_int(0));

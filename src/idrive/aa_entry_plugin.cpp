@@ -186,7 +186,9 @@ unsigned holdText(unsigned text) {
 //       software decoder, and nbt_cluster shows them beside the arrow while a route is guided, live, Rainer Tok's;
 //       greyed out while the arrows are off; 2026-12-14),
 //       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
-//       [x] Use entire display width * (no split800), [ ] Decode picture from device in software * (decoder.sw),
+//       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
+//       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
+//       boot.sh drops split800), [ ] Decode picture from device in software * (decoder.sw),
 //       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
 //       (decoder.showfps), [ ] Prefer rounded corners in CarPlay / Android Auto (carplay.rounded, from the next
 //       connection; it only changes CarPlay), [ ] Charge iPhone with 500 mA (if CarPlay keeps reconnecting)
@@ -281,14 +283,15 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlagSpeedLimit, kFlag500mA, kFlags };
+            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
-                                     "hud-lanes","nav-street-name","decoder.speedlimit","carplay.500ma"};
+                                     "hud-lanes","nav-street-name","decoder.speedlimit","carplay.500ma",
+                                     "mini-screen"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -326,7 +329,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
                     {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
                     {2007,2008,kFlagStreetName,true},{2010,2011,kFlagSpeedLimit,true},
-                    {2601,2602,kFlag500mA,true}};
+                    {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there: "Steering wheel button shows Favourites first" while Bluetooth
 // is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster / HUD arrows are off

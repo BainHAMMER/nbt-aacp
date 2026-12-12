@@ -47,6 +47,9 @@
       <!-- "Prefer rounded corners" (Advanced, 2026-12-03): off by default (square corners), flag carplay.rounded, read
            by nbt_carplay at each connection (CarPlay only: Android Auto has no such request here) -->
       <raAction id="736"/>
+      <!-- "Enable MINI screen" (Advanced): off by default, flag mini-screen: the phone draws 1200x480 in the middle
+           (the MINI's round display), from the next connection -->
+      <raAction id="2701"/>
       <!-- "Maintain Bluetooth" (Advanced, 2026-12-03): off by default (user 2026-12-03), flag maintain-bt-on when ticked,
            read by boot.sh at the next boot (unticked: the CarPlay-only call mode, no natp shim) -->
       <raAction id="737"/>
@@ -254,6 +257,7 @@
       <raBoolModel id="2005"/>
       <raBoolModel id="2008"/>
       <raBoolModel id="2011"/>
+      <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
       <raBoolModel id="1021"/>
@@ -378,6 +382,7 @@
           <checkbox id="2009" action="2010" model="2011" text="Phone map speed limit (may differ from car's sign)"/>
           <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
           <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
+          <checkbox id="2700" action="2701" model="2702" text="Enable MINI screen"/>
           <checkbox id="831" action="721" model="796" text="Decode picture from device in software *"/>
           <checkbox id="832" action="722" model="797" text="Limit display rate to 30 FPS *"/>
           <checkbox id="833" action="723" model="798" text="Show frame rate overlay"/>

@@ -262,6 +262,7 @@ A long BACK or "Open when connected" (ConnectedDrive -> **CarPlay / Android Auto
 | Advanced > Color scheme: Automatic / Day / Night | `color-scheme` = `day` / `night` (none: Automatic, by the headlights) | Automatic | Android Auto's session (night mode, every second); nbt_carplay (`setNightMode`, every second) |
 | Settings > Display Trip / Vehicle overlay | `panel-at-start` | unticked | nbt_decoder, every session start; the plugin also shows / hides it at once (`/fs/ram3/nbt-aa-panel-off`) |
 | Advanced > Use entire display width for CarPlay / Android Auto * | `split800` when unticked | ticked | boot.sh |
+| Advanced > Enable MINI screen | `mini-screen` | unticked | nbt_carplay (view area 1200x480 at x 40, no safe area), native_service (Android Auto insets `0,240,40,40` at 1280x720), nbt_decoder (trip box and frame rate 40 px in), boot.sh (removes `split800`); full width only, from the next connection (peppearci, JayJay PR #149; CarPlay car-tested on a MINI F56 as a binary patch, Android Auto not) |
 | Advanced > Decode picture from device in software * | `decoder.sw` | unticked | boot.sh |
 | Advanced > Limit display rate to 30 FPS * | `decoder.30fps` (the phone is asked for 30 fps) | unticked | boot.sh |
 | Advanced > Show frame rate overlay | `decoder.showfps` | unticked | nbt_decoder, every second (shows decoded stream resolution and frame rate on one line, e.g. `1280x720  55 fps`, `1280x480  30 fps`) |

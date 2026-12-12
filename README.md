@@ -218,6 +218,7 @@ How to get there:
 | Always mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
 | Use large Trip / Vehicle overlay | A bigger trip box. | Off |
 | Use entire display width for CarPlay / Android Auto \* | Off: a narrower picture that leaves room for iDrive's split screen. | On |
+| Enable MINI screen | For the MINI's round display: the phone draws 1200x480 in the middle with 40 px black on each side, from the next connection (full width only; turns split screen off at the next start). | Off |
 | Decode picture from device in software \* | Decodes the picture with the NBT's processor instead of its video chip. | Off |
 | Limit display rate to 30 FPS \* | Asks the phone for 30 frames per second instead of up to 60. | Off |
 | Show frame rate overlay | Shows the picture's size and frame rate on screen. | Off |

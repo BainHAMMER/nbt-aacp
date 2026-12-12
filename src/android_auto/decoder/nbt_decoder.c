@@ -1241,6 +1241,10 @@ static void sub_mixer(int w, int h, int buf_w, int out_h)
     say("panel: the stream's mixer %p replaced by %p (1 layer, %dx%d)", old, mixer, w, h);
 }
 
+/* "Enable MINI screen" (mini-screen, read with the box by panel_geometry): the phone's picture starts this far in from
+ * each side of the full-width window */
+static int g_mini;
+
 /* the box's size and place from decoder.panelsize (read again every second by panel_policy, so "Use large info overlay" in
  * iDrive's menu applies at once): "full" = the full box, anything else = small (two pages); the old "trip" / "car"
  * (one page each) are still understood */
@@ -1264,6 +1268,8 @@ static void panel_geometry(void)
             x = g_lay.left ? in : fw - in - g_panel.w;
             y = PANEL_Y + ALT_TRIP_DROP;
         }
+        g_mini = g_opt.width == 1280 && access(RT_DIR "/mini-screen", F_OK) == 0 ? 40 : 0;
+        x += x + g_panel.w / 2 < fw / 2 ? g_mini : -g_mini;   /* towards the middle, into the picture */
         g_sub.x = (int)read_number(RT_DIR "/decoder.panelx", x);
         g_sub.y = (int)read_number(RT_DIR "/decoder.panely", y);
     }
@@ -1784,7 +1790,7 @@ static void fps_draw(int value, int w, int h)
  * overlay position" */
 static int fps_x(void)
 {
-    return g_lay.right ? FPS_X : g_lay.bar + FPS_X;
+    return (g_lay.right ? FPS_X : g_lay.bar + FPS_X) + g_mini;
 }
 
 static int fps_y(void)
