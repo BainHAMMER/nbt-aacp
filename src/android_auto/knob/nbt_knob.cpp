@@ -118,6 +118,7 @@
 // knob.log: every line begins with the time since the head unit started (log_stamp.hpp). Off for --trace (those lines
 // carry their own time) and for --probe.
 #include "log_stamp.hpp"
+#include "call_after_ring.hpp"
 #define printf stamped
 
 namespace {
@@ -1448,9 +1449,10 @@ struct TelFocus {
     volatile bool ours;                 // its connection counts as ours (see above)
     volatile bool inTable;              // MOST thread: its connection is in 100E's table
     volatile int startAudio, setAudible, stopAudio, error;   // DSI thread: infos for this pair since the request
+    long long releasedMs, goneMs;       // its last ReleaseFocus; when its connection left the table after that
 };
-TelFocus g_telRing = { "ring", 0x80, 0x01, 0, 0, 0, false, false, 0, 0, 0, 0 };
-TelFocus g_telCall = { "call", 0x15, 0x01, 0, 0, 0, false, false, 0, 0, 0, 0 };
+TelFocus g_telRing = { "ring", 0x80, 0x01, 0, 0, 0, false, false, 0, 0, 0, 0, 0, 0 };
+TelFocus g_telCall = { "call", 0x15, 0x01, 0, 0, 0, false, false, 0, 0, 0, 0, 0, 0 };
 
 uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -1573,6 +1575,7 @@ void telHave(const char* line) {
 bool telFocusUp(TelFocus& f) {
     f.regId = ++g_amRegNext;
     f.startAudio = f.setAudible = f.stopAudio = f.error = 0;
+    f.goneMs = 0;
     pthread_mutex_lock(&g_amMx);
     bool ok = g_am.attached();
     for (uint32_t k = 0; ok && k < 8; ++k) {
@@ -1602,7 +1605,7 @@ void telFocusDown(TelFocus& f, const char* why) {
     printf("[Tel] %s down (%s)\n", f.name, why);
     amSend(3, f, false, "ReleaseFocus");
     f.step = 4;
-    f.at = nowMs();
+    f.at = f.releasedMs = nowMs();
 }
 
 // main thread: one focus's progress; returns 1 when it came up now, -1 when it failed now, 0 otherwise
@@ -1618,7 +1621,7 @@ int telFocusStep(TelFocus& f) {
         return 0;
     }
     if (f.step == 0) {
-        if (f.ours && !f.inTable) f.ours = false;   // our connection has left the table
+        if (f.ours && !f.inTable) { f.ours = false; f.goneMs = now; }   // our connection has left the table
         return 0;
     }
     if (f.error) { telFocusDown(f, "ErrorAudio"); return -1; }
@@ -1725,7 +1728,20 @@ void telIfNeeded() {
     }
     if (wantScenario) {
         const long long now = nowMs();
-        if (!g_nadHeld && !g_telFailed && g_telRing.step == 0) {   // the ring's focus is gone first
+        // after a ring: its focus released and its connection 093 out of the car's table first, or natp's call path
+        // stays silent for the whole call (call_after_ring.hpp)
+        const bool ringGone = callring::mayStart(g_telRing.step, g_telRing.ours, g_telRing.releasedMs,
+                                                 g_telRing.goneMs, now);
+        static bool ringWaitSaid = false;
+        if (!g_nadHeld && !g_telFailed && g_telRing.step == 0 && !ringGone && !ringWaitSaid) {
+            ringWaitSaid = true;
+            printf("[Tel] call: the ring's connection 093 is still in the table: natp's call path waits for it\n");
+        }
+        if (!g_nadHeld && !g_telFailed && ringGone) {
+            if (ringWaitSaid)
+                printf("[Tel] call: natp's call path asked %lld ms after the ring's release (%s)\n",
+                       now - g_telRing.releasedMs, g_telRing.ours ? "093 still in the table: given up" : "093 gone");
+            ringWaitSaid = false;
             g_nadHeld = true;            // kTelHeld before the request
             telHeldWrite();
             if (!hfSendScenario(3, kNadScenario, true, "the call path")) {
