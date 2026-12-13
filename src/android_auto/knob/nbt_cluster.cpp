@@ -420,7 +420,7 @@ std::vector<uint8_t> forCluster(uint16_t fkt, const std::vector<uint8_t>& data) 
 void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
     if (g_outCluster || !g_hudDev) sendTo(kKombi, 0, fkt, forCluster(fkt, data), tx, true);
     if (g_hudDev && g_outHud && g_hudCollect && fkt == 0x21D && data.size() >= 6 &&
-        (((data[0] << 8) | data[1]) == kDraw || ((data[0] << 8) | data[1]) == kOther)) {
+        ((unsigned)((data[0] << 8) | data[1]) == kDraw || (unsigned)((data[0] << 8) | data[1]) == kOther)) {
         g_hudHeld.push_back(data);   // mapped and sent by hudFlush()
         return;
     }
