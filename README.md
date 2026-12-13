@@ -208,7 +208,7 @@ How to get there:
 | Driver side | Which side the CarPlay dock and the Android Auto bar sit on. Automatic is the left side for now. | Automatic |
 | Color scheme | Light or dark maps. Automatic follows the headlights. | Automatic |
 | Trip / Vehicle overlay position | Which side the trip box sits on. | Right |
-| Audio source \* | Which of the car's sources plays the phone's sound: F3 (Online Entertainment) or F6. Try F6 if CarPlay / Android Auto plays no music in your car (see [Troubleshooting](#troubleshooting)). | F3 |
+| Audio source \* | Which of the car's sources plays the phone's sound: F3 (Online Entertainment) or F6. Try F6 only if CarPlay / Android Auto plays no music in your car (see [Troubleshooting](#troubleshooting)). | F3 |
 | Forward to CarPlay / Android Auto | While a phone is connected, <kbd>MEDIA</kbd>, <kbd>TEL</kbd> or <kbd>NAV</kbd> open the phone's music, phone or navigation app instead of iDrive's. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
 | Logging > Enable persistent logging \* | Keeps the logs after a restart, for bug reports (up to 20 MB). | Off |
 | Resume playback when connected | When the phone connects, the car switches to its sound and starts playing. | On |
@@ -260,7 +260,9 @@ on, the arrow is in the HUD; off, in the cluster. A line like `0.63,60,51` in th
 moves and sizes it.
 
 **No music, but calls and navigation prompts work.** Some cars play nothing on the F3 source. Set **Audio source** to
-**F6** in the advanced settings and restart the head unit.
+**F6** in the advanced settings and restart the head unit. F6 is a workaround: the sound may not come back after the
+parking display, and rear-seat entertainment does not get it. Seen so far on NBT\_B13322A; we are working on making F3
+play there ([discussion #45](https://github.com/valinet/nbt-aacp/discussions/45)).
 
 **CarPlay or Android Auto doesn't come back after reversing.** A known problem that's still being worked on. Hold <kbd>BACK</kbd>
 to open it again.
@@ -348,6 +350,9 @@ put it on the car and reboot the head unit).
   ([Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)).
 - The project this fork is based on: [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto).
 - The CarPlay USB route follows [xcertplay](https://github.com/shilapi/xcertplay).
+- Advanced > Audio source (F6 for cars with no music on F3): Snaggly
+  ([discussion #14](https://github.com/valinet/nbt-aacp/discussions/14)).
+- 6WA head-up display mirror: Tobias-vdp-mlm ([discussion #38](https://github.com/valinet/nbt-aacp/discussions/38)).
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for private and other noncommercial use,
 **no commercial use**. CarPlay (`nbt_carplay`), the decoder (`nbt_decoder`) and the other files listed in
