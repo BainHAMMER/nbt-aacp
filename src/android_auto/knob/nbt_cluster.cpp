@@ -139,7 +139,7 @@ volatile unsigned g_hudErrStreak = 0, g_hudAcks = 0, g_hudErrs = 0;
 // hud.on fields 5-7: scale in percent (or "auto"), dx, dy in HUD pixels. auto = from the HUD's ImageGetSize answer for
 // 0x1F when it is smaller than the cluster's plane, else fitted for 176 x 116 (hudXf below; the box is the 6WB style's,
 // cluster_arrows.hpp).
-int g_hudScale = -1, g_hudDx = 0, g_hudDy = 0;       // -1 = auto
+int g_hudPct = -1, g_hudDx = 0, g_hudDy = 0;         // -1 = auto
 volatile int g_hudPlaneW = 0, g_hudPlaneH = 0;       // the HUD's 0x1F size (ImageGetSize), 0 = not known yet
 volatile int g_hudLaneW = 0, g_hudLaneH = 0;         // the HUD's 0x23 size
 // where the arrows lie in the cluster's plane: the 6WB style's box (cluster_arrows.hpp), so the two cannot drift apart
@@ -151,7 +151,7 @@ struct Xf { double s, dx, dy; };
 // a size answer the same is computed for 176 x 116.
 Xf hudXf() {
     Xf x;
-    if (g_hudScale > 0) { x.s = g_hudScale / 100.0; x.dx = g_hudDx; x.dy = g_hudDy; return x; }
+    if (g_hudPct > 0) { x.s = g_hudPct / 100.0; x.dx = g_hudDx; x.dy = g_hudDy; return x; }
     int w = g_hudPlaneW, h = g_hudPlaneH;
     if (w < 40 || h < 40) { w = 176; h = 116; }
     const double top = h * 0.28, bw = w - 10, bh = h - 5 - top;
@@ -166,7 +166,7 @@ void hudConfig() {
     unsigned dev = kKombi, inst = 2; int bmp = 0, dx = 0, dy = 0;
     char line[120] = "", mode[16] = "both", scale[16] = "auto";
     if (fgets(line, sizeof(line), f)) sscanf(line, "%x %x %d %15s %15s %d %d", &dev, &inst, &bmp, mode, scale, &dx, &dy);
-    g_hudScale = atoi(scale) >= 20 && atoi(scale) <= 200 ? atoi(scale) : -1;
+    g_hudPct = atoi(scale) >= 20 && atoi(scale) <= 200 ? atoi(scale) : -1;
     g_hudDx = dx; g_hudDy = dy;
     line[strcspn(line, "\r\n")] = 0;
     fclose(f);
@@ -176,7 +176,7 @@ void hudConfig() {
     printf("[hud] mirror ON: commands to 82/%02X at 0x%04X, bitmaps %s, mode %s\n", g_hudInst, g_hudDev,
            g_hudBitmaps ? "on" : "off", g_hudMode == kModeHud ? "hud (cluster free)" : g_hudMode == kModeAuto ?
            "auto (HUD while it answers, else cluster)" : "both");
-    if (g_hudScale > 0) printf("[hud] arrows on the HUD: %d %%, moved %d/%d (hud.on)\n", g_hudScale, g_hudDx, g_hudDy);
+    if (g_hudPct > 0) printf("[hud] arrows on the HUD: %d %%, moved %d/%d (hud.on)\n", g_hudPct, g_hudDx, g_hudDy);
     else printf("[hud] arrows on the HUD: automatic (lower 72 %% of the HUD's plane, 176 x 116 until it answers)\n");
 }
 // car 2026-11-30: the HUD terminal answers only about every 1.2 s at the most (114-134 answers a minute for ~3 probes a
