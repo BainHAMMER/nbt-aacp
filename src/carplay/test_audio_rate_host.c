@@ -235,6 +235,18 @@ static void exact_checks(void)
     check(k == out && g_duck == 1.0, what);
     bad = first_off(g_in3, N / 2 + 2000, N / 2 + 4000, 1.0) == N / 2 + 4000;
     check(!bad, "during the prompt the music is ducked (not bit for bit)");
+    {   /* the prompt ends at 0.75 s; the duck takes 0.41 s back up from x0.25: 0.82-0.91 s is the music alone, lower */
+        double e_out = 0.0, e_in = 0.0;
+        for (k = 36000; k < 40000; ++k) {
+            const double ol = g_big[MULTI_CHANNELS * k], orr = g_big[MULTI_CHANNELS * k + 1];
+            const double il = g_in3[2 * (k - 1)], ir = g_in3[2 * (k - 1) + 1];
+            e_out += ol * ol + orr * orr;
+            e_in += il * il + ir * ir;
+        }
+        snprintf(what, sizeof(what), "the duck coming back up after the prompt (0.82-0.91 s): the music %.1f dB down",
+                 10.0 * log10(e_out / e_in));
+        check(e_out < 0.5 * e_in && e_out > 0.01 * e_in, what);
+    }
 
     /* 8. the level setting to +3 dB and back to 0: bit for bit again (the gain's glide ends on 1.0 exactly) */
     fresh(MULTI_RATE);

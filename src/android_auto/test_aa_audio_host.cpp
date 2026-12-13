@@ -166,6 +166,17 @@ int main() {
              g_duck);
     check(k == made && g_duck == 1.0, what);
     check(firstOff(out, want, 23000, 25000) < 25000, "during the prompt the music is ducked / mixed (not bit for bit)");
+    {   // the prompt ends near 0.72 s; the duck takes 0.41 s back up from x0.25: 0.82-0.91 s is the music alone, lower
+        double eOut = 0.0, eIn = 0.0;
+        for (unsigned j = 36000; j < 40000; ++j) {
+            const double ol = out[(size_t)j * kMultiChannels], orr = out[(size_t)j * kMultiChannels + 1];
+            eOut += ol * ol + orr * orr;
+            eIn += (double)want[2 * j] * want[2 * j] + (double)want[2 * j + 1] * want[2 * j + 1];
+        }
+        snprintf(what, sizeof(what), "the duck coming back up after the prompt (0.82-0.91 s): the music %.1f dB down",
+                 10.0 * log10(eOut / eIn));
+        check(eOut < 0.5 * eIn && eOut > 0.01 * eIn, what);
+    }
 
     // 3. the level to +3 dB and back to 0 dB: bit for bit again (the glide ends on 1.0 exactly)
     fresh();
@@ -224,6 +235,22 @@ int main() {
         }
         check(rest, "AA limiter at 0 dB: the crossover rests (no work, state 0), every sample as it came");
         check(held, "AA limiter to +3 dB: the gain held at 1 for the crossover's 960 frames from rest, then rising");
+
+        // below 0 dB (-6 dB: x 2053 / 4096): after the glide each sample times the gain, rounded
+        GainLimiter low;
+        low.reset(1.0);
+        bool scaled = true;
+        g_seed = 77;
+        for (unsigned i = 0; i < 24000; ++i) {
+            const int x = noise();
+            int l = x, r = -x;
+            low.process(l, r, 2053);
+            const double v = x * (2053.0 / 4096.0);
+            const int w = (int)(v >= 0.0 ? v + 0.5 : v - 0.5);
+            if (i >= 16000) scaled = scaled && l == w && r == -w;
+        }
+        check(scaled && low.gainSmooth == 2053.0 / 4096.0, "AA limiter at -6 dB: every sample x 0.50122, rounded (after "
+              "the glide)");
     }
 
     printf("%d checks, %d failed\n", g_checks, g_failed);
