@@ -207,6 +207,25 @@ int main() {
         check(fabs(level) < 0.01 && rest < -85.0 && g_acked[8] + 6 >= p.size() * 2 && g_acked[8] <= p.size() * 2, what);
     }
 
+    // 6. the limiter's crossover only where it is used (2026-12-13; it ran all the time): at 0 dB it rests and every
+    // sample passes; to +3 dB the gain holds at 1 for its 960 frames from rest, then rises
+    {
+        GainLimiter lim;
+        lim.reset(1.0);
+        bool rest = true, held = true;
+        g_seed = 31;
+        for (unsigned i = 0; i < 24000 + 960 + 10; ++i) {
+            const int x = noise() / 4;
+            int l = x, r = x;
+            lim.process(l, r, i < 24000 ? 4096 : 5786);
+            if (i < 24000) rest = rest && lim.ll1 == 0.0 && lim.lh1 == 0.0 && lim.warm == 0 && l == x && r == x;
+            else if (i < 24000 + 960) held = held && lim.gainSmooth == 1.0;
+            else if (i == 24000 + 961) held = held && lim.gainSmooth > 1.0;
+        }
+        check(rest, "AA limiter at 0 dB: the crossover rests (no work, state 0), every sample as it came");
+        check(held, "AA limiter to +3 dB: the gain held at 1 for the crossover's 960 frames from rest, then rising");
+    }
+
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -284,6 +284,43 @@ static void no_click_check(void)
     check(jump <= 1700, what);
 }
 
+/* 11b. the limiter's crossover only where it is used (2026-12-13; it ran all the time): at 0 dB it rests; going to
+ * +3 dB the gain holds at 1 for LIM_WARM frames while it starts from rest, and after them its state is that of one that
+ * ran all along (so the limiter sounds as before) */
+static void crossover_checks(void)
+{
+    struct gain_lim lim;
+    double ll1 = 0, ll2 = 0, lh1 = 0, lh2 = 0, err = 0;
+    const unsigned up = 22050;
+    unsigned i, held = 1, rest = 1;
+    char what[200];
+    g_seed = 31;
+    lim_reset(&lim, 1.0);
+    for (i = 0; i < up + LIM_WARM + 4800; ++i) {
+        const int x = noise() / 4;
+        int l = x, r = x;
+        /* the reference: the crossover's left channel run on every frame (as until 2026-12-13) */
+        const double lp = LR2_B0L * x + ll1, hp = -(LR2_B0H * x + lh1);
+        ll1 = LR2_B1L * x - LR2_A1 * lp + ll2;
+        ll2 = LR2_B2L * x - LR2_A2 * lp;
+        lh1 = LR2_B1H * x + LR2_A1 * hp + lh2;
+        lh2 = LR2_B2H * x + LR2_A2 * hp;
+        lim_process(&lim, &l, &r, i < up ? 4096 : 5786);
+        if (i < up)
+            rest = rest && lim.ll1 == 0.0 && lim.lh1 == 0.0 && lim.warm == 0 && l == x;
+        else if (i < up + LIM_WARM)
+            held = held && lim.gain_smooth == 1.0;
+        else if (i == up + LIM_WARM + 1)
+            held = held && lim.gain_smooth > 1.0;
+        if (i == up + LIM_WARM)
+            err = fabs(lim.ll1 - ll1) + fabs(lim.ll2 - ll2) + fabs(lim.lh1 - lh1) + fabs(lim.lh2 - lh2);
+    }
+    check(rest, "at 0 dB the limiter's crossover rests (no work, state 0) and every sample passes as it came");
+    snprintf(what, sizeof(what), "to +3 dB: the gain held at 1 for the crossover's %u frames from rest, then rising; its "
+             "state then that of one run all along (off by %.1e)", LIM_WARM, err);
+    check(held && err < 1e-3, what);
+}
+
 static void converted_checks(void)
 {
     unsigned i, k;
@@ -507,6 +544,7 @@ int main(void)
 
     exact_checks();
     no_click_check();
+    crossover_checks();
     converted_checks();
 
     printf("%d checks, %d failed\n", g_checks, g_failed);

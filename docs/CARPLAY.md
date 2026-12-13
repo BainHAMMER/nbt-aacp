@@ -39,6 +39,11 @@ The amplifier's input on `f3` (`input_multich_0`) is 16-bit, 44.1 kHz, CD qualit
   it was a straight line between two samples: -5.3 dB at 20 kHz and, for a 10 kHz tone, everything else only 22 dB
   below it. Measured by `src/carplay/test_hq_resample_host.c`; the whole way to the amplifier, sample by sample, by
   `test_audio_rate_host.c` and `src/android_auto/test_aa_audio_host.cpp`.
+- CPU: the filter's sums run in SSE (the NBT's Atom has it: nbt_decoder logs `SIMD SSE2 SSSE3`), and at 0 dB the mix
+  and the level stage skip work they did before (the limiter's crossover, float to int of whole numbers), so at 0 dB
+  the sound path costs less than before: on a PC, x87 build as for the NBT, wired CarPlay music about half, Android
+  Auto music about 30 % less. A unit without SSE does the sums on the x87 unit (the filter then costs about 4 times
+  as much).
 - Calls keep their own path (the car's call audio).
 
 ## How it works

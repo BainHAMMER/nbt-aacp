@@ -15,6 +15,9 @@
  *     (never wrapped), a full-scale tone and noise against the float result;
  *   the straight line used until now, for comparison (the figures in hq_resample.h's comment);
  *   the cost (host CPU time per second of sound).
+ * All of it twice where the host has SSE: with the SSE sums (the NBT's Atom) and with the x87 / scalar sums (a unit
+ * without SSE); then the two against each other, and the converter at every alignment in memory (SSE loads fault on
+ * a wrong one).
  */
 #include "hq_resample.h"
 
@@ -570,9 +573,9 @@ static void table_checks(void)
           "the table is made once and shared");
     hqrs_in(&h, 1000.0f, 1000.0f);
     t = h.t;
-    check(!hqrs_init(&h, 48000, 44100) && h.t == t && h.fed && h.h[0][0] == 1000.0f,
+    check(!hqrs_init(&h, 48000, 44100) && h.t == t && h.fed && hqrs_hist(&h)[0] == 1000.0f,
           "init again at the same rates: the converter keeps its sound (no gap)");
-    check(!hqrs_init(&h, 44100, 48000) && h.t != t && !h.fed && h.h[0][0] == 0.0f,
+    check(!hqrs_init(&h, 44100, 48000) && h.t != t && !h.fed && hqrs_hist(&h)[0] == 0.0f,
           "init at other rates: new table, history silent");
     g_hqrs_off = 1;   /* the package file audio-linear */
     memset(&h, 0, sizeof(h));
@@ -654,15 +657,118 @@ static void old_line_figures(void)
     check(fabs(lv[2] + 2.9) < 0.3 && fabs(lv[3] + 5.3) < 0.3 && fabs(rs[1] + 24.0) < 2.0, what);
 }
 
-static void cost(void)
+/* ---- SSE against x87, and every alignment ---- */
+
+/* the sums in double precision over the same history and coefficients: the reference for both */
+static void ref_calc(struct hqrs* r, unsigned phase, float* l, float* rr)
+{
+    const unsigned taps = r->t->taps;
+    const float* c = r->t->coef + (size_t)phase * taps;
+    const float* x = hqrs_hist(r) + 2 * r->w;
+    double a = 0.0, b = 0.0;
+    unsigned k;
+    for (k = 0; k < taps; ++k) {
+        a += (double)x[2 * k] * c[k];
+        b += (double)x[2 * k + 1] * c[k];
+    }
+    *l = (float)a;   /* (as float: the difference to the others is then their own error, to float's last bit) */
+    *rr = (float)b;
+}
+
+/* the same noise through a converter placed `off` bytes into a buffer, with the SSE (1), x87 (0) or double (2) sums:
+ * float outputs */
+static unsigned run_at(unsigned off, int simd, unsigned in, unsigned out, float* yl, float* yr, unsigned max)
+{
+    static unsigned char mem[sizeof(struct hqrs) + 64];
+    struct hqrs* r = (struct hqrs*)(mem + off);
+    const int was = g_hqrs_simd;
+    unsigned i, k = 0;
+    memset(mem, 0, sizeof(mem));
+    g_hqrs_simd = simd == 1;
+    hqrs_init(r, in, out);
+    g_seed = 77;
+    for (i = 0; i < 20000; ++i) {
+        hqrs_in(r, (float)noise16(), (float)noise16());
+        while (r->pos < r->t->L) {
+            float a, b;
+            if (simd == 2)
+                ref_calc(r, r->pos, &a, &b);
+            else
+                hqrs_calc(r, r->pos, &a, &b);
+            if (k < max) {
+                yl[k] = a;
+                yr[k] = b;
+            }
+            ++k;
+            r->pos += r->t->M;
+        }
+        r->pos -= r->t->L;
+    }
+    g_hqrs_simd = was;
+    return k < max ? k : max;
+}
+
+static double worst_of(const float* al, const float* ar, const float* bl, const float* br, unsigned n, unsigned* lsb)
+{
+    double worst = 0.0;
+    unsigned k;
+    for (k = 0; k < n; ++k) {
+        const double dl = fabs((double)al[k] - bl[k]), dr = fabs((double)ar[k] - br[k]);
+        if (dl > worst)
+            worst = dl;
+        if (dr > worst)
+            worst = dr;
+        *lsb += hqrs_round(al[k]) != hqrs_round(bl[k]) || hqrs_round(ar[k]) != hqrs_round(br[k]);
+    }
+    return worst;
+}
+
+static void simd_checks(void)
+{
+    static float al[24000], ar[24000], bl[24000], br[24000], rl[24000], rr[24000];
+    double ws = 0.0, wx = 0.0, w;
+    unsigned i, off, same = 1, n0 = 0, ls = 0, lx = 0, n;
+    char what[240];
+    for (i = 0; i < NPAIRS; ++i) {
+        const unsigned na = run_at(0, 1, k_pairs[i].in, k_pairs[i].out, al, ar, 24000);
+        const unsigned nb = run_at(0, 0, k_pairs[i].in, k_pairs[i].out, bl, br, 24000);
+        const unsigned nr = run_at(0, 2, k_pairs[i].in, k_pairs[i].out, rl, rr, 24000);
+        same = same && na == nb && na == nr;
+        w = worst_of(al, ar, rl, rr, na, &ls);
+        if (w > ws)
+            ws = w;
+        w = worst_of(bl, br, rl, rr, na, &lx);
+        if (w > wx)
+            wx = w;
+        n0 += na;
+    }
+    /* float's own rounding: 76 products of up to 32768 summed in float, a few 1/1000 of an LSB each way; at the 16-bit
+     * rounding that moves a frame by 1 now and then, the same way as from the exact sums. */
+    snprintf(what, sizeof(what), "SSE and x87 sums against double precision, every rate pair, full-scale noise: largest "
+             "error SSE %.4f / x87 %.4f LSB; 16-bit output 1 off in %u / %u of %u frames", ws, wx, ls, lx, n0);
+    check(same && ws < 0.03 && wx < 0.03 && ls * 100u < n0 && lx * 100u < n0, what);
+    n = run_at(0, 1, 48000, 44100, al, ar, 24000);
+    for (off = __alignof__(struct hqrs); off < 64 && same; off += __alignof__(struct hqrs)) {
+        unsigned k;
+        const unsigned m = run_at(off, 1, 48000, 44100, bl, br, 24000);
+        same = m == n;
+        for (k = 0; k < n && same; ++k)
+            same = al[k] == bl[k] && ar[k] == br[k];
+    }
+    check(same, "the SSE converter anywhere in memory (every alignment of struct hqrs to 64 bytes): the same frames, bit for bit, no fault");
+}
+
+/* CPU time per second of sound for 48 -> 44.1 kHz stereo with the SSE or x87 sums */
+static double cost_of(int simd, unsigned seconds)
 {
     struct hqrs h;
     struct sink s;
     short dl, dr;
-    unsigned i, seconds = 20;
+    const int was = g_hqrs_simd;
+    unsigned i;
     clock_t c0;
-    double t;
     memset(&h, 0, sizeof(h));
+    g_hqrs_simd = simd;
     hqrs_init(&h, 48000, 44100);
     s.l = &dl;
     s.r = &dr;
@@ -672,13 +778,26 @@ static void cost(void)
     c0 = clock();
     for (i = 0; i < 48000u * seconds; ++i)
         hqrs_push(&h, noise16(), noise16(), to_sink, &s);
-    t = (double)(clock() - c0) / CLOCKS_PER_SEC;
-    printf("      cost 48 -> 44.1 kHz stereo: %.2f ms CPU per second of sound on this host (%.0fx real time), %u "
-           "multiply-adds a frame\n", t * 1000.0 / seconds, seconds / (t > 0 ? t : 1e-9), 2 * h.t->taps);
-    check(t / seconds < 0.02, "48 -> 44.1 kHz stereo under 2 % of one host CPU");
+    g_hqrs_simd = was;
+    return (double)(clock() - c0) / CLOCKS_PER_SEC / seconds;
 }
 
-int main(void)
+static void cost(void)
+{
+    const unsigned seconds = 20;
+    const double x87 = cost_of(0, seconds), sse = g_hqrs_simd > 0 ? cost_of(1, seconds) : 0.0;
+    printf("      cost 48 -> 44.1 kHz stereo, CPU per second of sound on this host: x87 / scalar %.2f ms, SSE %.2f ms; "
+           "%u multiply-adds a frame\n", x87 * 1000.0, sse * 1000.0, 2 * hqrs_table(48000, 44100)->taps);
+#if defined(__QNXNTO__)
+    printf("      (on QNX only printed: in the emulator QEMU's software CPU, not the NBT's Atom)\n");
+#else
+    check(x87 < 0.02 && sse < 0.02, "48 -> 44.1 kHz stereo under 2 % of one host CPU");
+    if (g_hqrs_simd > 0)
+        check(sse < x87, "the SSE sums cost less than the x87 ones");
+#endif
+}
+
+static void all_checks(void)
 {
     unsigned i;
     for (i = 0; i < NPAIRS; ++i) {
@@ -700,6 +819,21 @@ int main(void)
     drift_checks();
     table_checks();
     thread_checks();
+}
+
+int main(void)
+{
+    const int simd = hqrs_simd();
+    printf("==== the sums in %s\n", simd ? "SSE" : "x87 / scalar (no SSE on this machine)");
+    all_checks();
+    if (simd) {
+        g_hqrs_simd = 0;
+        printf("==== again with the x87 / scalar sums (a unit without SSE)\n");
+        all_checks();
+        g_hqrs_simd = 1;
+        printf("---- SSE against x87, alignment\n");
+        simd_checks();
+    }
     printf("---- against the straight line, and the cost\n");
     old_line_figures();
     cost();

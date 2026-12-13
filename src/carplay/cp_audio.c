@@ -1028,9 +1028,11 @@ static volatile int g_gain_q12 = 4096;
 #define LR2_A1  -1.935598177861599
 #define LR2_A2   0.936635076535285
 #define LIM_CEIL 31500.0   /* -0.34 dBFS headroom for 48 -> 44.1 kHz resampler + DAC */
+#define LIM_WARM 960       /* frames the crossover runs before the gain may pass 1 (20 ms: 31 of its time constants) */
 
 struct gain_lim {
     int inited;
+    int warm;   /* frames the crossover has run since it was last at rest */
     double ll1, ll2, lh1, lh2;
     double rl1, rl2, rh1, rh2;
     double env_l, env_h;
@@ -1074,10 +1076,32 @@ static void lim_process(struct gain_lim* lim, int* l, int* r, int gain_q12)
     lim->gain_smooth += (target_g - lim->gain_smooth) * (1.0 / 960.0);
     if (fabs(target_g - lim->gain_smooth) < 1e-7)
         lim->gain_smooth = target_g;   /* the glide ends on the setting itself: x1.0 exactly at 0 dB */
-    /* The crossover runs all the time, so its state is ready when the gain goes above 1. At 1 and below the sound is
-     * only scaled (2026-12-13): at 0 dB every sample leaves as it came, no all-pass (LP + (-HP) turned the highs over:
-     * -90 degrees at 230 Hz, -180 towards 20 kHz). Above 1 the dry part of the blend is the input as well, so going
-     * past 0 dB the sound crosses over to the limiter within the gain's 20 ms glide, as before. */
+    /* At 1 and below the sound is only scaled (2026-12-13): at 0 dB every sample leaves as it came, no all-pass
+     * (LP + (-HP) turned the highs over: -90 degrees at 230 Hz, -180 towards 20 kHz), and the crossover rests (it used
+     * to run all the time). When the setting goes above 0 dB it starts from rest and runs LIM_WARM frames with the gain
+     * held at 1 before the gain may pass 1, so its state is settled by then. Above 1 the dry part of the blend is the
+     * input as well, so going past 0 dB the sound crosses over to the limiter within the gain's 20 ms glide. */
+    if (target_g <= 1.0 && lim->gain_smooth <= 1.0) {
+        if (lim->warm) {
+            lim->ll1 = lim->ll2 = lim->lh1 = lim->lh2 = 0.0;
+            lim->rl1 = lim->rl2 = lim->rh1 = lim->rh2 = 0.0;
+            lim->warm = 0;
+        }
+        lim->env_l *= (1.0 - 1.0 / 1920.0);
+        lim->env_h *= (1.0 - 1.0 / 1920.0);
+        if (lim->gain_smooth == 1.0)
+            return;   /* x 1: the samples as they are (and no float to int, two x87 control word switches each) */
+        fl = in_l * lim->gain_smooth;
+        fr = in_r * lim->gain_smooth;
+        *l = (int)(fl >= 0.0 ? fl + 0.5 : fl - 0.5);
+        *r = (int)(fr >= 0.0 ? fr + 0.5 : fr - 0.5);
+        return;
+    }
+    if (lim->warm < LIM_WARM) {
+        ++lim->warm;
+        if (lim->gain_smooth > 1.0)
+            lim->gain_smooth = 1.0;   /* held at 1 while the crossover settles */
+    }
     l_lp = LR2_B0L * in_l + lim->ll1;
     lim->ll1 = LR2_B1L * in_l - LR2_A1 * l_lp + lim->ll2;
     lim->ll2 = LR2_B2L * in_l - LR2_A2 * l_lp;
@@ -1215,8 +1239,13 @@ static void mix_main(short* o, unsigned frames)
             g_m_tail_l = g_m_last_l;
             g_m_tail_r = g_m_last_r;
         }
-        l = (int)(g_m_last_l * g_duck) + pl;
-        r = (int)(g_m_last_r * g_duck) + pr;
+        if (m && !g_calls && g_m_fade == 1.0 && g_duck == 1.0) {
+            l = ml + pl;   /* what the line below gives then (x 1.0 + tail x 0.0), without two float to int */
+            r = mr + pr;
+        } else {
+            l = (int)(g_m_last_l * g_duck) + pl;
+            r = (int)(g_m_last_r * g_duck) + pr;
+        }
         lim_process(&g_main_lim, &l, &r, gain);
         clamp(&l);
         clamp(&r);

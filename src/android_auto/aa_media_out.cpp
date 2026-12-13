@@ -200,6 +200,7 @@ int gainOfDb(int db) { if (db < -24) db = -24; if (db > 24) db = 24; return kGai
 
 struct GainLimiter {
     bool inited;
+    int warm;   // frames the crossover has run since it was last at rest (kWarm before the gain may pass 1)
     double ll1, ll2, lh1, lh2;
     double rl1, rl2, rh1, rh2;
     double envL, envH;
@@ -236,11 +237,30 @@ struct GainLimiter {
         static const double kA1  = -1.935598177861599;
         static const double kA2  =  0.936635076535285;
         static const double kCeil = 31500.0;
+        static const int kWarm = 960;   // 20 ms: 31 of the crossover's time constants
         const double targetG = (double)gainQ12 / 4096.0;
         if (!inited) reset(targetG);
         gainSmooth += (targetG - gainSmooth) * (1.0 / 960.0);
         if (fabs(targetG - gainSmooth) < 1e-7) gainSmooth = targetG;   // the glide ends on the setting: x1.0 at 0 dB
         const double inL = (double)l, inR = (double)r;
+        double fl, fr;
+        // at 1 and below only scaled, and the crossover rests (2026-12-13; it ran all the time): going above 0 dB it
+        // starts from rest and runs kWarm frames with the gain held at 1, so its state is settled when the gain passes 1
+        if (targetG <= 1.0 && gainSmooth <= 1.0) {
+            if (warm) { ll1 = ll2 = lh1 = lh2 = rl1 = rl2 = rh1 = rh2 = 0.0; warm = 0; }
+            envL *= (1.0 - 1.0 / 1920.0);
+            envH *= (1.0 - 1.0 / 1920.0);
+            if (gainSmooth == 1.0) return;   // x 1: as they are (no float to int: two x87 control word switches each)
+            fl = inL * gainSmooth;   // no all-pass (it turned the highs over, -180 degrees towards 20 kHz)
+            fr = inR * gainSmooth;
+            l = (int)(fl >= 0.0 ? fl + 0.5 : fl - 0.5);
+            r = (int)(fr >= 0.0 ? fr + 0.5 : fr - 0.5);
+            return;
+        }
+        if (warm < kWarm) {
+            ++warm;
+            if (gainSmooth > 1.0) gainSmooth = 1.0;   // held at 1 while the crossover settles
+        }
         const double lLp = kB0L * inL + ll1;
         ll1 = kB1L * inL - kA1 * lLp + ll2;
         ll2 = kB2L * inL - kA2 * lLp;
@@ -253,7 +273,6 @@ struct GainLimiter {
         const double rHp = -(kB0H * inR + rh1);
         rh1 = kB1H * inR + kA1 * rHp + rh2;
         rh2 = kB2H * inR + kA2 * rHp;
-        double fl, fr;
         if (gainSmooth <= 1.0) {
             envL *= (1.0 - 1.0 / 1920.0);
             envH *= (1.0 - 1.0 / 1920.0);
@@ -366,8 +385,14 @@ void mixMain(int16_t* o, size_t frames) {
             g_mTailL = g_mLastL;
             g_mTailR = g_mLastR;
         }
-        int l = (int)(g_mLastL * g_duck) + gl + sl;
-        int r = (int)(g_mLastR * g_duck) + gr + sr;
+        int l, r;
+        if (m && g_mFade == 1.0 && g_duck == 1.0) {
+            l = ml + gl + sl;   // what the line below gives then (x 1.0 + tail x 0.0), without two float to int
+            r = mr + gr + sr;
+        } else {
+            l = (int)(g_mLastL * g_duck) + gl + sl;
+            r = (int)(g_mLastR * g_duck) + gr + sr;
+        }
         g_mainLim.process(l, r, gain);
         clamp(l); clamp(r);
         o[2 * i] = (int16_t)l; o[2 * i + 1] = (int16_t)r;
