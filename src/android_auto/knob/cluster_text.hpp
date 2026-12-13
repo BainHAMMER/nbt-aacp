@@ -74,7 +74,8 @@ inline size_t find(const std::vector<unsigned>& s, const char* latin1) {   // la
 }
 
 // the field shows about 15 characters and cuts on the left (as nbt_cluster's fitStreet until 2026-12-11, on bytes); the
-// colour HUD's street line 0x0C about 22 (Rainer's F11, discussion 56, 2026-12-14)
+// colour HUD's street line 0x0C about 22 (Rainer's F11, discussion 56, 2026-12-14), the 6WA HUD's top line 21
+// (fskop123-lab's F10, #53, 2026-12-13)
 inline std::vector<unsigned> fitStreet(std::vector<unsigned> s, int cols = 15) {
     const char* longForms[] = { "stra\xDF" "e", "Stra\xDF" "e", "strasse", "Strasse" };
     for (int i = 0; i < 4; ++i) {                    // "...straße" -> "...str."
@@ -112,8 +113,8 @@ inline std::string coded(const std::vector<unsigned>& s) {
 }
 inline bool wide(const std::string& codedText) { return !codedText.empty() && codedText[0] == '\0'; }
 
-// a street from the phone (UTF-8) for the top line
-inline std::string street(const std::string& utf8) { return coded(fitStreet(codePoints(utf8))); }
+// a street from the phone (UTF-8) for the top line (cols: 15 on the 6WB, 21 on the 6WA HUD)
+inline std::string street(const std::string& utf8, int cols = 15) { return coded(fitStreet(codePoints(utf8), cols)); }
 
 // ---- Rainer Tok's street preference (nav-street-name, discussion 56, 2026-12-14) ----------------------------------
 // Google Maps names many roads by their number only ("Road 45", "E263") and has the street in the step's cue, which

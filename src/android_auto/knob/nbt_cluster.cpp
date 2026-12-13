@@ -83,6 +83,7 @@ const unsigned k6waHudA = 0x07, k6waHudB = 0x08;
 // are no texts (error 06), 0x17 and up do not exist (error 07), nor does the 6WB's bar 0x35. The colour HUD layout
 // (kF15Hud) found the same three texts and bar on the F11 / F15.
 const unsigned k6waHudStreet = 0x0C, k6waHudDist = 0x10, k6waHudUnit = 0x0D;
+const int k6waHudCols = 21;   // the top line's width (above); the 6WB's street field has 15
 bool g_hud = false;
 double g_hudScale = 0.63, g_hudCx = 60, g_hudCy = 51;
 const double k6waCx = 86, k6waCy = 72;
@@ -1203,10 +1204,11 @@ int main(int argc, char** argv) {
     int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
     std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
-    // 6WA: a Check Control (seatbelt, coolant, fuel reserve) takes over the HUD, and when it ends the HUD shows "0" in
-    // the street and distance slots and a small orange arrow until the next manoeuvre (F10 6WA + HUD, car 2026-12-13,
-    // discussion #38 / #53). Everything was only sent on a change, so while nothing changed nothing put it back: the
-    // arrow and the texts go again every k6waRefreshMs, whether or not they changed (double-buffered, no flicker).
+    // 6WA HUD: a Check Control (seatbelt, coolant, fuel reserve) takes over the HUD, and when it ends the HUD shows "0"
+    // in the street and distance slots and a small orange arrow until the next manoeuvre (F10 6WA + HUD, car 2026-12-13,
+    // #53; the cluster's "foreign result fkt 210 ... 0C" is the car's own HUD code writing the top line then). Everything
+    // was only sent on a change, so while nothing changed nothing put it back: with the HUD on (hud-6wa), the arrow and
+    // the texts go again every k6waRefreshMs, whether or not they changed (double-buffered, no flicker).
     const long long k6waRefreshMs = 5000;
     long long lastRefresh = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
@@ -1307,11 +1309,11 @@ int main(int argc, char** argv) {
                 const bool alert = n.alert;
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes ||
                                      limit != drawnLimit || alert != drawnAlert;
-                const bool due = t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
+                const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {
                     lastRefresh = t;
                     shownDist = shownUnit = shownStreet = "\x01";
-                    if (g_hud) { visible(k6waHudStreet, true); visible(k6waHudDist, true); visible(k6waHudUnit, true); }
+                    visible(k6waHudStreet, true); visible(k6waHudDist, true); visible(k6waHudUnit, true);
                 }
                 if (changed || due) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
@@ -1372,8 +1374,8 @@ int main(int argc, char** argv) {
                     const std::string road = streetOf(n.road);
                     if (road != shownStreet) { hudText(layout.street, ctext::fitStreet(ctext::codePoints(road), 22)); shownStreet = road; }
                 }
-                if (g_hud) {   // the street of the current step in the HUD's top line (k6waHudStreet), nav-street-name's too
-                    const std::string street = ctext::street(streetOf(n.road));
+                if (g_hud) {   // the current step's street in the HUD's top line (k6waHudStreet), 21 columns, as streetOf gives it
+                    const std::string street = ctext::street(streetOf(n.road), k6waHudCols);
                     if (street != shownStreet) { streetText(k6waHudStreet, street); shownStreet = street; }
                 }
                 if (layout.bar) {   // colour HUD: the 6WB's 300 m countdown (carrow::barValue); full further out, as the
