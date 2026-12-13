@@ -169,7 +169,8 @@ unsigned holdText(unsigned text) {
 //       Driver side: Automatic / Left / Right (page 48, drive-side "left" / "right", native_service), Color scheme:
 //       Automatic / Day / Night (page 49, color-scheme "day" / "night"), Trip / Vehicle overlay position: Right / Left (page 51,
 //       decoder.altoverlay "left": nbt_decoder's trip box on that side, clear of the phone's navigation bar; a checkbox
-//       until 2026-12-06), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
+//       until 2026-12-06), Audio source *: F3 (Online Entertainment) / F6 (page 57, audio-source "f6", native_service;
+//       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
 //       muting CarPlay / Android Auto music instead of mixing and ducking it), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Decode picture from device in software * (decoder.sw),
 //       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
@@ -319,12 +320,19 @@ const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0
 const char* const kSideValues[]={"auto","left","right"};                            // native_service (drive_side)
 const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
+const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
-                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues}};
+                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
+                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2;
+const int kChoiceSlots=3+3+3+2+2;
+// "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
+// or F6 (input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6. native_service reads the
+// package file audio-source once at its start (so: * after a reboot). With F6 this plugin leaves Multimedia's Online
+// Entertainment row alone (oeDeferredTick): that row's source is F3, which nothing would play.
+const int kAudioSourceChoice=4;   // its index in kChoices
 // "Audio gain" (Advanced, user 2026-12-08): a gauge (component 930) in place of the row and its selection page 47.
 // Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
 // on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
@@ -3002,6 +3010,14 @@ static void oeSyncRowLabel(int kind){
 static void oeDeferredTick(){
     static const int kOeMaxRetries=20;
     static const long long kOeRetryMs=2000;
+    // Audio source F6 (Advanced, kAudioSourceChoice): no takeover of the Online Entertainment row, whose source is F3.
+    // Decided once per HMI start, as native_service decides the source once per start.
+    static int f6=-1;
+    if(f6<0){
+        f6=choiceGet(kChoices[kAudioSourceChoice])==1?1:0;
+        if(f6){g_oeGiveUp=true;plog("oe takeover: off, audio source F6 (Advanced > Audio source)",0);}
+    }
+    if(f6)return;
     if((g_oeHooked&&g_oeRegistered&&g_oeAppliedTitleKind>=0&&(!g_oeAppMgrVt||g_oeAppMgrHooked))||g_oeGiveUp)return;
     const long long now=now_ms();
     if(g_oeNextTryMs&&now<g_oeNextTryMs)return;

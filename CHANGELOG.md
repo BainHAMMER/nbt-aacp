@@ -6,6 +6,14 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Audio source (Advanced, after a reboot):** F3 (Online Entertainment, the default) or F6, the source used until
+  2026-12-06 (io-amp `input_stereo_1`, 48 kHz stereo, as in 2026.12.04). For cars that play no sound on F3: try F6
+  without another build. With F6, Multimedia's Online Entertainment row stays BMW's own (its source is F3), and
+  choosing the source in iDrive does not open the phone's picture. Package file `audio-source` (`f6`), read by
+  `native_service` at its start. Not car-tested yet.
+- **Radio panel skip keys** (from JayJay3071/nbt-android-auto, `03cf810`): next / previous on the radio panel skip
+  tracks on the phone's source; in a call, a turn of the steering wheel roller shows the cluster's call list again.
+
 - **Installer:** every command is checked before it is sent: nothing outside the two installed folders, no `.` / `..`,
   no wildcards; `--dry-run` prints what would change without changing it. The slot cleanup no longer takes `.` and `..`
   for files (it removed the slot it had just written). What the code can change on the car: docs/CAR-SAFETY.md.
