@@ -6,6 +6,19 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **CarPlay calls without Bluetooth: the caller is heard on incoming calls.** After the ringtone, the car takes about
+  0.6 s to take the ring's connection (093) down. The call's hands-free path was started inside that time, and the
+  car's `natp` then timed out on the speaker output and kept the call silent until hang-up ("AUDIO IS NOT AUDIBLE until
+  next audio close" in the system log); the driver was still heard. Now the call path waits until 093 has left the
+  car's source table (+300 ms, at most 2 s). Outgoing calls are unchanged. Seen on an F30 with NBT_B13322A
+  (discussion 45); host-tested (`src/android_auto/knob/test_call_after_ring_host.cpp`), not yet driven.
+- **6WA detection:** a 6WA that answers the start-up question (C04 on area 0x17) with an ErrorAck (op 9) is now taken
+  for a 6WA, like the ones that answer with an Error (op F). An F10 6WA + HUD answered op 9 and was detected as a 6WB
+  (discussion 38).
+- **Service restart after a crash:** a `native_service` that was killed or crashed left its `service.lock`, and no
+  service started again until the head unit rebooted. The lock now holds its pid; `nbt-aa-boot.sh` removes a lock
+  whose pid is gone, after stopping the programs that service left running (not `nbt_decoder`). Tested in the NBT
+  emulator, before and after.
 - **Audio source (Advanced, after a reboot):** F3 (Online Entertainment, the default) or F6, the source used until
   2026-12-06 (io-amp `input_stereo_1`, 48 kHz stereo, as in 2026.12.04). For cars that play no sound on F3: try F6
   without another build. With F6, Multimedia's Online Entertainment row stays BMW's own (its source is F3), and
