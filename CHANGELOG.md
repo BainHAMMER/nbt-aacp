@@ -6,6 +6,8 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Log:** the iPhone's power update (`ae01`) is logged when it changes, for the sessions where the iPhone leaves USB
+  right after authentication (JayJay #157). No change in behaviour.
 - **Coming back to the phone's picture after more than 5 s** (from a menu, the radio, the camera): the picture is there
   at once. Before, iDrive's page underneath showed for up to a second until the phone's next picture came, and a
   return after a little under 5 s could show the picture, take it away and show it again. nbt_decoder counted the time
