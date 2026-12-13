@@ -1203,6 +1203,12 @@ int main(int argc, char** argv) {
     int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
     std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
+    // 6WA: a Check Control (seatbelt, coolant, fuel reserve) takes over the HUD, and when it ends the HUD shows "0" in
+    // the street and distance slots and a small orange arrow until the next manoeuvre (F10 6WA + HUD, car 2026-12-13,
+    // discussion #38 / #53). Everything was only sent on a change, so while nothing changed nothing put it back: the
+    // arrow and the texts go again every k6waRefreshMs, whether or not they changed (double-buffered, no flicker).
+    const long long k6waRefreshMs = 5000;
+    long long lastRefresh = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
         Nav n;
@@ -1288,7 +1294,7 @@ int main(int argc, char** argv) {
                 }
             }
             shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01";
-            shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear();
+            shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear(); lastRefresh = t;
         }
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
@@ -1299,17 +1305,24 @@ int main(int argc, char** argv) {
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 ? n.lanes : std::string();
                 const int limit = speedFlag ? n.speedLimit : 0;   // the demo's 50 too, with the flag
                 const bool alert = n.alert;
-                if (big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes || limit != drawnLimit ||
-                    alert != drawnAlert) {
+                const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes ||
+                                     limit != drawnLimit || alert != drawnAlert;
+                const bool due = t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
+                if (due) {
+                    lastRefresh = t;
+                    shownDist = shownUnit = shownStreet = "\x01";
+                    if (g_hud) { visible(k6waHudStreet, true); visible(k6waHudDist, true); visible(k6waHudUnit, true); }
+                }
+                if (changed || due) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
-                    printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
+                    if (changed) printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
                     if (limit != drawnLimit || alert != drawnAlert) printf("[cluster] speed sign %d, alert %d\n", limit, alert);
                     const std::vector<Lane> lanes = parseLanes(laneText);
                     const LaneRow& row = !colourHud ? k6waLaneRow : limit || alert ? kHudBadgeLaneRow : kHudLaneRow;
                     carrow::Style st = style6;
                     if (!lanes.empty()) {   // the arrow ends 2 above the lanes' highest tip
                         st.y1 = row.yTop - row.head - 2;
-                        printf("[cluster] lanes %s\n", laneText.c_str());
+                        if (changed) printf("[cluster] lanes %s\n", laneText.c_str());
                     }
                     if (limit || alert) {   // the arrow kept clear of the badges (badges())
                         if (!colourHud) st.x1 = 102;           // 6WA: they start at x 104
