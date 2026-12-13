@@ -6,6 +6,11 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Coming back to the phone's picture after more than 5 s** (from a menu, the radio, the camera): the picture is there
+  at once. Before, iDrive's page underneath showed for up to a second until the phone's next picture came, and a
+  return after a little under 5 s could show the picture, take it away and show it again. nbt_decoder counted the time
+  the page was away as "the phone sends no picture" (`nbt_picture_stale.h`). Seen 29 times in the logs of 11 cars.
+  Host-tested (`src/android_auto/decoder/test_picture_stale_host.c`, with two timelines from a car's log); not driven yet.
 - **Distance bar in the 6WB is a countdown now:** it appears full 300 m before the maneuver and is empty at it. Further
   out there is no bar, only the number. Before, it ran over the last kilometre: a fifth full at 200 m and all but empty
   for the whole approach, which told the driver nothing. Host-tested (`test_cluster_arrows_host.cpp`); not driven yet.
