@@ -4,8 +4,8 @@
 // (device 0x0101, FBlock 0x82 "HUDTerminal", inst 00; see docs/CLUSTER-HUDTERMINAL.md). Car-verified commands
 // (OpType 6 StartResultAck, tx 4, payload = instance u16 + parameters):
 //   204 [inst][0|1]                  visibility (0x17 = whole guidance area)
-//   210 [inst][01 ISO-8859-15 text 00]  text: 0x1A street (top line, right-aligned, ~15 chars), 0x1B distance (big,
-//                                    ~5 chars), 0x1C unit (small, ~3 chars); a street outside ISO-8859-15 as
+//   210 [inst][01 Latin-1 text 00]    text: 0x1A street (top line, right-aligned, ~15 chars), 0x1B distance (big,
+//                                    ~5 chars), 0x1C unit (small, ~3 chars); a street outside Latin-1 as
 //                                    [00 UTF-16BE text 00 00] (cluster_text.hpp)
 //   21D [inst][item][03 filled | 02 line][n][n x (x i16, y i16)]   polygon / polyline (0x1F: junction-view plane, in
 //                                    perspective, about 233 x 206, visible from y ~70 down)
@@ -164,7 +164,7 @@ void bar(int value) {
     b.push_back(2); send(0x227, b);
 }
 void text(unsigned inst, const std::string& iso) {
-    std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01 = ISO-8859-15 (car-verified, umlauts ok)
+    std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: š, Ž wrong; cluster_text.hpp)
     for (size_t i = 0; i < iso.size(); ++i) b.push_back((uint8_t)iso[i]);
     b.push_back(0); send(0x210, b);
 }
@@ -173,7 +173,7 @@ void text(unsigned inst, const std::string& iso) {
 void streetText(unsigned inst, const std::string& coded) {
     static bool said = false;
     if (ctext::wide(coded)) {
-        if (!said) { printf("[cluster] street outside ISO-8859-15: sent in UTF-16\n"); said = true; }
+        if (!said) { printf("[cluster] street outside Latin-1: sent in UTF-16\n"); said = true; }
         text(inst, "");
     }
     std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), coded.begin(), coded.end()); send(0x210, b);
