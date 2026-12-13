@@ -21,6 +21,7 @@
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
+#include "cluster_detect.hpp"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -48,7 +49,21 @@ const unsigned kArea = 0x17, kStreet = 0x1a, kDist = 0x1b, kUnit = 0x1c, kDraw =
 // big distance (0x03), small unit (0x04), overall container (0x01); no street, road shield, lanes or distance bar.
 const unsigned k6waArea = 0x01, k6waDist = 0x03, k6waUnit = 0x04, k6waDrawA = 0x05, k6waDrawB = 0x06;
 bool g_6wa = false;
+// 6WA + windscreen HUD (F31, discussion 38): the factory navigation draws the HUD arrow into a second double-buffer
+// 0x07/0x08 inside the same 82/00; the iDrive "HUD navigation" setting decides which display renders: ON = HUD shows
+// 0x07/0x08 and the cluster's nav area stays blank, OFF = cluster shows 0x05/0x06. The factory always draws both pairs.
+// ImageGetSize (C04) answers op=F 05 on this cluster, so the HUD geometry comes from the factory's own HUD polygons
+// (a left turn: stem x 60, y 73 -> 36, arm to x 39, head tip x 33, top y 29): the 6WA cluster arrow (box x 48..124,
+// y 37..107, centre ~86,72) is scaled by g_hudScale around that centre onto the HUD centre g_hudCx/g_hudCy.
+// From Tobias-vdp-mlm's patch in discussion 38, not yet run in a car, so off unless asked for: --6wa-hud turns it on
+// (nbt-aa-boot.sh: when $P/hud-6wa exists), --hud S,CX,CY also sets the geometry (the file's one line, if any).
+const unsigned k6waHudA = 0x07, k6waHudB = 0x08;
+bool g_hud = false;
+double g_hudScale = 0.63, g_hudCx = 60, g_hudCy = 51;
+const double k6waCx = 86, k6waCy = 72;
+bool g_xf = false;                                   // polyline(): map the 6WA cluster geometry onto the HUD surface
 volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC04Op = -1;
+volatile long long g_probeC04T = -1;                 // when the C04 answer came (ms), for the log
 uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as it came, for the log
 const int kNear = 1000;                              // metres: the maneuver arrow only from here on
 const uint8_t kColour = 0x02;                        // white in the palette test
@@ -88,24 +103,15 @@ void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
 volatile unsigned g_benchInst = 0; volatile int g_benchOp = -1; volatile long long g_benchT = 0;
 void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
     if (m.fblock == kFb && m.src == kKombi && m.fkt == 0x000 && m.op == 0xC && !g_probeFktDone) {
-        // MOST FktIDs: packed 12-bit values; index 0 ends 000..end, then pairs [start, end]. 6WB has C01..C0A, 6WA C03..C0A.
-        const size_t nvals = (m.len * 2) / 3;
-        int hasC01 = 0;
-        for (size_t k = 1; k + 1 < nvals; k += 2) {
-            const size_t b0 = (3 * k) / 2, b1 = (3 * (k + 1)) / 2;
-            const unsigned s = (k & 1) ? ((((unsigned)m.data[b0] & 0x0Fu) << 8) | m.data[b0 + 1])
-                                       : (((unsigned)m.data[b0] << 4) | (m.data[b0 + 1] >> 4));
-            const unsigned e = ((k + 1) & 1) ? ((((unsigned)m.data[b1] & 0x0Fu) << 8) | m.data[b1 + 1])
-                                             : (((unsigned)m.data[b1] << 4) | (m.data[b1 + 1] >> 4));
-            if (0xC01u >= s && 0xC01u <= e) hasC01 = 1;
-        }
-        g_probeFktHasC01 = hasC01;
+        g_probeFktHasC01 = cdetect::listsC01(m.data, m.len) ? 1 : 0;   // a 6WA lists C01 too (cluster_detect.hpp)
         g_probeFktLen = m.len < sizeof(g_probeFktRaw) ? m.len : sizeof(g_probeFktRaw);
         memcpy(g_probeFktRaw, m.data, g_probeFktLen);
         g_probeFktDone = 1;
     }
-    if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && (m.op == 0xD || m.op == 0xF) && g_probeC04 < 0)
+    if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && (m.op == 0xD || m.op == 0xF) && g_probeC04 < 0) {
         g_probeC04 = (m.op == 0xD) ? 1 : 0;
+        g_probeC04T = nowMs();
+    }
     if (m.fblock == kFb && m.src == kKombi && m.fkt == 0xC04 && g_probeC04Op < 0)   // any answer's op, for the log: two
         g_probeC04Op = m.op;   // 6WA cars (JayJay3071/nbt-android-auto #104, #108) were detected as 6WB with C04(17)=-1
     if (g_benchInst && m.fblock == kFb && m.fkt == 0xC05) {
@@ -179,7 +185,14 @@ unsigned g_item = 0x80;
 unsigned g_inst = kDraw;                             // instance the polygons go to
 void polyline(const std::vector<Pt>& p, int type) {
     std::vector<uint8_t> b; put16(b, g_inst); put16(b, g_item++); b.push_back((uint8_t)type); b.push_back((uint8_t)p.size());
-    for (size_t i = 0; i < p.size(); ++i) { put16(b, p[i].x); put16(b, p[i].y); }
+    for (size_t i = 0; i < p.size(); ++i) {
+        int x = p[i].x, y = p[i].y;
+        if (g_xf) {   // 6WA cluster geometry -> HUD surface (see k6waHudA)
+            x = (int)floor((x - k6waCx) * g_hudScale + g_hudCx + 0.5);
+            y = (int)floor((y - k6waCy) * g_hudScale + g_hudCy + 0.5);
+        }
+        put16(b, x); put16(b, y);
+    }
     send(0x21D, b);
 }
 const double kPi = 3.14159265358979;
@@ -340,13 +353,15 @@ void detectCluster() {
     q.dst = kKombi; q.src = 0; q.fblock = kFb; q.inst = 0; q.fkt = 0x000; q.opType = 1; q.hdrTag = 0xFFFFu;
     g_most.send(q);
     std::vector<uint8_t> b; put16(b, kArea); b.push_back(1);
+    const long long tq = nowMs();
     send(0xC04, b);
-    for (int w = 0; w < 20 && (!g_probeFktDone || g_probeC04 < 0) && !g_stop; ++w) usleep(100000);
-    if ((g_probeFktDone && !g_probeFktHasC01) || g_probeC04 == 0) g_6wa = true;
-    printf("[cluster] detected %s (FktIDs=%d C01=%d C04(17)=%d, its op %d)\n",
-           g_6wa ? "6WA" : "6WB", g_probeFktDone, g_probeFktHasC01, g_probeC04, g_probeC04Op);
-    // its bytes: three 6WA cars (JayJay3071/nbt-android-auto #104, #108, valinet/nbt-aacp discussion 31) had C01 in it and
-    // no C04 answer at all; whether the 6WA lists C01 or the pairs are read one value off only the bytes can tell
+    // a 6WA answers this C04 with op=F 05 only ~3.3 s later; the old 2 s wait gave up before that (cluster_detect.hpp)
+    while (cdetect::waiting(g_probeFktDone != 0, g_probeC04, nowMs() - tq) && !g_stop) usleep(cdetect::kStepMs * 1000);
+    if (cdetect::is6wa(g_probeFktDone != 0, g_probeFktHasC01 != 0, g_probeC04)) g_6wa = true;
+    printf("[cluster] detected %s (FktIDs=%d C01=%d C04(17)=%d, its op %d, after %lld ms)\n",
+           g_6wa ? "6WA" : "6WB", g_probeFktDone, g_probeFktHasC01, g_probeC04, g_probeC04Op,
+           g_probeC04T < 0 ? -1LL : (long long)(g_probeC04T - tq));
+    // its bytes: a 6WA lists C01 as well (C01-C0A or C00-C07), so its C04 answer decides (cluster_detect.hpp)
     printf("[cluster] FktIDs answer, %u bytes:", (unsigned)g_probeFktLen);
     for (size_t i = 0; i < g_probeFktLen; ++i) printf(" %02X", g_probeFktRaw[i]);
     printf("\n");
@@ -789,6 +804,13 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atol(argv[++i]);
         else if (!strcmp(argv[i], "--6wa")) forceCluster = 1;
         else if (!strcmp(argv[i], "--6wb")) forceCluster = 2;
+        else if (!strcmp(argv[i], "--6wa-hud")) g_hud = true;   // 6WA: mirror the arrow into the HUD buffers 0x07/0x08
+        else if (!strcmp(argv[i], "--hud") && i + 1 < argc) {    // --hud S,CX,CY  e.g. --hud 0.63,60,51 (tuning on the car)
+            double s = 0, cx = 0, cy = 0;
+            if (sscanf(argv[++i], "%lf,%lf,%lf", &s, &cx, &cy) == 3 && s > 0) { g_hudScale = s; g_hudCx = cx; g_hudCy = cy; }
+            else printf("[cluster] --hud wants S,CX,CY (e.g. 0.63,60,51), kept %.2f,%.0f,%.0f\n", g_hudScale, g_hudCx, g_hudCy);
+            g_hud = true;
+        }
         else if (!strcmp(argv[i], "--frames")) frames = true;   // test frames in the drawing areas 0x1D, 0x21, 0x23
         else if (!strcmp(argv[i], "--bench")) doBench = true;
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
@@ -809,6 +831,7 @@ int main(int argc, char** argv) {
     if (forceCluster == 1) { g_6wa = true; printf("[cluster] forced 6WA\n"); }
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
     else detectCluster();
+    if (g_6wa) printf("[cluster] 6WA HUD mirror %s (scale %.2f, centre %.0f,%.0f)\n", g_hud ? "on" : "off", g_hudScale, g_hudCx, g_hudCy);
     if (doBench) { bench(); fflush(stdout); _exit(0); }
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
     if (doMapDemo) { mapDemo(seconds ? seconds : 40, mapInst); fflush(stdout); _exit(0); }
@@ -852,6 +875,7 @@ int main(int argc, char** argv) {
     const long long t0 = nowMs();
     bool shown = false, barShown = false;
     unsigned cur6waBuf = k6waDrawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
+    unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
     int drawn = -1000; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
     std::string shownStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
@@ -875,8 +899,9 @@ int main(int argc, char** argv) {
             printf("[cluster] show (%s navigation active)\n", g_6wa ? "6WA" : "6WB");
             if (g_6wa) {
                 clearInst(k6waDrawA); clearInst(k6waDrawB);
-                visible(k6waArea, true); visible(k6waDist, true); visible(k6waUnit, true);
-                cur6waBuf = k6waDrawB;
+                if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
+                visible(k6waArea, true); visible(k6waDist, true); visible(k6waUnit, true);   // 0x01 gates the HUD too
+                cur6waBuf = k6waDrawB; curHudBuf = k6waHudB;
             } else {
                 visible(kOther, false); clearInst(kDraw);
                 visible(kLanesAlt, false); clearInst(kLanes);
@@ -899,6 +924,18 @@ int main(int argc, char** argv) {
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
+                    if (g_hud) {   // the same maneuver into the HUD double-buffer, scaled onto its surface
+                        const unsigned nextHud = (curHudBuf == k6waHudA) ? k6waHudB : k6waHudA;
+                        g_inst = nextHud; g_item = 0;
+                        clearInst(nextHud);
+                        colour(nextHud, kColour);   // the hand test that lit the HUD set colour 02 first
+                        g_xf = true;
+                        drawManeuver6wa(big, n.hasAngle, n.angle, n.exits);
+                        g_xf = false;
+                        swapInst(curHudBuf, nextHud);
+                        clearInst(curHudBuf);
+                        curHudBuf = nextHud;
+                    }
                     g_inst = kDraw;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits;
                 }
@@ -961,6 +998,7 @@ int main(int argc, char** argv) {
                 if (g_6wa) {
                     visible(k6waDist, false); visible(k6waUnit, false);
                     clearInst(k6waDrawA); clearInst(k6waDrawB);
+                    if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
                     visible(k6waArea, false);
                 } else {
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
@@ -976,6 +1014,7 @@ int main(int argc, char** argv) {
         if (g_6wa) {
             visible(k6waDist, false); visible(k6waUnit, false);
             clearInst(k6waDrawA); clearInst(k6waDrawB);
+            if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
             visible(k6waArea, false);
         } else {
             clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);

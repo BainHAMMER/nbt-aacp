@@ -249,7 +249,13 @@ open CarPlay / Android Auto** is ticked in the [Settings](#settings).
 dirty port on the phone or not enough power. Use a good data cable straight into the NBT's USB port, without adapters.
 
 **No turn arrows in the instrument cluster.** With CarPlay only Apple Maps sends them; Google Maps and Waze don't. The head-up
-display doesn't get them yet.
+display doesn't get them yet. The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
+says what it found (`[cluster] detected …`). If that's wrong for your car, decide it yourself over SSH and restart the
+head unit: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa` (or `cluster-6wb`).
+
+**6WA with a head-up display (test).** `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa` and restart: the 6WA's arrow
+is also drawn into the HUD. Not tried in a car yet. A line like `0.63,60,51` in that file (scale, centre x, centre y)
+moves and sizes it.
 
 **CarPlay or Android Auto doesn't come back after reversing.** A known problem that's still being worked on. Hold <kbd>BACK</kbd>
 to open it again.
