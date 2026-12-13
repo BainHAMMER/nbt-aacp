@@ -10,9 +10,20 @@ Settings > About shows it for each slot.
   2026-12-06 (io-amp `input_stereo_1`, 48 kHz stereo, as in 2026.12.04). For cars that play no sound on F3: try F6
   without another build. With F6, Multimedia's Online Entertainment row stays BMW's own (its source is F3), and
   choosing the source in iDrive does not open the phone's picture. Package file `audio-source` (`f6`), read by
-  `native_service` at its start. Not car-tested yet.
-- **Radio panel skip keys** (from JayJay3071/nbt-android-auto, `03cf810`): next / previous on the radio panel skip
-  tracks on the phone's source; in a call, a turn of the steering wheel roller shows the cluster's call list again.
+  `native_service` at its start. By Snaggly; car-tested on their F30 with NBT_B13322A, which plays nothing on F3
+  (discussion 14).
+- **Sound quality:** a polyphase sample-rate converter (`src/carplay/hq_resample.h`, SSE on the NBT) replaces the
+  straight line in CarPlay and Android Auto: flat to 20 kHz, aliasing about 100 dB down. CarPlay music is asked for at
+  44.1 kHz on F3, so at 0 dB gain it reaches the amplifier bit for bit; the limiter's crossover no longer runs at
+  0 dB. Less CPU than before for music at 0 dB. Car-tested on an F10 (2026-12-13): music, prompts, calls, all volumes.
+- **Parking assistant:** the picture goes as soon as iDrive opens the park display, not only once the car reports R
+  (the display can come first; with the picture still drawn the camera started under it, and once the car showed
+  "park systems unavailable"). And after R, N, P without the car's "off", our page coming back ends it: before, the
+  picture stayed frozen and the controller did nothing until the engine was switched off (F10, 2026-12-13).
+  Host-tested (`src/idrive/test_pdc_state_host.cpp`).
+- **Cluster street names:** the 6WB shows its one-byte text as Latin-1, not ISO-8859-15 (car 2026-12-13: "Lukšio"
+  showed as "Luk¨io", "Žukausko" as "´ukausko"), so names with Š š Ž ž Œ œ € now go in UTF-16 like other non-Latin-1
+  names.
 
 - **Installer:** every command is checked before it is sent: nothing outside the two installed folders, no `.` / `..`,
   no wildcards; `--dry-run` prints what would change without changing it. The slot cleanup no longer takes `.` and `..`
