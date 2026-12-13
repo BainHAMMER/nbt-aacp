@@ -25,6 +25,7 @@
 // Checked in this car's libraries: PluginApp::triggerEvent(unsigned), updateModel(unsigned, TextID const&),
 // TextID(unsigned) = ID(id, 0x28) (libCoreFramework.A.so); focusEvent/parentId are known to this HmiMain3D.
 #include "nbt_image_abi.hpp"
+#include "pdc_state.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -659,7 +660,14 @@ void cdsLog(const char* name,const char* file,const bmw::BasicString<unsigned sh
     int fd=open(file,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd>=0){size_t l=strlen(text);text[l]='\n';write(fd,text,l+1);close(fd);}
 }
-bool onGear(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);return true;}
+volatile int g_gear=-1;   // the last driving.gear number (pdc_state.hpp), -1 not known yet
+bool onGear(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);
+    char text[160];cdsText(v,text,sizeof(text));
+    const int g=carNumber(text);
+    if(g>=0)g_gear=g;
+    return true;
+}
 // Night mode (user 2026-11-17: Waze stayed white at night): the core advertises the NIGHT_MODE sensor but nothing fed it,
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
@@ -707,19 +715,30 @@ bool onHmiDisplay(void*,const bmw::BasicString<unsigned short>& v){
     static char last[160]="";powerValue("hmi.display","/fs/ram3/nbt-aa-hmidisplay",v,last,sizeof(last));return true;}
 long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
-bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
-    cdsLog("sensors.PDCStatus","/fs/ram3/nbt-aa-pdc",v);
-    char text[160];cdsText(v,text,sizeof(text));
-    const char* d=text;while(*d&&(*d<'0'||*d>'9'))++d;
-    const int st=*d?atoi(d):-1;
-    if(st==1){
-        if(!g_pdcActive){
-            g_pdcFromAa=access(kHidden,F_OK)!=0||now_ms()-g_aaLeftMs<3000||now_ms()-g_pdcOffMs<3000;
-            plog("parking assistant on, Android Auto was on screen",g_pdcFromAa?1:0);
-        }
-        g_pdcActive=true;
-        touch(kHidden);
+long long g_pdcOnMs=0;        // when it last came on
+const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
+// the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
+void pdcOn(const char* why){
+    if(!g_pdcActive){
+        g_pdcFromAa=access(kHidden,F_OK)!=0||now_ms()-g_aaLeftMs<3000||now_ms()-g_pdcOffMs<3000;
+        g_pdcOnMs=now_ms();
+        plog(why,g_pdcFromAa?1:0);
     }
+    g_pdcActive=true;
+    touch(kHidden);
+}
+// the value nbt_decoder sees, ahead of the car's (1 = on: the picture goes at once; 2 = off)
+void pdcFile(int st){
+    const int fd=open(kPdcFile,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd<0)return;
+    char t[32];const int n=snprintf(t,sizeof t,"{\"PDCStatus\":%d}\n",st);
+    write(fd,t,(size_t)n);close(fd);
+}
+bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
+    cdsLog("sensors.PDCStatus",kPdcFile,v);
+    char text[160];cdsText(v,text,sizeof(text));
+    const int st=carNumber(text);
+    if(st==1)pdcOn("parking assistant on, Android Auto was on screen");
     else if(st==2){
         g_pdcActive=false;
         if(g_pdcFromAa){
@@ -1342,6 +1361,13 @@ public:
             if(g_callUp&&!g_callOverAa){
                 g_callStartMs=now_ms();g_callOverAa=true;
                 plog("call: CarPlay / Android Auto on screen again: iDrive's call screens are sent back again",0);
+            }
+            // the parking assistant still "on" although iDrive shows our page and the gear is not R (car 2026-12-13:
+            // R, N, P and no off came; the picture and the keys stayed blocked until the engine went off): over
+            if(pdcOverOnOurFocus(g_pdcActive,g_gear,now_ms()-g_pdcOnMs)){
+                g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
+                pdcFile(2);
+                plog("parking assistant: our page has the focus and the gear is not R, taken as off (the car sent no off), gear",g_gear);
             }
             unlink(kLeave);touch(kRequest);   // the phone for us now (gate-on: it waits for this)
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
@@ -2531,6 +2557,13 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=1) curApp=%d holdFocused=%d",
                      macroApp,curApp,g_oeMacroSavedHold);
             plog(msg,0);
+        }
+        // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,
+        // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
+        // reset"); PDCStatus 1 from the car follows and changes nothing more
+        if(parkDisplayOpening(macroApp,open)){
+            if(!g_pdcActive)pdcFile(1);
+            pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
