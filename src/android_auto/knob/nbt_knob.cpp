@@ -119,6 +119,7 @@
 // carry their own time) and for --probe.
 #include "log_stamp.hpp"
 #include "call_after_ring.hpp"
+#include "panel_keys.hpp"
 #define printf stamped
 
 namespace {
@@ -2449,9 +2450,27 @@ void logPanelKey(const nbt::most::View& m) {
     for (size_t k = 0; k < m.len && k < 16; ++k) snprintf(hex + 3 * k, 4, " %02X", m.data[k]);
     printf("[Panel] 15/0C fkt %03X, %u bytes:%s\n", (unsigned)m.fkt, (unsigned)m.len, hex);
 }
+// The radio panel's skip buttons (15/0C C07: 02 next, 01 previous, 00 released; discussion 48) skip the phone's track
+// while its music plays on our source (panel_keys.hpp)
+namespace kl { bool callNow(); }   // the iPhone has a call (the cluster lists, below)
+void panelSkip(const nbt::most::View& m) {
+    static int last = 0;
+    const int dir = panel::skip(m.data, m.len, last);
+    if (!dir) return;
+    const char* const what = dir > 0 ? "PANEL_NEXT" : "PANEL_PREVIOUS";
+    if (!panel::toPhone(sessionRunning(), g_lastSource, g_auxSource, kl::callNow())) {
+        printf("[Panel] %s: left to iDrive (session %d, source %02X, call %d)\n", what, sessionRunning() ? 1 : 0,
+               g_lastSource < 0 ? 0xFF : g_lastSource, kl::callNow() ? 1 : 0);
+        return;
+    }
+    const unsigned key = dir > 0 ? 87 : 88;   // KEYCODE_MEDIA_NEXT / _PREVIOUS
+    wheelKeyLine(key, 1, what);
+    wheelKeyLine(key, 0, what);
+}
 // Dashboard volume knob (15/0C C01: 02 01 right, 01 01 left, 00 00 released) and mute button (15/0C C04: 01 pressed)
 void onVolKnob(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC01 && m.fkt != 0xC04) logPanelKey(m);
+    if (m.fkt == panel::kFkt) { panelSkip(m); return; }
     if (m.len < 1) return;
     const long long now = nowMs();
     if (m.fkt == 0xC04) {

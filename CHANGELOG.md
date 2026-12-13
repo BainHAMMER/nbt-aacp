@@ -6,6 +6,10 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Radio panel skip buttons:** |<< and >>| on the radio panel skip the phone's track while CarPlay or Android Auto
+  plays on our source (not during a call; on iDrive's own sources they stay iDrive's). They send FBlock 15/0C fkt C07:
+  02 next, 01 previous, 00 released, found in Shadow-Ulli's logs (discussions 40 / 48). Host-tested
+  (`src/android_auto/knob/test_panel_keys_host.cpp`), not driven yet.
 - **CarPlay calls without Bluetooth: the caller is heard on incoming calls.** After the ringtone, the car takes about
   0.6 s to take the ring's connection (093) down. The call's hands-free path was started inside that time, and the
   car's `natp` then timed out on the speaker output and kept the call silent until hang-up ("AUDIO IS NOT AUDIBLE until
