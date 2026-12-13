@@ -2415,8 +2415,27 @@ void onWheelVolume(const nbt::most::View& m) {
         g_volKeyAt = now;
     }
 }
+// The radio panel's other keys (2026-12-13, discussion 40: its next / previous buttons do nothing with CarPlay): which
+// 15/0C function they send is not known yet, so every other function is logged with its bytes, the first 20 messages
+// of each (C02 is the favourite keypad, above).
+void logPanelKey(const nbt::most::View& m) {
+    static unsigned fkts[16], counts[16];
+    static int n = 0;
+    int i = 0;
+    while (i < n && fkts[i] != m.fkt) ++i;
+    if (i == n) {
+        if (n == 16) return;
+        fkts[n] = m.fkt;
+        counts[n++] = 0;
+    }
+    if (++counts[i] > 20) return;
+    char hex[3 * 16 + 1] = "";
+    for (size_t k = 0; k < m.len && k < 16; ++k) snprintf(hex + 3 * k, 4, " %02X", m.data[k]);
+    printf("[Panel] 15/0C fkt %03X, %u bytes:%s\n", (unsigned)m.fkt, (unsigned)m.len, hex);
+}
 // Dashboard volume knob (15/0C C01: 02 01 right, 01 01 left, 00 00 released) and mute button (15/0C C04: 01 pressed)
 void onVolKnob(const nbt::most::View& m, void*) {
+    if (m.fkt != 0xC01 && m.fkt != 0xC04) logPanelKey(m);
     if (m.len < 1) return;
     const long long now = nowMs();
     if (m.fkt == 0xC04) {
