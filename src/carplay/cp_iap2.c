@@ -355,7 +355,7 @@ static void start_control(struct link* l)
     unsigned char b[512], g[64];
     unsigned at, gn;
     if (!l->cp->wireless) {
-        at = prm_u16(b, 0, 0, 1000);   /* 1000 mA for the iPhone */
+        at = prm_u16(b, 0, 0, 500);   /* test: 500 mA for the iPhone, not 1000 (JayJay #157 / #162) */
         at = prm_u8(b, at, 1, 1);      /* charging */
         csm_send(l, 0xae03, b, at);
     }
