@@ -20,7 +20,9 @@
 // Reads /fs/ram3/nbt-aa-native/nav.state (written by the AA session from the phone's navigation status). Shows nothing
 // while the package has cluster-nav-off (Advanced: "Show navigation arrows in cluster / Head-Up Display" unticked), and
 // nothing of the Waze reader's (src=screen) without decoder.screennav ("Show Waze arrows from the CarPlay picture").
-// A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display").
+// A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display");
+// a street line shows a road's street name over its number only with nav-street-name ("Prefer street names to road
+// numbers").
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -87,6 +89,7 @@ const char* const kAaState = "/fs/ram3/nbt-aa-state";
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
 const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
 const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
+const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
 
 nbt::most::Client g_most;
 
@@ -523,6 +526,9 @@ std::string roadShield(const std::string& s) {
     }
     return "";
 }
+// the road for a street line: with nav-street-name ("Prefer street names to road numbers") its street name over a road
+// number, "Road 45 / Pärnu mnt" -> "Pärnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56)
+std::string streetOf(const std::string& road) { return access(kStreetNameFlag, F_OK) == 0 ? ctext::preferStreet(road) : road; }
 // "A 66 Frankfurt" -> "Frankfurt" when the shield shows the number
 std::string withoutShield(const std::string& road, const std::string& sh) {
     std::string spaced = sh.substr(0, 1) + " " + sh.substr(1);
@@ -865,8 +871,9 @@ int main(int argc, char** argv) {
                     if (layout.street) hudNumber(layout.unit, unit); else text(layout.unit, unit);
                     shownUnit = unit;
                 }
-                if (layout.street && n.road != shownStreet) {   // colour HUD: the street in its top line, about 22 columns
-                    hudText(layout.street, ctext::fitStreet(ctext::codePoints(n.road), 22)); shownStreet = n.road;
+                if (layout.street) {   // colour HUD: the street in its top line, about 22 columns
+                    const std::string road = streetOf(n.road);
+                    if (road != shownStreet) { hudText(layout.street, ctext::fitStreet(ctext::codePoints(road), 22)); shownStreet = road; }
                 }
                 if (layout.bar) {   // colour HUD: the 6WB's 300 m countdown (carrow::barValue); full further out, as the
                     int v = carrow::barValue(n.dist);   // bar's 0x13 stays visible for the texts (kHudSubs)
@@ -889,7 +896,8 @@ int main(int argc, char** argv) {
                     drawnLanes = n.lanes;
                 }
                 // top line: street and distance of the current step (user 2026-11-08: the following step later)
-                std::string street = ctext::street(n.road);   // coding, text and end (cluster_text.hpp)
+                const std::string road = streetOf(n.road);
+                std::string street = ctext::street(road);   // coding, text and end (cluster_text.hpp)
                 std::string dist = n.distText;
                 // the cluster's big distance font has no comma (car 2026-11-10: "5,4" showed as "5 4"), the point works
                 for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
@@ -909,7 +917,7 @@ int main(int argc, char** argv) {
                     } else { visible(kIconA, false); visible(kIconB, false); }
                     shownShield = key;
                 }
-                if (!sh.empty()) street = ctext::street(withoutShield(n.road, sh));
+                if (!sh.empty()) street = ctext::street(withoutShield(road, sh));
                 if (street != shownStreet) { streetText(kStreet, street); shownStreet = street; }
                 if (dist != shownDist) { text(kDist, dist); shownDist = dist; }
                 if (unit != shownUnit) { text(kUnit, unit); shownUnit = unit; }

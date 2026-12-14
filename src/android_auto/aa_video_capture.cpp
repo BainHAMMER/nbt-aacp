@@ -213,6 +213,31 @@ std::string pb_str(const uint8_t* p, size_t len, unsigned num)
 
 // ---- nav.state ----
 
+// The step's road (field 2) into road; a step without one keeps the last. With nav-street-name (Advanced "Prefer street
+// names to road numbers") the road is the step's alone and gets the text of its cue (field 4, else 5: string 1, else 2)
+// as "road / cue" when it does not have it yet, as Google Maps names many roads by their number only and has the street
+// in the cue; nbt_cluster then shows the street name (ctext::preferStreet). Rainer Tok's, discussion 56, 2026-12-14.
+void step_road(const uint8_t* st, size_t sn, bool cue, std::string& road)
+{
+    const uint8_t* d;
+    size_t n;
+    if (pb_sub(st, sn, 2, &d, &n))
+        road = pb_str(d, n, 1);
+    else if (cue)
+        road.clear();
+    for (unsigned f = 4; cue && f <= 5; ++f) {
+        if (!pb_sub(st, sn, f, &d, &n))
+            continue;
+        std::string c = pb_str(d, n, 1);
+        if (c.empty())
+            c = pb_str(d, n, 2);
+        if (!c.empty() && c.size() <= 48 && road.find(c) == std::string::npos) {
+            road = road.empty() ? c : road + " / " + c;
+            break;
+        }
+    }
+}
+
 void nav_write()
 {
     char buf[512];
@@ -259,8 +284,8 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
                 g_nav.has_angle = true;
             }
         }
-        if (pb_sub(st, sn, 2, &d, &n)) // road
-            g_nav.road = pb_str(d, n, 1);
+        const bool cue = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name", F_OK) == 0;
+        step_road(st, sn, cue, g_nav.road);
         // lanes of this step: field 3 repeated {1 repeated LaneDirection {1 shape, 2 highlighted}} -> "4h,1o,1o" (left to
         // right; per lane the highlighted direction, else the first; shape 1 straight, 2/3 slight, 4/5 normal, 6/7 sharp,
         // 8/9 u-turn left/right; h = highlighted, o = other)
@@ -299,8 +324,7 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
             g_nav.type2 = 0;
             if (pb_sub(st2, sn2, 1, &d, &n) && pb_int(d, n, 1, &x))
                 g_nav.type2 = (int)x;
-            if (pb_sub(st2, sn2, 2, &d, &n))
-                g_nav.road2 = pb_str(d, n, 1);
+            step_road(st2, sn2, cue, g_nav.road2);
         }
         if (!g_nav.status)
             g_nav.status = 1;

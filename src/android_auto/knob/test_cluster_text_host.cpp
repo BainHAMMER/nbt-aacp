@@ -1,7 +1,8 @@
 // Host test of cluster_text.hpp: the street for the 6WB cluster's top line.
 //   - every street Latin-1 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
 //     2026-12-10, copied below);
-//   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????".
+//   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????";
+//   - with nav-street-name, the street name a road with its cue offers over its road number (preferStreet).
 //   g++ -std=gnu++0x -Wall -Wextra -I. test_cluster_text_host.cpp -o /tmp/tc && /tmp/tc
 #include "cluster_text.hpp"
 #include <stdio.h>
@@ -128,6 +129,14 @@ int main() {
           bytes("01 46 72 61 6e 6b 66 75 72 74 20 61 6d 20 4d 61 69 6e 00"));
     check("22 columns: 22 stay", ctext::coded(ctext::fitStreet(ctext::codePoints("Konstitucijos pr. 7A-1"), 22)),
           bytes("01 4b 6f 6e 73 74 69 74 75 63 69 6a 6f 73 20 70 72 2e 20 37 41 2d 31 00"));
+    // nav-street-name (Rainer Tok's, discussion 56): the first part that is more than a road number, as Android Auto's
+    // road with its cue appended reads ("road / cue", aa_video_capture.cpp); road numbers alone stay as they were
+    const char* const prefer[][2] = {
+        { "Road 45 / P\xc3\xa4rnu mnt", "P\xc3\xa4rnu mnt" }, { "E263 / Tartu mnt", "Tartu mnt" },
+        { "45 - P\xc3\xa4rnu mnt (E67)", "P\xc3\xa4rnu mnt" }, { "Tee 15; DN1", "Tee 15" }, { "B 40-2 / Route 2a", "B 40-2" },
+        { "Road 45", "Road 45" }, { "A 66 Frankfurt", "A 66 Frankfurt" }, { "Hauptstr.", "Hauptstr." }, { "", "" } };
+    for (size_t i = 0; i < sizeof(prefer) / sizeof(prefer[0]); ++i)
+        check(prefer[i][0], ctext::preferStreet(prefer[i][0]), prefer[i][1]);
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
                     (ctext::wide(ctext::street("Hauptstr.")) ? "1" : "0"), "10");
 

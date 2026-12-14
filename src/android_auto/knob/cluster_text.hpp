@@ -15,7 +15,10 @@
 // The field shows about 15 characters and cuts on the left: fitStreet works on characters; in the UTF-16 text a CJK or
 // Hangul character counts as two (as wide as two Latin ones in the fonts that have them; the cluster's not measured).
 #pragma once
+#include <ctype.h>
 #include <stddef.h>
+#include <string.h>
+#include <strings.h>
 #include <string>
 #include <vector>
 
@@ -111,5 +114,46 @@ inline bool wide(const std::string& codedText) { return !codedText.empty() && co
 
 // a street from the phone (UTF-8) for the top line
 inline std::string street(const std::string& utf8) { return coded(fitStreet(codePoints(utf8))); }
+
+// ---- Rainer Tok's street preference (nav-street-name, discussion 56, 2026-12-14) ----------------------------------
+// Google Maps names many roads by their number only ("Road 45", "E263") and has the street in the step's cue, which
+// aa_video_capture.cpp then appends ("Road 45 / Pärnu mnt"). The parts (between / ; ( ) or " - ") are tried in order
+// and the first that is more than a road number is shown; a road of road numbers only stays as it was.
+inline std::string trimRoad(const std::string& s) {   // spaces, tabs, brackets and dashes off both ends
+    const size_t a = s.find_first_not_of(" \t()-");
+    return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t()-") - a + 1);
+}
+// a road number alone: "45", "E263", "A 66", "DN1", "B-40", "45a", "Road 45", "Tee 15", "Route 2"
+inline bool roadNumber(std::string s) {
+    s = trimRoad(s);
+    if (s.find_first_of("0123456789") == std::string::npos) return s.empty();
+    static const char* const word[] = { "road ", "route ", "tee ", "maantee ", "mnt ", "highway ", "hwy ", "nr ", "strada ", "droga " };
+    for (size_t w = 0; w < sizeof(word) / sizeof(word[0]); ++w)
+        if (!strncasecmp(s.c_str(), word[w], strlen(word[w]))) { s = trimRoad(s.substr(strlen(word[w]))); break; }
+    size_t i = 0;                                    // one or two letters before the number
+    if (s.size() >= 2 && isalpha((unsigned char)s[0])) {
+        if (isdigit((unsigned char)s[1]) || s[1] == ' ' || s[1] == '-') i = 1;
+        else if (s.size() >= 3 && isalpha((unsigned char)s[1]) && (isdigit((unsigned char)s[2]) || s[2] == ' ' || s[2] == '-')) i = 2;
+    }
+    while (i < s.size() && (s[i] == ' ' || s[i] == '-')) ++i;
+    if (i >= s.size() || !isdigit((unsigned char)s[i])) return false;
+    while (i < s.size() && (isdigit((unsigned char)s[i]) || s[i] == '-')) ++i;
+    if (i + 1 == s.size() && isalpha((unsigned char)s[i])) ++i;   // "45a"
+    return i == s.size();
+}
+inline std::string preferStreet(const std::string& road) {
+    std::vector<std::string> parts;
+    for (size_t i = 0, start = 0; i <= road.size(); ++i) {
+        const char c = i < road.size() ? road[i] : '/';
+        const size_t sep = c == '/' || c == ';' || c == '(' || c == ')' ? 1 : road.compare(i, 3, " - ") == 0 ? 3 : 0;
+        if (!sep) continue;
+        const std::string p = trimRoad(road.substr(start, i - start));
+        if (!p.empty()) parts.push_back(p);
+        start = i + sep; i += sep - 1;
+    }
+    for (size_t i = 0; i < parts.size(); ++i)
+        if (!roadNumber(parts[i])) return parts[i];
+    return parts.empty() ? road : parts[0];
+}
 
 }  // namespace ctext
