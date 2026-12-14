@@ -44,6 +44,7 @@
 #include <dirent.h>
 
 #define RUNTIME_DIR "/fs/ram3/nbt-aa-native"
+#define CARPLAY_HOLD RUNTIME_DIR "/carplay.go"   /* nbt_carplay --hold: iDrive is up */
 #define HMI_STATE_FILE "/fs/ram3/nbt-aa-state"
 #define HMI_STEP_FILE "/fs/ram3/nbt-aa-step"
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
@@ -768,6 +769,40 @@ static void drive_side(void)
     }
 }
 
+/* nbt_carplay for one session; hold: its --hold file (an iPhone plugged in while iDrive boots), or 0 */
+static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session, const char* hold)
+{
+    char* args[10];
+    int na = 0;
+    char cpname[40];
+    Child c;
+    snprintf(cpname, sizeof(cpname), "carplay-%u.log", session);
+    args[na++] = "./nbt_carplay";
+    if (wireless)   /* waits for iPhones over the board, one session per run */
+        args[na++] = "--wireless";
+    if (!sharp) {   /* split800 / decoder.800: match Android Auto's 800x480 stream */
+        args[na++] = "--size";
+        args[na++] = "800x480";
+    }
+    if (!want60) {
+        args[na++] = "--fps";
+        args[na++] = "30";
+    }
+    if (hold) {
+        args[na++] = "--hold";
+        args[na++] = (char*)hold;
+    }
+    args[na] = 0;
+    unlink("/fs/ram3/nbt-aa-media");
+    unlink("/fs/ram3/nbt-aa-nowplaying");   /* an Android Auto session's title (nbt_knob's track list) */
+    drive_side();
+    setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
+    step(wireless ? "Wireless: starting CarPlay" : "CarPlay: starting");   /* nbt_carplay goes on */
+    c = spawn(args, 0, cpname);
+    setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+    return c;
+}
+
 /* ---- "Audio source" (Advanced, 2026-12-13) --------------------------------------------------------------------------- */
 
 /* Which main audio source the phone's sound plays as (Advanced > Audio source, the plugin's selection page): F3, iDrive's
@@ -1174,9 +1209,11 @@ int main(int argc, char** argv)
      * navigation guidance viewer attaches its views; started after that (phone plugged in later) it works. So right
      * after boot the phone is not touched until "MARKER HMIReady" is in the system log, plus decoder.delay seconds
      * (default 2). Later starts (mode change, service restart) do not wait: after 90 s of uptime the check is
-     * skipped, and the wait ends at 60 s of uptime at the latest. */
+     * skipped, and the wait ends at 60 s of uptime at the latest. An iPhone is the exception (2026-12-14): the
+     * USB part of its start, which shows no picture, runs during this wait (nbt_carplay --hold). */
     if (dmode && ms() < 90000) {
         long grace = 2;
+        unsigned polls = 0;
         FILE* f = fopen("decoder.delay", "r");
         if (f) {
             long v;
@@ -1186,6 +1223,14 @@ int main(int argc, char** argv)
         }
         while (!stopping && ms() < 60000 && system("sloginfo 2>/dev/null | grep -q 'MARKER HMIReady'") != 0) {
             report("waiting_for_hmi", session);
+            /* an iPhone plugged in (most boots): its USB part now (mode switch, the car's iPod handlers, NCM), the
+             * rest held until nbt_decoder runs below; looked for every 2 s, once per service start, not with
+             * "Connect automatically" off */
+            if (g_carplay && !session && !gate && polls++ % 4 == 0 && access(GATE_FILE, F_OK) &&
+                find_phone(&bus, &device) == PHONE_CARPLAY) {
+                unlink(CARPLAY_HOLD);
+                carplay = carplay_spawn(0, dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
+            }
             usleep(500000);
         }
         {
@@ -1219,7 +1264,7 @@ int main(int argc, char** argv)
             sleep(1);
             continue;
         }
-        type = find_phone(&bus, &device);
+        type = alive(&carplay) ? PHONE_CARPLAY : find_phone(&bus, &device);   /* held (boot): that iPhone */
         if (!type) {
             attempts = 0;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */
@@ -1240,39 +1285,26 @@ int main(int argc, char** argv)
          * and writes the picture into annexb.fifo for nbt_decoder, as oneplus_native does; it ends when the iPhone is
          * unplugged or the session fails. Three short runs in a row: the iPhone is left alone until it is unplugged. */
         if (type == PHONE_CARPLAY || type == PHONE_BRIDGE) {
-            char* args[8];
-            int na = 0;
-            char cpname[40];
+            const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD */
             long long began;
-            ++session;
+            if (!held)
+                ++session;
             report("starting_decoder", session);
             step(type == PHONE_BRIDGE ? "Wireless: starting the picture decoder"
                                       : "iPhone found: starting the picture decoder");
             if (!decoder_ready(&ndec, ndargv, session)) {
+                end(&carplay);
                 report("connecting", session);
                 sleep(2);
                 continue;
             }
-            snprintf(cpname, sizeof(cpname), "carplay-%u.log", session);
-            args[na++] = "./nbt_carplay";
-            if (type == PHONE_BRIDGE)   /* waits for iPhones over the board, one session per run */
-                args[na++] = "--wireless";
-            if (!dmode_sharp) {   /* split800 / decoder.800: match Android Auto's 800x480 stream */
-                args[na++] = "--size";
-                args[na++] = "800x480";
-            }
-            if (!dmode_want60) {
-                args[na++] = "--fps";
-                args[na++] = "30";
-            }
-            args[na] = 0;
-            unlink("/fs/ram3/nbt-aa-media");
-            unlink("/fs/ram3/nbt-aa-nowplaying");   /* an Android Auto session's title (nbt_knob's track list) */
-            drive_side();
-            setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
-            step(type == PHONE_BRIDGE ? "Wireless: starting CarPlay" : "CarPlay: starting");   /* nbt_carplay goes on */
-            carplay = spawn(args, 0, cpname);
-            setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+            if (held) {
+                const int fd = open(CARPLAY_HOLD, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                if (fd >= 0)
+                    close(fd);
+                logt("the held CarPlay start goes on\n");
+            } else
+                carplay = carplay_spawn(type == PHONE_BRIDGE, dmode_sharp, dmode_want60, session, 0);
             report("running", session);
             began = ms();
             while (!stopping && alive(&carplay) && alive(&ndec)) {

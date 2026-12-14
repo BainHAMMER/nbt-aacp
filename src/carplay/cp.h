@@ -63,6 +63,7 @@ struct cp_options {
     const char* state_dir;
     const char* fifo;                  /* H.264 Annex B for nbt_decoder */
     const char* input;                 /* key lines from nbt_knob */
+    const char* hold;                  /* --hold: after the USB part, wait for this file (nbt_carplay.c) */
     const char* pcap;                  /* NCM frames */
     const char* dump;                  /* H.264 copy */
     const char* audio_dump;            /* directory: one WAV per audio stream */

@@ -24,7 +24,9 @@
  *
  * usage: nbt_carplay [--wireless] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] [--dump FILE]
  *                    [--audio-dump DIR] [--no-audio] [--no-mic] [--fps N] [--knob-invert] [--state DIR]
- *                    [--fifo PATH|none] [--input PATH]
+ *                    [--fifo PATH|none] [--input PATH] [--hold FILE]
+ *   --hold         native_service, an iPhone plugged in while iDrive boots: the USB part now, the rest (the chip,
+ *                  AirPlay, the sound, iAP2) once FILE is there (native_service creates it after nbt_decoder's start)
  *   --stop-after   end N seconds (default 15) after that step worked: usb = configuration and pipes, iap2 =
  *                  CarPlayStartSession sent, net = the iPhone connected to us over NCM, airplay = pairing and the
  *                  screen stream set up, video = 60 frames written
@@ -367,11 +369,26 @@ static int carkit_read(void* ctx, unsigned char* b, unsigned n, unsigned ms)
     return stream_read_some((struct stream*)ctx, b, n, ms);
 }
 
+/* --hold: the iPhone is in CarPlay mode with its NCM link up; the rest waits until iDrive is up (native_service creates
+ * the file after nbt_decoder's start). The chip is opened only now: BMW's iPod driver, ended in usb_open, used it
+ * while iDrive booted */
+static int hold(void)
+{
+    const long long t0 = ms_now();
+    say("hold: the USB part done, the rest once %s is there (iDrive starting)", g_opt.hold);
+    while (!g_stop && access(g_opt.hold, F_OK))
+        usleep(100000);
+    if (g_stop)
+        return -1;
+    say("hold: over after %lld ms", ms_now() - t0);
+    return acp_open();
+}
+
 static int usage(void)
 {
     fprintf(stderr, "usage: nbt_carplay [--wireless] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] "
                     "[--dump FILE] [--audio-dump DIR] [--no-audio] [--no-mic] [--size WxH] [--fps N] [--knob-invert] "
-                    "[--state DIR] [--fifo PATH|none] [--input PATH]\n");
+                    "[--state DIR] [--fifo PATH|none] [--input PATH] [--hold FILE]\n");
     return 2;
 }
 
@@ -445,6 +462,9 @@ int main(int argc, char** argv)
         } else if (!strcmp(a, "--fps") && v) {
             g_opt.fps = atoi(v);
             ++i;
+        } else if (!strcmp(a, "--hold") && v) {
+            g_opt.hold = v;
+            ++i;
         } else if (!strcmp(a, "--no-audio"))
             g_opt.audio = g_opt.mic = 0;
         else if (!strcmp(a, "--no-mic"))
@@ -475,7 +495,7 @@ int main(int argc, char** argv)
         return 1;
     }
     cp_step(STEP_CHIP, g_opt.wireless ? "CarPlay: checking the authentication chip" : "CarPlay: starting");
-    if (acp_open()) {
+    if (!g_opt.hold && acp_open()) {
         say("nbt_carplay: the authentication chip does not answer");
         return 1;
     }
@@ -493,6 +513,9 @@ int main(int argc, char** argv)
     if (g_usb.have_int)
         pthread_create(&t, 0, ncm_notify, 0);
     cp_reached(STOP_USB);
+    r = -1;
+    if (g_opt.hold && hold())
+        goto over;
     if (airplay_start(AIRPLAY_PORT))
         return 1;
     if (g_opt.audio)
@@ -509,7 +532,6 @@ int main(int argc, char** argv)
     cp.public_key = airplay_public_hex();
     cp.source_version = SOURCE_VERSION;
     cp.ncm_interface = g_usb.ncm_ctrl;
-    r = -1;
     if (!g_opt.wireless)
         cp_step(STEP_PAIRING, "CarPlay: connecting to the iPhone");   /* the question itself: cp_lockdown.c */
     if (g_opt.wireless) {
@@ -521,6 +543,7 @@ int main(int argc, char** argv)
         io.ctx = carkit;
         r = iap2_run(&io, &cp, IAP2_WIRED);
     }
+over:
     g_stop = 1;
     carkit_close();
     tel_stop();
