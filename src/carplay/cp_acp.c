@@ -168,7 +168,7 @@ int acp_sign(const unsigned char* challenge, unsigned clen, unsigned char* sig, 
     if (n == 0 || n > 128 || reg_read(0x12, sig, n))
         goto out;
     *slen = n;
-    say("acp: signed %u bytes in %lld ms", clen, ms_now() - t0);
+    say("acp: signed %u bytes in %lld ms, %u status reads", clen, ms_now() - t0, i + 1);   /* 20 ms each if none blocks */
     r = 0;
 out:
     pthread_mutex_unlock(&g_m);
