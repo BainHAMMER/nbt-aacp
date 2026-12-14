@@ -35,6 +35,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +67,17 @@ static long long ms(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* a native.log line with the uptime in front: the clock of nbt_carplay's and the AA capture's logs */
+static void logt(const char* format, ...)
+{
+    const long long t = ms();
+    va_list a;
+    printf("[native] %lld.%03lld ", t / 1000, t % 1000);
+    va_start(a, format);
+    vprintf(format, a);
+    va_end(a);
 }
 
 /* ---- child processes ------------------------------------------------------------------------------------------- */
@@ -305,7 +317,7 @@ static void report(const char* state, unsigned session)
 static void step(const char* what)
 {
     FILE* f = fopen(HMI_STEP_FILE ".tmp", "w");
-    printf("[native] step: %s\n", what);
+    logt("step: %s\n", what);
     if (!f)
         return;
     fprintf(f, "%s\n", what);
@@ -1181,6 +1193,7 @@ int main(int argc, char** argv)
             while (!stopping && ms() < until)
                 usleep(100000);
         }
+        logt("iDrive ready (HMIReady + %ld s): phones from now on\n", grace);
     }
     /* iDrive is ready (user 2026-12-11, the stability notice): from now on nbt_decoder may set up its car stream
      * without a phone (hmi.ready, in this RAM folder for the rest of the boot). While a new version is being checked

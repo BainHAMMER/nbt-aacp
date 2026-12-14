@@ -39,7 +39,9 @@
 extern "C" void nbt_session_step(const char* what)
 {
     FILE* f = fopen("/fs/ram3/nbt-aa-step.tmp", "w");
-    printf("AA_STEP %s\n", what);
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);   // uptime, as native.log and nbt_carplay's log
+    printf("AA_STEP %ld.%03ld %s\n", (long)t.tv_sec, t.tv_nsec / 1000000, what);
     if (!f)
         return;
     fprintf(f, "%s\n", what);
