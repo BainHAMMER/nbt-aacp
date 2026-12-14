@@ -40,7 +40,9 @@ enum { CONTROL = 10, QUEUE = 64 };
 
 /* the route guidance display's component identifier: 1 as car-tested wired (F07, iOS 27.0.1); wireless 2, as 1 is the
  * wireless CarPlay transport there */
-#define ROUTE_GUIDANCE_ID(cp) ((cp)->wireless ? 2u : 1u)
+/* the components' identifiers: wired 0 = USB, 1 = route guidance; wireless 0 = Bluetooth, 1 = wireless CarPlay,
+ * 2 = route guidance; wired with wireless offered 0 = USB, 1 = wireless CarPlay, 2 = route guidance, 3 = Bluetooth */
+#define ROUTE_GUIDANCE_ID(cp) ((cp)->wireless || (cp)->wireless_offer ? 2u : 1u)
 
 struct link {
     const struct iap2_io* io;
@@ -241,7 +243,7 @@ static int send_identification(struct link* l)
     static const unsigned short taken[] = {0xea00, 0xea01, 0x5001, 0x5201, 0x5202, 0x5204, 0xae01, 0x4158, 0x4155,
                                            0x4300, 0x6801, 0x4e0d, 0x4e0e, 0x5702};
     const struct iap2_carplay* cp = l->cp;
-    const int wl = cp->wireless;
+    const int wl = cp->wireless || cp->wireless_offer;   /* the wireless messages and the access point */
     unsigned char b[2048], g[256];
     unsigned at = 0, gn;
     at = prm_str(b, at, 0, "BMW NBT");
@@ -253,10 +255,14 @@ static int send_identification(struct link* l)
     {
         unsigned short s[40], t[40];
         unsigned sn = 0, tn = 0, i;
-        const unsigned short* base = wl ? sent_wireless : sent;
-        const unsigned bn = wl ? sizeof(sent_wireless) / sizeof(sent_wireless[0]) : sizeof(sent) / sizeof(sent[0]);
+        /* wired with wireless offered: the wired messages (PowerSourceUpdate too) and 5703 */
+        const unsigned short* base = cp->wireless ? sent_wireless : sent;
+        const unsigned bn = cp->wireless ? sizeof(sent_wireless) / sizeof(sent_wireless[0])
+                                         : sizeof(sent) / sizeof(sent[0]);
         for (i = 0; i < bn; ++i)
             s[sn++] = base[i];
+        if (cp->wireless_offer)
+            s[sn++] = 0x5703;
         for (i = 0; i < sizeof(taken) / sizeof(taken[0]) - (wl ? 0 : 3); ++i)
             t[tn++] = taken[i];
         if (!l->basic) {
@@ -267,7 +273,7 @@ static int send_identification(struct link* l)
         at = prm_u16s(b, at, 6, s, sn);
         at = prm_u16s(b, at, 7, t, tn);
     }
-    at = prm_u8(b, at, 8, wl ? 0 : 2);
+    at = prm_u8(b, at, 8, cp->wireless ? 0 : 2);
     at = prm_u16(b, at, 9, 20);
     gn = prm_u8(g, 0, 0, 1);
     gn = prm_str(g, gn, 1, "com.nbtaa.carplay");
@@ -275,13 +281,22 @@ static int send_identification(struct link* l)
     at = prm(b, at, 10, g, gn);
     at = prm_str(b, at, 12, "en");
     at = prm_str(b, at, 13, "en");
-    if (!wl) {
+    if (!cp->wireless) {
         gn = prm_u16(g, 0, 0, 0);
         gn = prm_str(g, gn, 1, "USBHostTransport");
         gn = prm(g, gn, 2, 0, 0);
         gn = prm_u8(g, gn, 3, cp->ncm_interface);
         gn = prm(g, gn, 4, 0, 0);
         at = prm(b, at, 16, g, gn);
+        if (cp->wireless_offer && cp->bt_known) {   /* the car's own Bluetooth, as a wireless car names its own */
+            gn = prm_u16(g, 0, 0, 3);
+            gn = prm_str(g, gn, 1, "blue");
+            gn = prm(g, gn, 2, 0, 0);
+            gn = prm(g, gn, 3, cp->bt_mac, 6);
+            gn = prm_str(g, gn, 4, "blue");
+            gn = prm(g, gn, 5, 0, 0);
+            at = prm(b, at, 17, g, gn);
+        }
     } else {
         gn = prm_u16(g, 0, 0, 0);
         gn = prm_str(g, gn, 1, "blue");
@@ -1061,7 +1076,7 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         break;
     }
     case 0x5702:   /* RequestAccessoryWiFiConfigurationInformation */
-        if (!l->cp->wireless || l->wifi_sent >= 5)
+        if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_sent >= 5)
             break;
         ++l->wifi_sent;
         wifi_configuration(l);
@@ -1071,7 +1086,7 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         say("%s: wireless CarPlay %savailable", l->name, v && len && v[0] ? "" : "not ");
         break;
     case 0x4e0e:   /* DeviceTransportIdentifierNotification: the Wi-Fi once more, as xcertplay */
-        if (!l->cp->wireless || l->wifi_after >= 2)
+        if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_after >= 2)
             break;
         ++l->wifi_after;
         wifi_configuration(l);

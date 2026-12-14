@@ -139,6 +139,11 @@ struct iap2_carplay {
     unsigned char bt_mac[6];         /* the board's Bluetooth address (Bluetooth transport component) */
     const char *ssid, *passphrase;   /* the board's access point */
     unsigned channel, security;      /* security as in 5703: 2 = WPA/WPA2 */
+    /* wired, with the USB Wi-Fi stick's access point up (docs/WIRELESS-LOCAL-WIFI.md, "set up over the cable"): the
+     * identification also offers wireless CarPlay (and the car's Bluetooth when bt_known), 5702 is answered with the
+     * stick's network (ssid, passphrase, channel, security above); the session itself stays wired */
+    int wireless_offer;
+    int bt_known;
 };
 
 /* the bytes of one link: write 0 / -1; read: bytes, 0 = nothing within ms, -1 = ended */

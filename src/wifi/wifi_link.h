@@ -12,6 +12,9 @@
 
 #define WIFI_LINK_PATH "/fs/ram3/nbt-aa-native/wifi.sock"
 #define WIFI_LINK_HELLO "nbt-wifi-link 1"
+/* while the access point is up (nbt_wifi, 0600, RAM): "ssid ...", "passphrase ...", "channel N", "bssid aa:..",
+ * one per line; wired nbt_carplay offers that network to the iPhone ("set up over the cable") */
+#define WIFI_AP_FILE "/fs/ram3/nbt-wifi-ap"
 #define WL_MAX 2048   /* the largest payload */
 
 enum {

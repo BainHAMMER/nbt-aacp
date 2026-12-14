@@ -45,6 +45,27 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
    point goes down (stick unplugged). native_service starts the next nbt_carplay; nbt_wifi keeps the access point up
    in between.
 
+## Set up over the cable (no Bluetooth needed)
+
+Car 2026-12-14: the access point worked (association, WPA2, DHCP), but this iPhone opens no iAP over the car's
+Bluetooth (no `/dev/IAP1`, no `/fs/btipod`, also with the whole project off), so the Bluetooth start never came. Apple's
+other way: an iPhone that does wired CarPlay with a car that offers wireless CarPlay keeps the car's network and later
+comes over Wi-Fi by itself. So:
+
+- With the stick plugged in and an iPhone on the cable, native_service keeps nbt_wifi running (not the gate) and
+  nbt_wifi writes its network to `/fs/ram3/nbt-wifi-ap` (0600, RAM). The wired nbt_carplay then also offers wireless
+  CarPlay in its identification (the wireless CarPlay transport with the SSID, the car's Bluetooth from `bdaddr.txt`),
+  answers the iPhone's 5702 with the stick's network (5703), and uses the stick's BSSID as its AirPlay device ID, as the
+  wireless sessions do. carplay-N.log: `wired: wireless CarPlay offered too: Wi-Fi "..."`, `iap2: Wi-Fi "...",
+  channel 36`. The iPhone may ask "use CarPlay wirelessly"; say yes. `NBT_WIFI_OFFER=0` turns the offer off.
+- Afterwards, without the cable: the local session waits for the iPhone on Bluetooth **or** over Wi-Fi, whichever
+  comes first. The iPhone joins the known network by itself, mDNS finds its `_carplay-ctrl._tcp`, the connect request
+  brings it to AirPlay, and iAP2 runs in the AirPlay tunnel. carplay-N.log: `mdns: iPhone's ...`,
+  `invite: connect request ... -> HTTP/1.1 200`, `wireless: the iPhone came over Wi-Fi (no Bluetooth link)`.
+
+Not car-tested yet. Whether iOS takes the wireless offer over the cable from this car, and starts over Wi-Fi without a
+Bluetooth link, is the next test.
+
 ## Modes and precedence
 
 native_service decides every second from what is plugged in, without a reboot:

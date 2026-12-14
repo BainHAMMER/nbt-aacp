@@ -915,6 +915,26 @@ static void local_wifi_up(Child* wifi, Child* gate)
     }
 }
 
+/* a wired iPhone with the stick plugged in: nbt_wifi stays (or is started) so the wired session can offer its network
+ * ("set up over the cable", docs/WIRELESS-LOCAL-WIFI.md); the gate is not needed */
+static void local_wifi_wired(Child* wifi, Child* gate)
+{
+    static long long wifi_next;
+    if (alive(gate)) {
+        printf("[native] local wireless: nbt_iapgate stopped (a wired iPhone)\n");
+        end(gate);
+    }
+    if (!alive(wifi) && ms() >= wifi_next && !(WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3 && wifi_next)) {
+        char* args[] = {"./nbt_wifi", 0};
+        unlink(WIFI_SOCKET);
+        setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
+        *wifi = spawn(args, 0, "wifi.log");
+        setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+        printf("[native] local wireless: nbt_wifi started for the wired session's offer\n");
+        wifi_next = ms() + 10000;
+    }
+}
+
 static void local_wifi_down(Child* wifi, Child* gate, const char* why)
 {
     if (!alive(wifi) && !alive(gate))
@@ -1401,7 +1421,16 @@ int main(int argc, char** argv)
         }
         /* any other mode (or none): the local wireless programs go (the stick unplugged, or something that comes
          * first is there) */
-        local_wifi_down(&wifi, &iapgate, g_stick_present ? "a phone or the bridge board comes first" : "no Wi-Fi stick");
+        if (g_local_wifi && g_stick_present && type == PHONE_CARPLAY) {
+            local_wifi_wired(&wifi, &iapgate);
+            if (alive(&wifi)) {   /* its access point up before nbt_carplay reads it (it takes about 3 s) */
+                long long until = ms() + 6000;
+                while (!stopping && access("/fs/ram3/nbt-wifi-ap", F_OK) && ms() < until)
+                    usleep(200000);
+            }
+        } else
+            local_wifi_down(&wifi, &iapgate, g_stick_present ? "a phone or the bridge board comes first"
+                                                             : "no Wi-Fi stick");
         if (!type) {
             attempts = 0;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */

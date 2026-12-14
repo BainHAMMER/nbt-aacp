@@ -182,6 +182,25 @@ static void link_send(unsigned type, const void* p, unsigned n)
     pthread_mutex_unlock(&g_link_m);
 }
 
+/* WIFI_AP_FILE for wired nbt_carplay (through .tmp + rename); removed when the access point goes down */
+static void ap_file(int up)
+{
+    char m[18];
+    FILE* f;
+    if (!up) {
+        unlink(WIFI_AP_FILE);
+        return;
+    }
+    f = fopen(WIFI_AP_FILE ".tmp", "w");
+    if (!f)
+        return;
+    fprintf(f, "ssid %s\npassphrase %s\nchannel %u\nbssid %s\n", g_up.ssid, g_up.passphrase, g_up.channel,
+            mac_text(g_up.bssid, m));
+    fclose(f);
+    chmod(WIFI_AP_FILE ".tmp", 0600);
+    rename(WIFI_AP_FILE ".tmp", WIFI_AP_FILE);
+}
+
 static void link_up_send(void)
 {
     unsigned char b[200];
@@ -569,6 +588,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     memcpy(g_up.ip, "\xc0\xa8\x69\x01", 4);
     memcpy(g_up.netmask, "\xff\xff\xff\x00", 4);
     g_up_valid = 1;
+    ap_file(1);
     link_up_send();
     while (!g_stop && !g_sc.gone && !wusb_gone(g_usb)) {
         const long long t = ms_now();
@@ -593,6 +613,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         usleep(20000);
     }
     g_up_valid = 0;
+    ap_file(0);
     {
         const unsigned char reason = (unsigned char)(g_stop ? WL_DOWN_STOP : WL_DOWN_UNPLUGGED);
         pthread_mutex_lock(&g_ap_m);
@@ -704,6 +725,7 @@ int main(int argc, char** argv)
     }
     wusb_stop();
     unlink(g_socket);
+    unlink(WIFI_AP_FILE);
     say("wifi: stopped");
     return 0;
 }

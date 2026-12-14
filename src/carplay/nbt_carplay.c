@@ -432,7 +432,9 @@ static int wireless_local(struct iap2_carplay* cp)
     cp_step(STEP_WAIT_PHONE, "Wireless: waiting for the iPhone over Bluetooth");
     say("wireless: Wi-Fi \"%s\" (%s), channel %u, our address %s; head unit Bluetooth %s", up.ssid, devid,
         cp->channel, cp->address, g_opt.bt_id);
-    while (!g_stop && bt_open()) {
+    /* the iPhone over the car's Bluetooth (iAP2 there first), or straight over Wi-Fi: an iPhone set up over the cable
+     * joins our network by itself and answers the connect request (cp_mdns.c); whichever comes first */
+    while (!g_stop && !airplay_sessions() && bt_open()) {
         if (wifi_link_downs() != g_local_downs)
             return 1;
         sleep_ms(1000);
@@ -440,10 +442,14 @@ static int wireless_local(struct iap2_carplay* cp)
     if (g_stop)
         return 1;
     g_relay_up = 1;   /* watch(): the wireless session end */
-    cp_step(STEP_PHONE_BT, "Wireless: iPhone on Bluetooth");
-    r = iap2_run(&io, cp, IAP2_BLUETOOTH);
-    if (r && !airplay_sessions())
-        return 1;
+    if (airplay_sessions())
+        say("wireless: the iPhone came over Wi-Fi (no Bluetooth link): iAP2 runs in the AirPlay tunnel");
+    else {
+        cp_step(STEP_PHONE_BT, "Wireless: iPhone on Bluetooth");
+        r = iap2_run(&io, cp, IAP2_BLUETOOTH);
+        if (r && !airplay_sessions())
+            return 1;
+    }
     until = ms_now() + 30000;   /* the iPhone on its way over Wi-Fi */
     while (!g_stop && !airplay_sessions() && ms_now() < until)
         sleep_ms(200);
@@ -454,6 +460,50 @@ static int wireless_local(struct iap2_carplay* cp)
     while (!g_stop)   /* watch() ends us after the AirPlay session */
         sleep_ms(200);
     return 0;
+}
+
+/* wired, with the USB Wi-Fi stick's access point up (WIFI_AP_FILE, nbt_wifi): wireless CarPlay offered over the
+ * cable, so the iPhone keeps the network and later comes over Wi-Fi without Bluetooth (docs/WIRELESS-LOCAL-WIFI.md,
+ * "set up over the cable"). The AirPlay device ID is the stick's BSSID, as in the local wireless sessions. */
+static void wired_offer(struct iap2_carplay* cp)
+{
+    static char ssid[33], psk[64], bssid[18];
+    char text[512], line[128];
+    const char* p = text;
+    unsigned channel = 0;
+    int n = file_read(WIFI_AP_FILE, text, sizeof(text) - 1);
+    if (n <= 0 || g_opt.wireless || (getenv("NBT_WIFI_OFFER") && !strcmp(getenv("NBT_WIFI_OFFER"), "0")))
+        return;
+    text[n] = 0;
+    while (*p) {
+        const char* e = strchr(p, '\n');
+        const size_t k = e ? (size_t)(e - p) : strlen(p);
+        if (k < sizeof(line)) {
+            memcpy(line, p, k);
+            line[k] = 0;
+            if (!strncmp(line, "ssid ", 5))
+                snprintf(ssid, sizeof(ssid), "%s", line + 5);
+            else if (!strncmp(line, "passphrase ", 11))
+                snprintf(psk, sizeof(psk), "%s", line + 11);
+            else if (!strncmp(line, "channel ", 8))
+                channel = (unsigned)atoi(line + 8);
+            else if (!strncmp(line, "bssid ", 6))
+                snprintf(bssid, sizeof(bssid), "%s", line + 6);
+        }
+        p += k + (e ? 1 : 0);
+    }
+    if (!ssid[0] || !psk[0] || !channel || strlen(bssid) != 17)
+        return;
+    cp->wireless_offer = 1;
+    cp->ssid = ssid;
+    cp->passphrase = psk;
+    cp->channel = channel;
+    cp->security = 2;
+    cp->mac = bssid;
+    snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", bssid);
+    cp->bt_known = !bt_head_unit_address(cp->bt_mac);
+    say("wired: wireless CarPlay offered too: Wi-Fi \"%s\" (the USB Wi-Fi stick, %s), channel %u%s", ssid, bssid,
+        channel, cp->bt_known ? ", with the car's Bluetooth" : "");
 }
 
 static int carkit_write(void* ctx, const unsigned char* b, unsigned n)
@@ -646,8 +696,10 @@ int main(int argc, char** argv)
     cp.public_key = airplay_public_hex();
     cp.source_version = SOURCE_VERSION;
     cp.ncm_interface = g_usb.ncm_ctrl;
-    if (!g_opt.wireless)
+    if (!g_opt.wireless) {
+        wired_offer(&cp);
         cp_step(STEP_PAIRING, "CarPlay: connecting to the iPhone");   /* the question itself: cp_lockdown.c */
+    }
     if (g_opt.wireless_local) {
         r = g_stop ? 1 : wireless_local(&cp);
         g_stop = 1;
