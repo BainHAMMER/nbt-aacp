@@ -184,7 +184,9 @@ unsigned holdText(unsigned text) {
 //       off; 2026-12-14), [ ] Phone map speed limit (may differ from car's sign) (decoder.speedlimit: nbt_decoder
 //       reads the navigation app's speed limit sign and alert badge off CarPlay's picture, or Android Auto's with the
 //       software decoder, and nbt_cluster shows them beside the arrow while a route is guided, live, Rainer Tok's;
-//       greyed out while the arrows are off; 2026-12-14),
+//       greyed out while the arrows are off; 2026-12-14), [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
+//       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
+//       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
 //       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
 //       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
@@ -283,7 +285,7 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlags };
+            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlagHud6wb, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -291,7 +293,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
                                      "hud-lanes","nav-street-name","decoder.speedlimit","carplay.500ma",
-                                     "mini-screen"};
+                                     "mini-screen","hud.on"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -329,13 +331,14 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
                     {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
                     {2007,2008,kFlagStreetName,true},{2010,2011,kFlagSpeedLimit,true},
-                    {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true}};
+                    {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
+                    {2013,2014,kFlagHud6wb,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there: "Steering wheel button shows Favourites first" while Bluetooth
 // is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster / HUD arrows are off
 struct Greyed { unsigned checkbox; Flag flag; };
 const Greyed kGreyed[]={{845,kFlagBtOn},{1133,kFlagNavOff},{2000,kFlagNavOff},{2003,kFlagNavOff},{2006,kFlagNavOff},
-                        {2009,kFlagNavOff}};
+                        {2009,kFlagNavOff},{2012,kFlagNavOff}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin

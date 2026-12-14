@@ -121,6 +121,10 @@
            decoder.speedlimit when ticked; nbt_decoder reads the navigation app's speed limit sign and alert badge off
            the picture and nbt_cluster shows them while a route is guided, Rainer Tok's (discussion 56); live -->
       <raAction id="2010"/>
+      <!-- "Show navigation in the 6WB Head-Up Display" (Advanced, 2026-12-14): off by default, flag hud.on when ticked
+           (empty: the mirror's defaults; a line already in it is kept); nbt_cluster sends the guidance to the 6WB's
+           HUD terminal 82/02 as well (superfun2k26's mirror), on a 6WA nothing; after a reboot -->
+      <raAction id="2013"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
            has native_service connect the phone again -->
@@ -257,6 +261,7 @@
       <raBoolModel id="2005"/>
       <raBoolModel id="2008"/>
       <raBoolModel id="2011"/>
+      <raBoolModel id="2014"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
@@ -380,6 +385,8 @@
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
           <!-- the speed limit sign beside the arrow; greyed out while the arrows are off (plugin) -->
           <checkbox id="2009" action="2010" model="2011" text="Phone map speed limit (may differ from car's sign)"/>
+          <!-- the 6WB's HUD (82/02); greyed out while the arrows are off (plugin) -->
+          <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
           <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
           <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
           <checkbox id="2700" action="2701" model="2702" text="Enable MINI screen"/>
