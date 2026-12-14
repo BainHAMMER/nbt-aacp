@@ -936,8 +936,8 @@ bool gpsLine(const char* pos,const char* ext,const char* speed,char* out,size_t 
 template<int I> bool onGps(void*,const bmw::BasicString<unsigned short>& v){
     cdsText(v,g_gps[I],sizeof(g_gps[I]));
     char line[96];
-    const int fd=gpsLine(g_gps[0],g_gps[1],g_trip[6]/*driving.speedActual*/,line,sizeof(line))?open("/fs/ram3/nbt-aa-gps",O_WRONLY|O_CREAT|O_TRUNC,0644):-1;
-    if(fd>=0){write(fd,line,strlen(line));close(fd);}
+    const int fd=gpsLine(g_gps[0],g_gps[1],g_trip[6]/*driving.speedActual*/,line,sizeof(line))?open("/fs/ram3/nbt-aa-gps.new",O_WRONLY|O_CREAT|O_TRUNC,0644):-1;
+    if(fd>=0){write(fd,line,strlen(line));close(fd);rename("/fs/ram3/nbt-aa-gps.new","/fs/ram3/nbt-aa-gps");}   // whole, as onTrip
     return true;
 }
 bool (*const kGpsFns[2])(void*,const bmw::BasicString<unsigned short>&)={&onGps<0>,&onGps<1>};
