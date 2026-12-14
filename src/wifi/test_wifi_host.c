@@ -667,9 +667,11 @@ static void test_ap(void)
         memcpy(eth, "\x01\x00\x5e\x00\x00\xfb", 6);
         g_nout = 0;
         ap_from_stack(&ap, eth, 24);
-        r = g_nout == 1 ? ccmp_decrypt(gtk, g_out[0].f, 24, g_out[0].n, back, &pn) : -1;
-        check("multicast (mDNS): data under the GTK, key id 1, no ACK", r == 24 + 8 + 10 && g_out[0].mcast &&
-              (g_out[0].f[24 + 3] >> 6) == 1);
+        r = g_nout == 1 ? ccmp_decrypt(ptk + 32, g_out[0].f, 26, g_out[0].n, back, &pn) : -1;
+        check("multicast (mDNS) to the one station: unicast to it under the TK, ACKed, the IP packet unchanged",
+              r == 26 + 8 + 10 && !g_out[0].mcast && !memcmp(g_out[0].f + 4, IPHONE, 6) &&
+              !memcmp(back + 26 + 8, "\x60ipv6-data", 10));
+        (void)gtk;
         memcpy(eth, "\x5a\x00\x00\x00\x00\x01", 6);
         g_nout = 0;
         ap_from_stack(&ap, eth, 24);

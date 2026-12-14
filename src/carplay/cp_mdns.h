@@ -43,6 +43,8 @@ struct mdns_peer {
 };
 /* 1 if the response named a _carplay-ctrl instance or gave its SRV / A record (p updated), else 0 */
 int mdns_take_response(const unsigned char* r, unsigned n, struct mdns_peer* p);
+/* the first name in a message (question or record), for the log; "?" */
+void mdns_first_name(const unsigned char* m, unsigned n, char* out, unsigned size);
 /* the request that asks the iPhone to connect to the receiver deviceid (as nbt-bridge.py / xcertplay) */
 unsigned invite_request(char* out, unsigned size, const unsigned char ip[4], unsigned port, const char* srcvers,
                         const char* deviceid);

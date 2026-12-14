@@ -102,6 +102,17 @@ static void* run(void* arg)
         r = net_recvfrom(g_s, b, sizeof(b), 200, &from);
         if (r < 12 || net_addr_get_v4(&from, from_ip))
             continue;   /* nothing, or over IPv6 (we ask and answer over IPv4) */
+        {   /* what the iPhone says and asks (the first 40 messages from others): the first name in each */
+            static unsigned logged;
+            unsigned char ip4[4];
+            if (logged < 40 && !net_addr_get_v4(&from, ip4) && memcmp(ip4, g_m.ip, 4)) {
+                char name[128];
+                ++logged;
+                mdns_first_name(b, (unsigned)r, name, sizeof(name));
+                say("mdns: <- %s from %u.%u.%u.%u:%u (%d bytes): %s", (b[2] & 0x80) ? "response" : "query", ip4[0],
+                    ip4[1], ip4[2], ip4[3], from.port, r, name);
+            }
+        }
         if (b[2] & 0x80) {   /* a response: the iPhone's service? */
             struct mdns_peer before = peer;
             if (mdns_take_response(b, (unsigned)r, &peer)) {

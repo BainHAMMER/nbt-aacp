@@ -345,6 +345,16 @@ int mdns_take_response(const unsigned char* r, unsigned n, struct mdns_peer* p)
     return took;
 }
 
+void mdns_first_name(const unsigned char* m, unsigned n, char* out, unsigned size)
+{
+    char name[256];
+    unsigned next;
+    if (n < 12 || read_name(m, n, 12, name, sizeof(name), &next))
+        snprintf(out, size, "?");
+    else
+        snprintf(out, size, "%s", name);
+}
+
 unsigned invite_request(char* out, unsigned size, const unsigned char ip[4], unsigned port, const char* srcvers,
                         const char* deviceid)
 {

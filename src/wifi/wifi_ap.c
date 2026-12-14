@@ -286,7 +286,13 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
                       const unsigned char* payload, unsigned n, int eapol)
 {
     struct ap_sta* s = &ap->sta;
-    const int mcast = da[0] & 1;
+    /* multicast to unicast (car 2026-12-14: no mDNS answer from the iPhone): a dozing station only listens for
+     * multicast right after a DTIM beacon, and ours went out whenever lwIP sent it, so it mostly missed our mDNS
+     * questions. With one station, each group frame goes to it as a unicast frame under its pairwise key, through the
+     * power-save queue (as hostapd's multicast_to_unicast); the IP packet inside keeps its multicast address. */
+    const int to_station = (da[0] & 1) && s->state == 3;
+    const int mcast = (da[0] & 1) && !to_station;
+    const unsigned char* a1 = to_station ? s->mac : da;
     unsigned char f[1600], enc[1600];
     unsigned hl = 24, len;
     const unsigned char* out = f;
@@ -297,7 +303,7 @@ static void send_data(struct ap* ap, const unsigned char* da, const unsigned cha
     f[0] = (unsigned char)(s->qos && !mcast ? 0x88 : 0x08);
     f[1] = FC1_FROMDS;
     f[2] = f[3] = 0;
-    memcpy(f + 4, da, 6);
+    memcpy(f + 4, a1, 6);
     memcpy(f + 10, ap->cfg.bssid, 6);
     memcpy(f + 16, sa, 6);
     f[22] = f[23] = 0;
