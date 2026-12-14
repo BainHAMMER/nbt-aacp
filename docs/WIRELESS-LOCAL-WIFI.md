@@ -1,0 +1,186 @@
+# Wireless CarPlay with a USB Wi-Fi stick (local wireless mode)
+
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Copyright (C) 2026 Valentin Radu -->
+
+Status (2026-12-14): written and tested on a PC (host tests below) and built for the NBT. **Not run on the car yet**:
+the stick's driver, the iPhone over the car's own Bluetooth (`/dev/IAP1`) and the mode switching are untested there.
+
+No board: a USB Wi-Fi stick, **TP-Link Archer T2U Nano (2357:011e, Realtek RTL8821AU)**, plugged into the NBT's USB
+port, makes the 5 GHz access point; the car's own Bluetooth (the iPhone is paired with the car as usual) carries iAP2.
+Everything else is the same `nbt_carplay` as with the cable and the bridge board ([WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md)):
+iAP2 with the car's Apple authentication chip, the AirPlay receiver, picture, sound, controller.
+
+```
+iPhone --car's Bluetooth (iAP2, BMW's io-fs-media_BT: /dev/IAP1)--> nbt_carplay --wireless-local
+iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames)--> nbt_carplay's lwIP
+```
+
+## The programs
+
+| Program | What it does |
+| --- | --- |
+| `nbt_wifi` (`src/wifi/`) | The stick: finds it (also plugged in later), loads Realtek's firmware, programs the chip (power, MAC / BB / RF tables, channel and Tx power, beacons; `src/wifi/rtwn/`, ported from FreeBSD's rtwn(4) driver), and runs the access point (`wifi_ap.c`: beacons, probe answers, open authentication, association with HT 20 MHz and WMM, WPA2-PSK with CCMP, power save, one station), DHCP (`wifi_dhcp.c`) and the socket to nbt_carplay (`wifi_link.c`). When the stick goes, it takes the access point down and waits for it again |
+| `nbt_carplay --wireless-local` (`src/carplay/`) | The lwIP interface over nbt_wifi's socket (`cp_wifi.c`, 192.168.105.1/24), iAP2 over `/dev/IAP1` (`cp_bt.c`), mDNS and the connect request (`cp_mdns.c`), then the wireless session as with the board |
+| `nbt_iapgate` (`src/carplay/nbt_iapgate.c`) | Registered in front of `/dev/IAP1`: lets only nbt_carplay open it (the open goes on to BMW's device), refuses iDrive's iPod handler (EACCES), so the iPhone's iAP channel is ours |
+| `native_service` | Starts and stops the three (below) |
+
+## How a session goes
+
+1. native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
+   `nbt_iapgate`, then `nbt_wifi`, then `nbt_carplay --wireless-local`.
+2. nbt_wifi: firmware checked (size, SHA-256) and loaded, radio on channel 36, beacons; WL_LINK_UP to nbt_carplay
+   (SSID, passphrase, channel, BSSID, our address).
+3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW NBT"._airplay._tcp` (the TXT keys the
+   board publishes), then it waits for `/dev/IAP1`.
+4. The iPhone connects to the car's Bluetooth (paired as usual) and opens its iAP channel: nbt_carplay runs iAP2 over
+   it as over the board's relay (identification with the Bluetooth and wireless CarPlay transports, authentication with
+   the car's chip, 5702 -> 5703 with the access point, 4301 with 192.168.105.1 and port 7000).
+5. The iPhone joins the access point: open authentication, association, the WPA2 4-way handshake, DHCP
+   (192.168.105.10..99, no router and no DNS: the iPhone keeps its mobile data for the internet).
+6. mDNS finds the iPhone's `_carplay-ctrl._tcp`; nbt_carplay sends it `GET /ctrl-int/1/connect` with our device ID (as
+   xcertplay / nbt-bridge.py); the iPhone connects to the AirPlay receiver on 7000 and may move iAP2 into the AirPlay
+   tunnel (stream 130).
+7. The session ends as with the board (the AirPlay session over, 10 s without the screen stream), or when the access
+   point goes down (stick unplugged). native_service starts the next nbt_carplay; nbt_wifi keeps the access point up
+   in between.
+
+## Modes and precedence
+
+native_service decides every second from what is plugged in, without a reboot:
+
+| Plugged in | Mode |
+| --- | --- |
+| an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
+| the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
+| the stick 2357:011e, nothing above | local wireless |
+| none | waiting |
+
+So a phone on the cable comes first, then the board, then the stick. During a local session native_service looks
+every 2 s: a phone or the board plugged in, or the stick gone, ends the session and the next pass starts the new mode
+(nbt_wifi and nbt_iapgate stopped; nbt_carplay also ends by itself when the access point goes down). The stick is never
+taken for an Android phone (no accessory-mode switch is tried on it). nbt_wifi removes a stale socket file at its start,
+native_service after stopping it, boot.sh at every service start, together with any nbt_wifi / nbt_iapgate left by a
+killed service.
+
+## Settings
+
+`/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf` (none: the defaults). The package installs the example
+`wifi.conf.default` next to it; copy it to `wifi.conf` and edit the copy (the installer never overwrites `wifi.conf`).
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `ssid` | 1..32 bytes | `NBT-CarPlay` |
+| `passphrase` | 8..63 printable characters; empty: nbt_wifi makes a random one once and keeps it in `wifi.psk` (the iPhone gets it over Bluetooth) | empty |
+| `country` | two capital letters (beacon's country element) | `DE` |
+| `channel` | `auto` (= 36), `36` (5 GHz), `1`..`13` (2.4 GHz; 12, 13 not with US / CA) | `36` |
+
+A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
+`touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off` (boot.sh then does not stage nbt_wifi; nbt_wifi itself also
+ends with status 3), or `NBT_WIFI=0` in nbt_wifi's environment.
+
+The head unit's own Bluetooth address (iAP2's Bluetooth transport component) comes from BMW's
+`/fs/sda1/opt/conn/bdaddr.txt` (the first run of 12 hex digits in it; its exact format is not known here) or
+`NBT_BT_ADDRESS=aa:bb:cc:dd:ee:ff` in nbt_carplay's environment.
+
+## Firmware
+
+Realtek's `rtl8821aufw.bin` (27804 bytes, SHA-256 `3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3`,
+header version 0x16) and its licence text are **not in the repository**. Put both into `local\wifi\` before building:
+
+```
+local\wifi\rtl8821aufw.bin
+local\wifi\rtl8821aufw.bin.licence.txt
+```
+
+`scripts\build_all.py` lists them with the other local files (and stops when they are missing or another file);
+`installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`. nbt_wifi checks
+size and SHA-256 again before loading it. For CI, add `wifi\` to `local.7z` ([DEVELOPMENT.md](DEVELOPMENT.md)).
+
+## The link socket
+
+`/fs/ram3/nbt-aa-native/wifi.sock` (AF_UNIX stream, 0600), nbt_wifi listening, one nbt_carplay at a time. Records:
+type (1 byte), length (2 bytes, big endian), payload (`src/wifi/wifi_link.h`). Both sides start with `WL_HELLO`
+("nbt-wifi-link 1"). nbt_wifi -> nbt_carplay: `WL_LINK_UP` (channel, BSSID, security, SSID, passphrase, address,
+netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from the iPhone, decrypted),
+`WL_STA_JOINED` (MAC, after WPA2), `WL_STA_LEFT` (MAC, reason), `WL_LEASE` (MAC, IPv4). nbt_carplay -> nbt_wifi:
+`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on).
+
+## The radio
+
+Channel 36 (5180 MHz) by default, 20 MHz, 802.11a + HT (MCS 0..7, short GI), WMM. Beacons every 100 TU, DTIM 1.
+Frames to the iPhone go at MCS 7 (OFDM 54 to a station without HT); management and EAPOL frames at 6 Mbit/s; the chip
+falls back to lower rates after failed tries. Aggregation is declined (ADDBA answered with status 37), so the iPhone
+sends single frames; A-MSDU is taken. Encryption is done by nbt_wifi (CCMP in software, Mbed TLS), not by the chip.
+The firmware's IQ calibration runs once after the start. Power save: frames for a dozing iPhone are kept (up to 64),
+the beacon's TIM tells it, a PS-Poll or its waking up releases them.
+
+## Logs
+
+In `/fs/ram3/nbt-aa-native/` (with persistent logging: the session logs in the package's `logs/`):
+
+- `wifi.log` (nbt_wifi): `wifi: firmware ... (27804 bytes, SHA-256 ok)`, `wifi 2357:011e RTL8821AU, MAC ...`,
+  `wifi: firmware V22 downloaded and ready`, `wifi: radio on, channel 36 (5180 MHz) set; receiving`,
+  `wifi: access point "NBT-CarPlay" up on channel 36, BSSID ..., WPA2-PSK (CCMP)`,
+  `wifi: <MAC> associated (AID 1, HT, WMM), starting the WPA2 handshake`, `wifi: <MAC> handshake message 2 ok, sending 3`,
+  `wifi: <MAC> connected (WPA2, AID 1)`, `wifi: DHCP ACK 192.168.105.10 to <MAC>`, `wifi: station <MAC> joined, handshake done`;
+  every 30 s the transfers / frames counts; `rtwn: ...` lines are the ported driver's own errors.
+- `iapgate.log` (nbt_iapgate): `in front of /dev/IAP1: passing it to nbt_carplay only`, then one line per open
+  (`passed on` / `refused`, the process and pid).
+- `carplay-N.log` (nbt_carplay): `wifi-link:` (the socket, the access point, the iPhone on our Wi-Fi, its DHCP
+  address), `mdns:` / `invite:`, `bt:` (`/dev/IAP1`), `iap2-bt:`, `airplay:` as in board mode.
+- `native.log`: `[native] local wireless: ...` (programs started / stopped and why, sessions ended by a mode change).
+
+Which stage failed: no `access point ... up` in wifi.log = the stick / driver; no `wifi-link: access point` in the
+carplay log = the socket; no `bt: /dev/IAP1 open` = the car's Bluetooth / the gate; `iap2-bt` without `CarPlayStartSession`
+= iAP2; no `associated` in wifi.log after `CarPlayStartSession` = the iPhone does not see or join the network; no
+`connected (WPA2` = the passphrase; no `DHCP ACK` = DHCP; no `invite: ... -> HTTP/1.1 200` = mDNS / the connect
+request; then `airplay:` lines as usual.
+
+Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut)):
+
+```
+%CAR% "tail -60 /fs/ram3/nbt-aa-native/wifi.log; echo ====; cat /fs/ram3/nbt-aa-native/iapgate.log; echo ====; grep local /fs/ram3/nbt-aa-native/native.log | tail -20"
+```
+```
+%CAR% "ls -t /fs/ram3/nbt-aa-native/carplay-*.log | sed 1q | xargs grep -e wifi-link -e mdns -e invite -e 'bt:' -e iap2-bt -e CarPlayStart | tail -60"
+```
+
+## Tests
+
+On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
+
+- `src/wifi/test_wifi_host.c` (61 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+  key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
+  DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
+  beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written
+  in the test (its own PTK and MIC, GTK unwrapped), CCMP data both ways, replay counters per TID, multicast under the
+  GTK, power save (TIM, PS-Poll, More Data), ADDBA declined, the silence and handshake timeouts, an association without
+  RSN refused.
+- `src/carplay/test_mdns_host.c` (23 checks): mDNS answers (PTR with SRV / TXT / A, legacy answers, other questions),
+  the iPhone's compressed response, the connect request, the bdaddr parser.
+- `src/carplay/test_wifi_link_host.c`: nbt_carplay's lwIP behind `cp_wifi.c` and a fake nbt_wifi with its own lwIP
+  iPhone: ARP, 1 MB TCP echo over IPv4 (the peer as an IPv4-mapped address), UDP, an mDNS question over multicast.
+- `src/carplay/test_ncm_host.c` still passes with IPv4 on in lwIP.
+
+Built with the QNX 6.5 toolchain (`scripts\build_all.py`): nbt_wifi, nbt_iapgate, nbt_carplay, native_service.
+
+## Not known yet (car test)
+
+- The driver on the real stick: that the ported FreeBSD sequence brings this chip up on QNX's USB stack (firmware
+  download over control transfers, the efuse, beacons through the beacon queue, frames in and out), and the stick's
+  pipe layout. The stick enumerates as Wi-Fi directly (no "driver CD" mode); if the car's USB stack does not give it
+  to us, wifi.log says "attach ... another driver holds it".
+- `/dev/IAP1`: that it carries the iPhone's raw iAP2 stream once the iPhone is connected to the car's Bluetooth, and
+  ends (read 0) when that connection goes; and that refusing it to iDrive's iPod handler (nbt_iapgate) costs the car
+  nothing else. If the iPhone does not open iAP2 over the car's Bluetooth, carplay-N.log stays at
+  `bt: /dev/IAP1 not open`.
+- `bdaddr.txt`'s format (the Bluetooth address in the identification).
+- Throughput: single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to
+  15 Mbit/s).
+
+Car test plan: (1) boot with the stick, no board: wifi.log up to `access point ... up`, the iPhone (paired with the
+car) through `connected (WPA2`, `DHCP ACK`, carplay-N.log through `invite ... 200` and the picture; touch, controller,
+sound. (2) Boot without the stick, plug it in: the same without a reboot; unplug: the session ends
+(`[native] local wireless: the Wi-Fi stick was unplugged`); plug back: it comes again. (3) Board running: unplug it,
+plug the stick: local wireless; and the reverse.

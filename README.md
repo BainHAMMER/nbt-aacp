@@ -356,6 +356,7 @@ head unit kept of the restart on its own storage (its watchdog's report, the gra
 | [docs/CARPLAY.md](docs/CARPLAY.md) | Wired CarPlay on the NBT: USB, the Apple chip, iAP2, AirPlay |
 | [docs/WIRELESS.md](docs/WIRELESS.md) | Wireless adapters: what works, what doesn't and why |
 | [docs/WIRELESS-BRIDGE.md](docs/WIRELESS-BRIDGE.md) | Wireless CarPlay through the Radxa ZERO 3W bridge board |
+| [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md) | Wireless CarPlay with a USB Wi-Fi stick (TP-Link 2357:011e) and the car's own Bluetooth, no board (not car-tested yet) |
 | [docs/SSH-ACCESS-SERIAL.md](docs/SSH-ACCESS-SERIAL.md) | Unlocking SSH through the debug serial port |
 | [docs/DECODER.md](docs/DECODER.md) | Picture, settings files, hardware decoding, trip computer box |
 | [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md) | Turn-by-turn in the instrument cluster and the head-up display: what each one shows, options |
