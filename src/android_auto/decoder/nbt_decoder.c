@@ -1896,8 +1896,8 @@ static void layout_poll(void)
  * default) there is no CPU picture: the access unit of each key frame is handed over instead, and the thread decodes it
  * itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one
  * every second while decoder.screennav is there. Over a still picture (no new one for a second, for at most a minute;
- * not with key frames) the last one is read again. A reading counts once two in a row agree, and is written on a change
- * and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
+ * not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
+ * distance down: sn_same), and is written on a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
  * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
  * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides. */
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
@@ -1913,12 +1913,6 @@ static struct {
     pthread_mutex_t lock;
     pthread_cond_t go;
 } g_sn = {.lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER};
-
-static int sn_same(const struct sn_result* a, const struct sn_result* b)
-{
-    const int d = abs(a->angle - b->angle);
-    return a->type == b->type && a->unit == b->unit && !strcmp(a->dist_text, b->dist_text) && (d <= 20 || d >= 340);
-}
 
 /* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
 static int sn_other(void)
@@ -2042,8 +2036,8 @@ static void* sn_thread(void* arg)
                 now_us() - t0);
         const int other = sn_other(), ok = pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
-        same = ok ? (same && sn_same(&r, &last) ? same + 1 : 1) : 0;
-        const int changed = same >= 2 && (!showing || !sn_same(&r, &shown));
+        same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
+        const int changed = same >= 2 && (!showing || !sn_same(&shown, &r, 0));
         if (ok) {
             last = r;
             seen = now;

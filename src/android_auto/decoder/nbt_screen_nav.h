@@ -29,6 +29,18 @@ struct sn_result {
     char dist_text[12];
 };
 
+/* b the same reading as a; with down also: the same turn and unit, the distance counted down by at most 100 m (180
+ * km/h for two seconds). nbt_decoder counts a reading once the next one is the same with down: Waze counts down in
+ * 10 m steps under 1 km, a new number about every second at 36 km/h, as often as it reads with the hardware decoder;
+ * the same number twice was not seen for 21 to 34 s at a time while driving (car 2026-12-14), and the cluster kept
+ * the old distance, then hid it. A new turn or unit still needs two reads. */
+static int sn_same(const struct sn_result* a, const struct sn_result* b, int down)
+{
+    const int d = abs(a->angle - b->angle);
+    return a->type == b->type && a->unit == b->unit && (d <= 20 || d >= 340) &&
+           (!strcmp(a->dist_text, b->dist_text) || (down && b->dist_m < a->dist_m && a->dist_m - b->dist_m <= 100));
+}
+
 enum { SN_GW = 8, SN_GH = 12, SN_INK = 64, SN_MAXP = 1 << 18, SN_MAXC = 2000, SN_FREE = 0xffff };
 struct sn_comp {
     int x0, y0, x1, y1, edge;   /* edge: touches the region's border (the map around the card) */
