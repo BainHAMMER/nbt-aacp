@@ -287,7 +287,8 @@ only every second one for now ([#10](../../pull/10) is being tested). A line lik
 moves and sizes it.
 
 **6WA that shows no arrow at all (test).** Some early 6WAs (an F34 of 2014, [discussion 69](../../discussions/69)) need
-`touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-02` and a restart. In the HUD the arrow is still placed too low on that car.
+`touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-02` and a restart. If its HUD shows the arrow too low, `echo 0.66,58,45 > /var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05` draws it at the HUD's size
+(for HUD navigation kept on; [CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)).
 
 **No music, but calls and navigation prompts work.** Some cars play nothing on the F3 source. Set **Audio source** to
 **F6** in the advanced settings and restart the head unit. F6 is a workaround: the sound may not come back after the

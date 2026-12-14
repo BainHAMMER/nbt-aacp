@@ -110,6 +110,11 @@ const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // 6WAs draw without it and nobody has tried 02 on one, so only with cluster-6wa-02 (set by hand).
 const char* const k6wa02Flag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-02";
 bool g_6wa02 = false;                                // 02 shown by us: hidden again with the rest
+// A 6WA whose HUD shows the cluster's own 05/06 (BainHAMMER's F34, mmsa-tech's F25 X3, discussions 67 / 69): with iDrive's
+// HUD navigation on, BMW draws its arrow there at HUD size (F34 trace: the cluster's arrow x 0.59, x 43..75, y 23..68).
+// hud-6wa-05 (set by hand, for HUD navigation kept on) maps ours as the HUD mirror's (g_xf), its line S,CX,CY if any.
+const char* const k6waHud05Flag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05";
+bool g_hud05 = false;
 
 nbt::most::Client g_most;
 
@@ -1287,7 +1292,16 @@ int main(int argc, char** argv) {
                 }
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
                 if (layout.street) { visible(layout.street, true); hudSubs(true); }
-                if ((g_6wa02 = access(k6wa02Flag, F_OK) == 0)) visible(0x02, true);
+                if ((g_6wa02 = access(k6wa02Flag, F_OK) == 0)) {   // emptied first, as BMW does: it kept the last town
+                    std::vector<uint8_t> b; put16(b, 0x02); b.push_back(0); send(0x210, b);
+                    visible(0x02, true);
+                }
+                if (FILE* f = fopen(k6waHud05Flag, "r")) {
+                    double s = 0, cx = 0, cy = 0;
+                    if (fscanf(f, "%lf,%lf,%lf", &s, &cx, &cy) == 3 && s > 0) { g_hudScale = s; g_hudCx = cx; g_hudCy = cy; }
+                    fclose(f);
+                    g_hud05 = true;
+                } else g_hud05 = false;
                 cur6waBuf = layout.drawB; curHudBuf = k6waHudB;
             } else {
                 visible(kOther, false); clearInst(kDraw);
@@ -1340,9 +1354,11 @@ int main(int argc, char** argv) {
                     }
                     g_inst = nextBuf; g_item = 0;
                     clearInst(nextBuf);
+                    g_xf = g_hud05;   // hud-6wa-05: at the HUD's size (above)
                     drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                     if (!lanes.empty()) laneRow(lanes, row);
-                    badges(colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), limit, alert);
+                    g_xf = false;
+                    badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), limit, alert);
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
