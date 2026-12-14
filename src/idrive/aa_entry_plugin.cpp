@@ -900,7 +900,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
     &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
-// The car's GPS for Android Auto (Advanced "Use the car's GPS for Android Auto *", car-gps-on; Rainer Tok's, discussion
+// The car's GPS for Android Auto (Features "Use the car's GPS for Android Auto *", car-gps-on; Rainer Tok's, discussion
 // 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
 // boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,
 // become one line in /fs/ram3/nbt-aa-gps at each change (gpsLine), which the Android Auto session gives the phone as the
@@ -3108,7 +3108,7 @@ static void oeDeferredTick(){
     static int f6=-1;
     if(f6<0){
         f6=choiceGet(kChoices[kAudioSourceChoice])==1?1:0;
-        if(f6){g_oeGiveUp=true;plog("oe takeover: off, audio source F6 (Advanced > Audio source)",0);}
+        if(f6){g_oeGiveUp=true;plog("oe takeover: off, audio source F6 (Compatibility > Audio source)",0);}
     }
     if(f6)return;
     if((g_oeHooked&&g_oeRegistered&&g_oeAppliedTitleKind>=0&&(!g_oeAppMgrVt||g_oeAppMgrHooked))||g_oeGiveUp)return;

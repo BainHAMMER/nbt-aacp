@@ -805,7 +805,7 @@ static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session
 
 /* ---- "Audio source" (Advanced, 2026-12-13) --------------------------------------------------------------------------- */
 
-/* Which main audio source the phone's sound plays as (Advanced > Audio source, the plugin's selection page): F3, iDrive's
+/* Which main audio source the phone's sound plays as (Compatibility > Audio source, the plugin's selection page): F3, iDrive's
  * Online Entertainment 1 on io-amp input input_multich_0 (8 channels, 44.1 kHz; the default since 2026-12-06), or F6 on
  * input_stereo_1 (2 channels, 48 kHz; until 2026-12-06, as in 2026.12.04). A car where 2026.12.09 played no sound while
  * 2026.12.04 did can try F6 this way, without another build. Package file audio-source: "f6" = F6, else F3 (no file).
@@ -981,7 +981,7 @@ int main(int argc, char** argv)
      * the runtime directory brings back the cable setup: no media channel (the phone plays on its own jack), the
      * Android Auto source is AUX (bb) and choosing AUX opens Android Auto, as before. */
     if (access("media-jack", F_OK) != 0) {
-        const int f6 = audio_source_f6();   /* Advanced > Audio source (see audio_source_f6) */
+        const int f6 = audio_source_f6();   /* Compatibility > Audio source (see audio_source_f6) */
         setenv("NBT_SDR_DROP", "2,4", 1); /* services not offered to the phone (see NBT-AAD sdr_builder) */
         setenv("NBT_AA_MEDIA_OUT", f6 ? "input_stereo_1" : "input_multich_0", 0);
         /* keep channel 8 a GUIDANCE sink (car 2026-11-18: the NBT-AAD SDR builder retypes it to SYSTEM_AUDIO in its
