@@ -158,6 +158,9 @@ unsigned holdText(unsigned text) {
 //       playback when returning to CarPlay / Android Auto if it was playing when we left it),
 //     [x] Hold BACK button to open CarPlay / Android Auto (no hold-back-off; also without a session since 2026-12-06),
 //     [ ] Display Trip / Vehicle overlay (panel-at-start; also on / off at once, user 2026-11-28),
+//     Settings also opens Features (page 58) and Compatibility (page 59) (owner 2026-12-14: features, compatibility
+//     fixes and advanced options each in one place); the rows below are split over 58, 59 and 42 as
+//     NbtAndroidAuto.xml lists them, and the selection pages go back to the page that opened them.
 //     Advanced -> page 42 (user 2026-12-06: the rows that open a page first, then the checkboxes, Android Auto DPI and
 //       Reboot last (user 2026-12-08); the
 //       pages they open repeat the row's question in grey): a grey note (* = after a reboot, the last entry), then
@@ -277,7 +280,7 @@ void slotVersion(char slot,char* out,size_t size) {
     out[n>0?n:0]=0;
     for(char* c=out;*c;++c)if(*c=='\n'||*c=='\r'){*c=0;break;}
 }
-const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44;
+const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44, kFeaturesState=58, kCompatState=59;
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -1009,7 +1012,8 @@ public:
     unsigned shownRedirectText; int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running;
-    unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging)
+    unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging,
+                                                 // 128 features, 256 compatibility)
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
     char shownStep[160]; int shownStepping;   // page 13's session stage (showStep): -1 not shown yet
     long window; unsigned holds; long lastSideHold, lastAutoHold; long long lastSideHoldMs, lastHoldMs, lastFocusMs, lastBoxMs;
@@ -1022,7 +1026,7 @@ public:
     HoldSlot slots[kHoldCount];
     Entry():app(0),stopping(false),polling(false),running(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
-            backAdvanced(4,"back to the advanced page (BACK), there"),backAbout(16,"back to the about page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
+            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this;
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
@@ -1211,6 +1215,8 @@ public:
     static bool settingsFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,2,"settings focus"); }
     static bool advancedFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4,"advanced focus"); }
     static bool resetFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,8,"reset page focus"); }
+    static bool featuresFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,128,"features focus"); }
+    static bool compatFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,256,"compatibility focus"); }
     // About: its texts at each focus (the slots only change with an install or a reboot)
     static bool aboutFocus(void* self,const bmw::Parcel& p) {
         Entry* e=static_cast<Entry*>(self);
@@ -3162,6 +3168,10 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     bmw::ActionDelegate onReset={&entry,&Entry::resetFocus};
     app->addHandler(kSettingsState,kFocus,onSettings);
     app->addHandler(kAdvancedState,kFocus,onAdvanced);
+    bmw::ActionDelegate onFeatures={&entry,&Entry::featuresFocus};
+    bmw::ActionDelegate onCompat={&entry,&Entry::compatFocus};
+    app->addHandler(kFeaturesState,kFocus,onFeatures);
+    app->addHandler(kCompatState,kFocus,onCompat);
     app->addHandler(kResetState,kFocus,onReset);
     for(int i=0;i<kBoxCount;++i){
         bmw::ActionDelegate onBox={&entry.boxSlots[i],&Entry::boxAction};
