@@ -105,6 +105,11 @@ const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes"
 const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
 const char* const kSpeedFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
+// An early 6WA (BainHAMMER's F34 2014, discussion 69): its cluster and HUD show nothing of ours until element 02 is
+// visible, which BMW's navigation sets with its arrow (204 00 02 01; with it our arrow showed, car 2026-12-14). Other
+// 6WAs draw without it and nobody has tried 02 on one, so only with cluster-6wa-02 (set by hand).
+const char* const k6wa02Flag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-02";
+bool g_6wa02 = false;                                // 02 shown by us: hidden again with the rest
 
 nbt::most::Client g_most;
 
@@ -522,6 +527,7 @@ void hide6wa(const ClusterLayout& layout) {
         visible(layout.street, false); hudSubs(false);
     }
     visible(layout.dist, false); visible(layout.unit, false);
+    if (g_6wa02) { visible(0x02, false); g_6wa02 = false; }
     clearInst(layout.drawA); clearInst(layout.drawB);
 }
 // 6WA HUD: empty and hide the three texts (k6waHudStreet), so nothing of ours stays in the HUD after the guidance
@@ -1281,6 +1287,7 @@ int main(int argc, char** argv) {
                 }
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
                 if (layout.street) { visible(layout.street, true); hudSubs(true); }
+                if ((g_6wa02 = access(k6wa02Flag, F_OK) == 0)) visible(0x02, true);
                 cur6waBuf = layout.drawB; curHudBuf = k6waHudB;
             } else {
                 visible(kOther, false); clearInst(kDraw);

@@ -286,6 +286,9 @@ on, the arrow is in the HUD; off, in the cluster. An F15's or F11's HUD takes th
 only every second one for now ([#10](../../pull/10) is being tested). A line like `0.63,60,51` in that file (scale, centre x, centre y)
 moves and sizes it.
 
+**6WA that shows no arrow at all (test).** Some early 6WAs (an F34 of 2014, [discussion 69](../../discussions/69)) need
+`touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-02` and a restart. In the HUD the arrow is still placed too low on that car.
+
 **No music, but calls and navigation prompts work.** Some cars play nothing on the F3 source. Set **Audio source** to
 **F6** in the advanced settings and restart the head unit. F6 is a workaround: the sound may not come back after the
 parking display, and rear-seat entertainment does not get it. Seen so far on NBT\_B13322A; we are working on making F3

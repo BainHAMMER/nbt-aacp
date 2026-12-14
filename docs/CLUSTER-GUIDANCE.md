@@ -64,6 +64,7 @@ remove it with `rm`, then restart the head unit.
 | `cluster-6wb` | The cluster is a 6WB, don't ask |
 | `cluster-off` | No turn-by-turn in the cluster or the HUD (the cluster's call and track lists stay) |
 | `hud-6wa` | 6WA with a head-up display: the arrow, distance, unit and street also go into the HUD, again every 5 s (after a Check Control the HUD showed "0" until the next turn). One line `0.63,60,51` in the file (scale, centre x, centre y) sizes and moves it; empty means those values |
+| `cluster-6wa-02` | An early 6WA that shows nothing of ours (an F34 of 2014, [discussion 69](https://github.com/valinet/nbt-aacp/discussions/69)): element 02 is shown with the arrow, as BMW's navigation does, and hidden with it. With it that car showed the arrow in the cluster and, with HUD navigation on, the arrow and distance in the HUD, the arrow still too low there. Other 6WAs draw without it |
 | `hud.on` | 6WB with a head-up display (Advanced "Show navigation in the 6WB Head-Up Display"): the guidance also goes to the HUD. One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
 
 ## Reporting a problem
