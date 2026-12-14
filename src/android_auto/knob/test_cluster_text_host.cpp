@@ -121,6 +121,13 @@ int main() {
     check("cut-off CJK at the end", ctext::street("\xe4\xb8\xad\xe5\xb1"), bytes("00 4e 2d 00 00"));
     check("stray continuation byte", ctext::street("A\x80" "B"), bytes("01 41 42 00"));
     check("emoji", ctext::street("Caf\xc3\xa9 \xf0\x9f\x98\x80"), bytes("01 43 61 66 e9 20 3f 00"));
+    // the colour HUD's street line, 22 columns (Rainer's F11, discussion 56): cut on a word, "Richtung " dropped first
+    check("22 columns: cut on a word", ctext::coded(ctext::fitStreet(ctext::codePoints("Zum G\xc3\xbcterbahnhof der Deutschen Bahn AG"), 22)),
+          bytes("01 5a 75 6d 20 47 fc 74 65 72 62 61 68 6e 68 6f 66 20 64 65 72 00"));
+    check("22 columns: Richtung dropped", ctext::coded(ctext::fitStreet(ctext::codePoints("Richtung Frankfurt am Main Flughafen"), 22)),
+          bytes("01 46 72 61 6e 6b 66 75 72 74 20 61 6d 20 4d 61 69 6e 00"));
+    check("22 columns: 22 stay", ctext::coded(ctext::fitStreet(ctext::codePoints("Konstitucijos pr. 7A-1"), 22)),
+          bytes("01 4b 6f 6e 73 74 69 74 75 63 69 6a 6f 73 20 70 72 2e 20 37 41 2d 31 00"));
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
                     (ctext::wide(ctext::street("Hauptstr.")) ? "1" : "0"), "10");
 

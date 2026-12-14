@@ -100,6 +100,10 @@
            nbt_carplay (a key frame every second for it with the car's hardware decoder); greyed out while the arrows
            above are off (plugin) -->
       <raAction id="1134"/>
+      <!-- "Use F11 / F15 colour Head-Up Display layout" (Advanced, 2026-12-14): off by default, flag cluster-f15-hud
+           when ticked; boot.sh tells nbt_cluster (f15-hud), which draws into the colour HUD's areas when the cluster is a
+           6WA (SFGtoha's F15 layout, PR 10, with Rainer Tok's F11 findings, discussion 56); after a reboot -->
+      <raAction id="2001"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
            has native_service connect the phone again -->
@@ -231,6 +235,7 @@
       <raBoolModel id="1116"/>
       <raBoolModel id="1132"/>
       <raBoolModel id="1135"/>
+      <raBoolModel id="2002"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
       <raBoolModel id="1021"/>
@@ -345,6 +350,8 @@
           <checkbox id="1130" action="1131" model="1132" text="Show navigation arrows in cluster / Head-Up Display"/>
           <!-- greyed out while the arrows are off (plugin) -->
           <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
+          <!-- a 6WA's colour windscreen HUD (F11 / F15 generation); greyed out while the arrows are off (plugin) -->
+          <checkbox id="2000" action="2001" model="2002" text="Use F11 / F15 colour Head-Up Display layout *"/>
           <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
           <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
           <checkbox id="831" action="721" model="796" text="Decode picture from device in software *"/>

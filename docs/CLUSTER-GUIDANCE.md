@@ -84,6 +84,6 @@ All of it is the cluster's own drawing terminal on MOST: device 0x0101, FBlock 0
 | 6WB | Plane 0x1F, outline, box x 50..182, y 8..148 | Street 0x1A, distance 0x1B, unit 0x1C | Area 0x17, bar 0x35 (fkt 227, 255 = full), lanes 0x23, road sign 0x18 / 0x19 |
 | 6WA | Buffers 0x05 / 0x06 swapped with fkt 20E, filled, box x 48..124, y 37..107 | Distance 0x03, unit 0x04 | Area 0x01 |
 | 6WA HUD, F10 / F31 | Buffers 0x07 / 0x08, the 6WA arrow scaled 0.63 around 60,51 | Street 0x0C (21 characters), distance 0x10, unit 0x0D (#53) | Area 0x01 gates the HUD too |
-| 6WA HUD, F15 / F11 | Buffers 0x04 / 0x05, filled polygons only | Street 0x0C, distance 0x10, unit 0x0D, in UTF-16 | Bar 0x13 (#10; reports in discussions 55 and 56) |
+| 6WA HUD, F15 / F11 (opt-in, `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only, the 6WA's box | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13, full beyond 300 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |
 
 The F15 / F11 row is from two owners' reports and one owner's test of #10, not from a release.

@@ -70,8 +70,9 @@ inline size_t find(const std::vector<unsigned>& s, const char* latin1) {   // la
     return std::string::npos;
 }
 
-// the field shows about 15 characters and cuts on the left (as nbt_cluster's fitStreet until 2026-12-11, on bytes)
-inline std::vector<unsigned> fitStreet(std::vector<unsigned> s) {
+// the field shows about 15 characters and cuts on the left (as nbt_cluster's fitStreet until 2026-12-11, on bytes); the
+// colour HUD's street line 0x0C about 22 (Rainer's F11, discussion 56, 2026-12-14)
+inline std::vector<unsigned> fitStreet(std::vector<unsigned> s, int cols = 15) {
     const char* longForms[] = { "stra\xDF" "e", "Stra\xDF" "e", "strasse", "Strasse" };
     for (int i = 0; i < 4; ++i) {                    // "...straße" -> "...str."
         const size_t p = find(s, longForms[i]);
@@ -80,14 +81,14 @@ inline std::vector<unsigned> fitStreet(std::vector<unsigned> s) {
         s.erase(s.begin() + p, s.begin() + p + std::string(longForms[i]).size());
         s.insert(s.begin() + p, shortForm, shortForm + 4);
     }
-    if (width(s, s.size()) <= 15) return s;
+    if (width(s, s.size()) <= cols) return s;
     if (find(s, "Richtung ") == 0) s.erase(s.begin(), s.begin() + 9);   // "Richtung Rhönstr." -> "Rhönstr."
-    if (width(s, s.size()) <= 15) return s;
-    size_t cut = std::string::npos;                  // whole words only: the last space with at most 15 columns before it
-    for (size_t i = 0; i < s.size() && width(s, i) <= 15; ++i)
+    if (width(s, s.size()) <= cols) return s;
+    size_t cut = std::string::npos;                  // whole words only: the last space with at most cols columns before it
+    for (size_t i = 0; i < s.size() && width(s, i) <= cols; ++i)
         if (s[i] == ' ') cut = i;
     if (cut == std::string::npos || width(s, cut) < 6)
-        for (cut = 0; cut < s.size() && width(s, cut + 1) <= 14; ++cut) {}
+        for (cut = 0; cut < s.size() && width(s, cut + 1) <= cols - 1; ++cut) {}
     s.resize(cut);
     while (!s.empty() && (s[s.size() - 1] == ' ' || s[s.size() - 1] == '-')) s.erase(s.end() - 1);
     return s;

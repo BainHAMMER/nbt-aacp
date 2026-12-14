@@ -194,13 +194,14 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
     HA=--6wa-hud
     read HG < $P/hud-6wa
   fi
-  if test -f "$P/cluster-f15-hud"; then
-    CA=--f15-hud; HA=; HG=
-  fi
+  # a 6WA with the colour windscreen HUD (F11 / F15 generation): its layout (Advanced, file cluster-f15-hud); on a 6WB
+  # nbt_cluster leaves it unused
+  F15=
+  test -e $P/cluster-f15-hud && F15=--f15-hud
   if test -n "$HG"; then
-    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA --hud "$HG" </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
+    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 --hud "$HG" </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   else
-    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $HA </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
+    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 $HA </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   fi
   echo 'cluster guidance started'
 fi

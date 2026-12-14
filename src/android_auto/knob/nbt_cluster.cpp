@@ -54,8 +54,12 @@ struct ClusterLayout {
     unsigned area, dist, unit, drawA, drawB, street, bar;
 };
 const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0 };
-// F15 windscreen HUD, captured on the car with an iDrive route active.
+// A 6WA with the colour windscreen HUD (F11 / F15 generation): the arrow in 0x04/0x05 (filled polygons only), street
+// 0x0C, distance 0x10, unit 0x0D, bar 0x13 (SFGtoha's F15, captured with an iDrive route active, PR 10). Distance, unit
+// and bar show only while the sub-containers kHudSubs are visible (Rainer's F11, discussion 56, 2026-12-14). Both cars
+// answer C04 on 0x15 / 0x16 with 286 x 150; nothing asks it here: --f15-hud (cluster-f15-hud) is the switch, on a 6WA.
 const ClusterLayout kF15Hud = { 0x01, 0x10, 0x0D, 0x04, 0x05, 0x0C, 0x13 };
+const unsigned kHudSubs[] = { 0x09, 0x0A, 0x0B, 0x0F, 0x11, 0x13, 0x14 };
 bool g_6wa = false;
 // 6WA + windscreen HUD (F31, discussion 38): the factory navigation draws the HUD arrow into a second double-buffer
 // 0x07/0x08 inside the same 82/00; the iDrive "HUD navigation" setting decides which display renders: ON = HUD shows
@@ -188,38 +192,22 @@ void streetText(unsigned inst, const std::string& coded) {
     std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), coded.begin(), coded.end()); send(0x210, b);
 }
 
-// F15 text uses MOST encoding 0 (UTF-16BE). Limit by characters, so a Cyrillic name is never cut mid-byte.
-void hudText(unsigned inst, const std::string& utf8) {
+// colour HUD texts in UTF-16BE, [00][text][00 00] (both cars showed the street so)
+void hudText(unsigned inst, const std::vector<unsigned>& cps) {
     std::vector<uint8_t> b; put16(b, inst); b.push_back(0);
-    for (size_t i = 0, units = 0; i < utf8.size() && units < 24; ++units) {
-        const unsigned lead = static_cast<unsigned char>(utf8[i++]);
-        unsigned cp = lead;
-        size_t extra = 0;
-        if (lead >= 0xC2 && lead <= 0xDF) { cp = lead & 0x1F; extra = 1; }
-        else if (lead >= 0xE0 && lead <= 0xEF) { cp = lead & 0x0F; extra = 2; }
-        else if (lead >= 0xF0 && lead <= 0xF4) { cp = lead & 0x07; extra = 3; }
-        else if (lead >= 0x80 || lead == 0) cp = '?';
-        bool valid = true;
-        for (size_t j = 0; j < extra; ++j) {
-            if (i == utf8.size() || (static_cast<unsigned char>(utf8[i]) & 0xC0) != 0x80) {
-                valid = false; break;
-            }
-            cp = (cp << 6) | (static_cast<unsigned char>(utf8[i++]) & 0x3F);
-        }
-        if (!valid || (extra == 2 && cp < 0x800) || (extra == 3 && cp < 0x10000) ||
-            cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = '?';
-        put16(b, cp);
-    }
+    for (size_t i = 0; i < cps.size(); ++i) put16(b, (int)cps[i]);
     put16(b, 0); send(0x210, b);
 }
+// distance and unit (ASCII) in UTF-16 as SFGtoha's F15 showed them, then in Latin-1 as Rainer's F11 also got them
+void hudNumber(unsigned inst, const std::string& ascii) { hudText(inst, ctext::codePoints(ascii)); text(inst, ascii); }
+void hudSubs(bool on) { for (size_t i = 0; i < sizeof(kHudSubs) / sizeof(kHudSubs[0]); ++i) visible(kHudSubs[i], on); }
 
 // everything of ours in a 6WA layout but its area (the caller hides that last, after the HUD mirror)
-void hide6wa(const ClusterLayout& layout, bool barShown) {
+void hide6wa(const ClusterLayout& layout) {
     if (layout.street) {
-        hudText(layout.street, ""); hudText(layout.dist, ""); hudText(layout.unit, "");
-        visible(layout.street, false);
+        hudText(layout.street, std::vector<unsigned>()); hudNumber(layout.dist, ""); hudNumber(layout.unit, "");
+        visible(layout.street, false); hudSubs(false);
     }
-    if (barShown && layout.bar) visible(layout.bar, false);
     visible(layout.dist, false); visible(layout.unit, false);
     clearInst(layout.drawA); clearInst(layout.drawB);
 }
@@ -680,7 +668,8 @@ void mapDemo(long seconds, unsigned a) {
 int main(int argc, char** argv) {
     long seconds = 0;
     bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false; unsigned mapInst = 0x21;
-    int forceCluster = 0;   // 0 auto, 1 = 6WA, 2 = 6WB, 3 = F15 HUD
+    int forceCluster = 0;   // 0 auto, 1 = 6WA, 2 = 6WB
+    bool f15 = false;       // the colour HUD layout, if the cluster is a 6WA
     int bmpVariant = -1; unsigned bmpInst = 0x18; std::string bmpRoad = "A66";
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atol(argv[++i]);
@@ -693,7 +682,7 @@ int main(int argc, char** argv) {
             else printf("[cluster] --hud wants S,CX,CY (e.g. 0.63,60,51), kept %.2f,%.0f,%.0f\n", g_hudScale, g_hudCx, g_hudCy);
             g_hud = true;
         }
-        else if (!strcmp(argv[i], "--f15-hud")) forceCluster = 3;
+        else if (!strcmp(argv[i], "--f15-hud")) f15 = true;
         else if (!strcmp(argv[i], "--frames")) frames = true;   // test frames in the drawing areas 0x1D, 0x21, 0x23
         else if (!strcmp(argv[i], "--bench")) doBench = true;
         else if (!strcmp(argv[i], "--bench2")) doBench2 = true;
@@ -703,7 +692,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--bmp") && i + 3 < argc) {   // --bmp VARIANT INST(hex) ROAD   e.g. --bmp 1 18 A66
             bmpVariant = atoi(argv[++i]); bmpInst = (unsigned)strtoul(argv[++i], 0, 16); bmpRoad = argv[++i];
         }
-        else { fprintf(stderr, "usage: %s [--6wa | --6wb | --f15-hud] [--seconds N] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
+        else { fprintf(stderr, "usage: %s [--6wa | --6wb] [--f15-hud] [--seconds N] | --bmp VARIANT INST ROAD\n", argv[0]); return 2; }
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGTERM, onSignal); signal(SIGINT, onSignal); signal(SIGPIPE, SIG_IGN);
@@ -713,10 +702,12 @@ int main(int argc, char** argv) {
     printf("[cluster] v2 up, own device 0x%04X\n", g_most.deviceId());
     if (forceCluster == 1) { g_6wa = true; printf("[cluster] forced 6WA\n"); }
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
-    else if (forceCluster == 3) { g_6wa = true; printf("[cluster] forced F15 HUD\n"); }
     else detectCluster();
-    const ClusterLayout& layout = forceCluster == 3 ? kF15Hud : k6wa;
-    if (forceCluster == 3) g_hud = false;
+    const bool colourHud = f15 && g_6wa;
+    const ClusterLayout& layout = colourHud ? kF15Hud : k6wa;
+    const carrow::Style style6 = colourHud ? carrow::styleColourHud() : carrow::style6wa();
+    if (colourHud) g_hud = false;                   // the 0x07/0x08 mirror is the other HUD's
+    if (f15) printf("[cluster] colour HUD layout %s\n", colourHud ? "on" : "not used: no 6WA");
     if (g_6wa) printf("[cluster] 6WA HUD mirror %s (scale %.2f, centre %.0f,%.0f)\n", g_hud ? "on" : "off", g_hudScale, g_hudCx, g_hudCy);
     if (doBench) { bench(); fflush(stdout); _exit(0); }
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
@@ -788,7 +779,7 @@ int main(int argc, char** argv) {
                 clearInst(layout.drawA); clearInst(layout.drawB);
                 if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
-                if (layout.street) visible(layout.street, true);
+                if (layout.street) { visible(layout.street, true); hudSubs(true); }
                 cur6waBuf = layout.drawB; curHudBuf = k6waHudB;
             } else {
                 visible(kOther, false); clearInst(kDraw);
@@ -808,7 +799,7 @@ int main(int argc, char** argv) {
                     printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
                     g_inst = nextBuf; g_item = 0;
                     clearInst(nextBuf);
-                    drawManeuver(carrow::style6wa(), big, n.hasAngle, n.angle, n.exits);
+                    drawManeuver(style6, big, n.hasAngle, n.angle, n.exits);
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
@@ -832,22 +823,20 @@ int main(int argc, char** argv) {
                 if (dist.size() > 4) dist = dist.substr(0, 4);
                 std::string unit = unitText(n.unit);
                 if (dist != shownDist) {
-                    if (layout.street) hudText(layout.dist, dist); else text(layout.dist, dist);
+                    if (layout.street) hudNumber(layout.dist, dist); else text(layout.dist, dist);
                     shownDist = dist;
                 }
                 if (unit != shownUnit) {
-                    if (layout.street) hudText(layout.unit, unit); else text(layout.unit, unit);
+                    if (layout.street) hudNumber(layout.unit, unit); else text(layout.unit, unit);
                     shownUnit = unit;
                 }
-                if (layout.street) {   // F15 HUD layout: the street in its own top line
-                    if (n.road != shownStreet) { hudText(layout.street, n.road); shownStreet = n.road; }
+                if (layout.street && n.road != shownStreet) {   // colour HUD: the street in its top line, about 22 columns
+                    hudText(layout.street, ctext::fitStreet(ctext::codePoints(n.road), 22)); shownStreet = n.road;
                 }
-                if (layout.bar) {   // F15 HUD layout: the same countdown as the 6WB's bar (carrow::barValue)
-                    const int v = carrow::barValue(n.dist);
-                    if (v >= 0) {
-                        if (lastBar < 0 || abs(v - lastBar) >= 4 || (v == 0 && lastBar != 0)) { bar(v, layout.bar); lastBar = v; }
-                        if (!barShown) { visible(layout.bar, true); barShown = true; }
-                    } else if (barShown) { visible(layout.bar, false); barShown = false; lastBar = -1; }
+                if (layout.bar) {   // colour HUD: the 6WB's 300 m countdown (carrow::barValue); full further out, as the
+                    int v = carrow::barValue(n.dist);   // bar's 0x13 stays visible for the texts (kHudSubs)
+                    if (v < 0) v = 255;
+                    if (lastBar < 0 || abs(v - lastBar) >= 4 || (v == 0 && lastBar != 0)) { bar(v, layout.bar); lastBar = v; }
                 }
             } else {
                 // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too
@@ -901,7 +890,7 @@ int main(int argc, char** argv) {
             if (!bmw) {
                 printf("[cluster] hide\n");
                 if (g_6wa) {
-                    hide6wa(layout, barShown);
+                    hide6wa(layout);
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
                     visible(layout.area, false);
                 } else {
@@ -916,7 +905,7 @@ int main(int argc, char** argv) {
     }
     if (shown && !(nowMs() < g_bmwUntil)) {
         if (g_6wa) {
-            hide6wa(layout, barShown);
+            hide6wa(layout);
             if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); }
             visible(layout.area, false);
         } else {

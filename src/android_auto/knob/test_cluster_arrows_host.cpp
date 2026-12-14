@@ -2,7 +2,8 @@
 //   - what went wrong before, each seen in the car (owner's photos 2026-12-13/14): a roundabout exit straight ahead ran
 //     its head past the top of the 6WB's plane (a "fork" was left), sharp turns ran out at the bottom, a right turn ended
 //     on the distance bar, and an exit back towards the car lay on the way in;
-//   - every maneuver number, every roundabout angle and exit list, on the 6WB and on the 6WA: all points in the box;
+//   - every maneuver number, every roundabout angle and exit list, on the 6WB, the 6WA and the colour HUD: all points in
+//     the box; on the colour HUD only filled polygons (lines do not show there: Rainer's F11, discussion 56);
 //   - left and right are mirror images, and an arrow is not shrunk to nothing.
 //   g++ -std=gnu++0x -Wall -Wextra -Isrc/android_auto/knob src/android_auto/knob/test_cluster_arrows_host.cpp -o /tmp/tca && /tmp/tca
 #include "cluster_arrows.hpp"
@@ -35,8 +36,8 @@ static bool inside(const std::vector<carrow::Poly>& v, const carrow::Style& s) {
 }
 
 int main() {
-    const carrow::Style styles[2] = { carrow::style6wb(), carrow::style6wa() };
-    const char* const names[2] = { "6WB", "6WA" };
+    const carrow::Style styles[3] = { carrow::style6wb(), carrow::style6wa(), carrow::styleColourHud() };
+    const char* const names[3] = { "6WB", "6WA", "colour HUD" };
     const char* const exits[] = { "", "90,180,270", "45,135,225,315", "60,120,240,300", "0", "360,720,-90", "x,,9999999,180" };
     char what[160];
 
@@ -46,7 +47,7 @@ int main() {
     check("6WB box centred on the plane's x 116", styles[0].x0 + styles[0].x1 == 232);
     check("6WA box is BMW's arrow box", styles[1].x0 == 48 && styles[1].y0 == 37 && styles[1].x1 == 124 && styles[1].y1 == 107);
 
-    for (int si = 0; si < 2; ++si) {
+    for (int si = 0; si < 3; ++si) {
         const carrow::Style& s = styles[si];
         // every maneuver number (and some that do not exist), with and without an angle
         for (int type = -3; type <= 70; ++type)
@@ -56,7 +57,12 @@ int main() {
                     for (size_t e = 0; e < sizeof(exits) / sizeof(exits[0]); ++e) {
                         if (e && !(type >= 29 && type <= 46)) continue;
                         snprintf(what, sizeof(what), "%s type %d angle %d (%d) exits '%s': in the box", names[si], type, a, ha, exits[e]);
-                        check(what, inside(carrow::maneuver(type, ha != 0, a, exits[e], s), s));
+                        const std::vector<carrow::Poly> v = carrow::maneuver(type, ha != 0, a, exits[e], s);
+                        check(what, inside(v, s));
+                        for (size_t k = 0; s.fillOnly && k < v.size(); ++k) {
+                            snprintf(what, sizeof(what), "%s type %d angle %d exits '%s': filled only", names[si], type, a, exits[e]);
+                            check(what, v[k].type == 3);
+                        }
                     }
                 }
         // the cases from the car

@@ -322,13 +322,13 @@ Release assets: the Windows .exe, the Python package ZIP (installer + payload), 
 The older test scripts `scripts/Test-QnxTls.py`, `Test-AndroidAutoCore.py` and `Test-AndroidAutoSession.py` still run
 the offline TLS and protocol tests (simulated phone) in the VM.
 
-## Testing the F15 windscreen HUD
+## Testing the F15 / F11 colour windscreen HUD
 
-The F15 HUD tested here uses different MOST drawing areas from the standard 6WA cluster.
-For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20` with the normal cluster process stopped.
-To select that layout at service startup, create the empty file
-`/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud` before restarting the service.
-Remove the file and restart the service to return to automatic 6WA/6WB selection.
+A 6WA with the colour windscreen HUD (F15, F11 and others of that generation) draws from other MOST areas than the
+standard 6WA cluster (`docs/CLUSTER-GUIDANCE.md`). For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20`
+with the normal cluster process stopped. In the car, Advanced > "Use F11 / F15 colour Head-Up Display layout" creates
+`/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud`; boot.sh then starts nbt_cluster with `--f15-hud` from the next
+reboot. 6WA / 6WB is still detected (or set with `cluster-6wa` / `cluster-6wb`); the layout is used on a 6WA only.
 
 ## Working on the car
 

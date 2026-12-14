@@ -26,13 +26,18 @@ struct Style {
     double shaft;            // half the shaft width, design units
     double head;             // arrow head size, 1 = 24 long and 20 to each side
     bool filled;             // filled arrows (6WA) or outlines (6WB)
+    bool fillOnly;           // lines do not show: the roundabout's other exits as thin filled bands (colour HUD)
 };
 // 6WB, plane 0x1F (221 x 158, all of it visible). Left and right edges keep the arrow, with its line width of 6, clear
 // of the distance bar, which covers the plane from x 193 on down to y 90; the box is centred on the plane's x 116,
 // which is the middle of the navigation area.
-inline Style style6wb() { Style s = { 50, 8, 182, 148, 1.25, 1.12, 8, 1.0, false }; return s; }
+inline Style style6wb() { Style s = { 50, 8, 182, 148, 1.25, 1.12, 8, 1.0, false, false }; return s; }
 // 6WA, buffers 0x05/0x06: the box BMW's own arrows use there (x 48..124, y 37..107).
-inline Style style6wa() { Style s = { 48, 37, 124, 107, 0.70, 1.0, 10, 1.3, true }; return s; }
+inline Style style6wa() { Style s = { 48, 37, 124, 107, 0.70, 1.0, 10, 1.3, true, false }; return s; }
+// The colour windscreen HUD of a 6WA (F11 / F15 generation), buffers 0x04/0x05: the 6WA's box, which SFGtoha's F15
+// drew whole (PR 10) and which lies inside the part Rainer's F11 shows (x 25..144, y 0..120); only filled polygons show
+// there (Rainer's F11, discussion 56, 2026-12-14).
+inline Style styleColourHud() { Style s = style6wa(); s.fillOnly = true; return s; }
 
 struct V { double x, y; };
 struct Shape { int type; std::vector<V> p; };
@@ -78,6 +83,13 @@ inline Shape arrow(const std::vector<V>& path, double half, double headLen, doub
     return out;
 }
 inline Shape line(V a, V b) { Shape s; s.type = 2; s.p.push_back(a); s.p.push_back(b); return s; }
+inline Shape band(V a, V b, double half) {           // a line as a thin filled polygon
+    const V d = norm(mk(b.x - a.x, b.y - a.y)), n = mk(-d.y * half, d.x * half);
+    Shape s; s.type = 3;
+    s.p.push_back(mk(a.x + n.x, a.y + n.y)); s.p.push_back(mk(b.x + n.x, b.y + n.y));
+    s.p.push_back(mk(b.x - n.x, b.y - n.y)); s.p.push_back(mk(a.x - n.x, a.y - n.y));
+    return s;
+}
 
 // ---- the shapes, in design units: x 0 = the car's line, y 0 = where the car comes in, y grows downwards ---------------
 inline void turn(Shapes& o, const Style& s, double angDeg) {
@@ -139,7 +151,8 @@ inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::str
         double d = 180.0 - atof(others.c_str() + i);
         while (d > 180) d -= 360;
         while (d <= -180) d += 360;
-        if (fabs(d - exitDeg) > 25 && fabs(d) < 150) o.push_back(line(at(c, d, R), at(c, d, R + 9)));   // not under the arrow, not on the way in
+        if (fabs(d - exitDeg) > 25 && fabs(d) < 150)       // not under the arrow, not on the way in
+            o.push_back(s.fillOnly ? band(at(c, d, R), at(c, d, R + 9), 2) : line(at(c, d, R), at(c, d, R + 9)));
         const size_t e = others.find(',', i);
         if (e == std::string::npos) break;
         i = e + 1;
