@@ -32,8 +32,9 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav only (Advanced: "Show Waze arrows from the CarPlay picture", and the arrows not
- *     off: no cluster-nav-off), reads the navigation app's turn card off the picture ("the turn card read off the
+ *   screen-nav: with decoder.screennav or decoder.speedlimit only (Advanced: "Show Waze arrows from the CarPlay
+ *     picture", "Phone map speed limit (may differ from car's sign)", and the arrows not off: no cluster-nav-off),
+ *     reads the navigation app's turn card, or its speed limit sign, off the picture ("the turn card read off the
  *     picture")
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
@@ -1899,11 +1900,20 @@ static void layout_poll(void)
  * not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
  * distance down: sn_same), and is written on a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
  * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
- * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides. */
+ * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides.
+ * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
+ * the same thread reads them off the same pictures, with their chroma (copied only while the sign is on), into
+ * /fs/ram3/nbt-aa-speedlimit for nbt_cluster. CarPlay's picture, or Android Auto's with the software decoder: with the
+ * car's decoder an Android phone sends a key frame only at the session's start unless asked (Rainer, the same day), and
+ * it is not asked. Nothing of it runs or is allocated without decoder.speedlimit. */
+#include "nbt_sli.h"
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 static struct {
     int on;                 /* decoder.screennav, CarPlay (settings_poll) */
-    int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y and au are the thread's */
+    int sign;               /* decoder.speedlimit, and CarPlay or the software decoder (settings_poll) */
+    uint8_t* uv;            /* with the sign: the picture's U then V (uv_cap bytes, zeroed when allocated) */
+    size_t uv_cap;
+    int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y, uv and au are the thread's */
     int showing;            /* the thread's reading is in nav.state */
     long long at;           /* the last picture handed over (now_ms) */
     uint8_t* y;             /* y_cap bytes: the car's picture when handed over (it may grow: car_reconfigure_hw) */
@@ -1970,13 +1980,16 @@ static int sn_save(const char* what)
     return 1;
 }
 
-/* a picture's luma (its shown rows) into y */
+/* a picture's luma (its shown rows) into y, with the sign its chroma into uv */
 static void sn_luma(const AVFrame* f)
 {
     g_sn.w = f->width;
     g_sn.h = shown_rows(f->height);
     for (int row = 0; row < g_sn.h; ++row)
         memcpy(g_sn.y + (size_t)row * g_sn.w, f->data[0] + (size_t)row * f->linesize[0], (size_t)g_sn.w);
+    const size_t cw = (size_t)(g_sn.w / 2), ch = (size_t)(g_sn.h / 2);
+    for (size_t row = 0; g_sn.uv && row < 2 * ch; ++row)
+        memcpy(g_sn.uv + row * cw, f->data[1 + row / ch] + (row % ch) * (size_t)f->linesize[1 + row / ch], cw);
 }
 
 /* --hw: the reader's own decoder, for key frames only; opened on the main thread */
@@ -2016,7 +2029,7 @@ static int sn_decode(void)
 }
 
 /* with the lock, the thread idle or done: turned off (settings_poll), its last arrow cleared at once (an Android Auto
- * session right after CarPlay would show it for nbt_cluster's 15 s) */
+ * session right after CarPlay would show it for nbt_cluster's 15 s); the sign's chroma freed and its file removed */
 static void sn_off(void)
 {
     if (!g_sn.on && g_sn.showing) {
@@ -2024,6 +2037,14 @@ static void sn_off(void)
             sn_write(0);
         g_sn.showing = 0;
         say("screen-nav: off, its arrow cleared");
+    }
+    if (!g_sn.sign && g_sn.uv) {
+        free(g_sn.uv);
+        g_sn.uv = 0;
+        g_sn.uv_cap = 0;
+        memset(&g_sli, 0, sizeof(g_sli));
+        unlink(SLI_OUT_FILE);
+        say("speed limit sign: off, its file removed");
     }
 }
 
@@ -2042,13 +2063,20 @@ static void* sn_thread(void* arg)
         pthread_mutex_lock(&g_sn.lock);
         while (!g_sn.busy)
             pthread_cond_wait(&g_sn.go, &g_sn.lock);
+        const int card = g_sn.on;
         pthread_mutex_unlock(&g_sn.lock);
         const long long t0 = now_us();
         const int pic = !g_sn.au_n || sn_decode() == 0;
         if (g_sn.au_n && !keys++)
             say("screen-nav: reading key frames (hardware decoding), the first %s in %lld us", pic ? "decoded" : "NOT decoded",
                 now_us() - t0);
-        const int other = sn_other(), ok = pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
+        if (pic && g_sn.uv) {
+            int alert = 0;
+            const int speed = sli_analyze_yuv(g_sn.y, g_sn.w, g_sn.uv, g_sn.uv + (size_t)(g_sn.w / 2) * (size_t)(g_sn.h / 2),
+                                              g_sn.w / 2, g_sn.w & ~1, g_sn.h & ~1, &alert);
+            sli_track(speed, alert, now_ms());
+        }
+        const int other = card && sn_other(), ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
         const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
@@ -2070,7 +2098,7 @@ static void* sn_thread(void* arg)
             say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
             g_sn.showing = 0;
         }
-        if (!other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
+        if (card && !other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
             saved = now;
             if (access(RT_DIR "/decoder.screennavrec", F_OK) == 0) {
                 char what[48];
@@ -2102,7 +2130,7 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 {
     const long long now = now_ms();
     const int fresh = f || au;
-    if (!g_sn.on || now - g_sn.at < (fresh ? 500 : 1000) || (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
+    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh ? 500 : 1000) || (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
         (!fresh && (now - g_win.last_picture > 60000 || g_sn.dec || g_win.shown != 1)))
         return;   /* --hw: a key frame comes every second anyway, and a reading again would agree with itself; not on
                    * screen: no new picture is no still picture */
@@ -2119,6 +2147,10 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
         g_sn.y_cap = (g_sn.y = (uint8_t*)malloc(need)) ? need : 0;
     }
     if (!g_sn.busy && g_sn.y) {
+        if (g_sn.sign && g_sn.uv_cap < g_sn.y_cap / 2) {   /* zeroed: an old luma read again has no red */
+            free(g_sn.uv);
+            g_sn.uv_cap = (g_sn.uv = (uint8_t*)calloc(g_sn.y_cap / 2, 1)) ? g_sn.y_cap / 2 : 0;
+        }
         g_sn.au_n = 0;
         if (f)
             sn_luma(f);
@@ -2155,6 +2187,16 @@ static void settings_poll(long long now)
                       access(RT_DIR "/cluster-nav-off", F_OK) != 0;   /* the Advanced checkboxes */
     if (sn_on != g_sn.on)
         say("screen-nav %s", sn_on ? "on" : "off");
+    static int said;
+    const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
+    const int sign = sign_flag && (g_carplay || !g_opt.hw || g_hw.failed);
+    if (sign_flag && !sign && !said) {
+        said = 1;
+        say("speed sign: no key frames from the phone, it needs CarPlay or the software decoder");
+    }
+    if (sign != g_sn.sign)
+        say("speed limit sign %s", sign ? "on" : "off");
+    g_sn.sign = sign;
     g_sn.on = sn_on;
     pthread_mutex_lock(&g_sn.lock);
     if (!g_sn.busy)

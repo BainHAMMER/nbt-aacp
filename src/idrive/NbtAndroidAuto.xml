@@ -112,6 +112,10 @@
            ticked; the Android Auto session appends the step's cue to its road and nbt_cluster shows the first part
            that is more than a road number, Rainer Tok's (discussion 56); live -->
       <raAction id="2007"/>
+      <!-- "Phone map speed limit (may differ from car's sign)" (Advanced, 2026-12-14): off by default, flag
+           decoder.speedlimit when ticked; nbt_decoder reads the navigation app's speed limit sign and alert badge off
+           the picture and nbt_cluster shows them while a route is guided, Rainer Tok's (discussion 56); live -->
+      <raAction id="2010"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
            has native_service connect the phone again -->
@@ -246,6 +250,7 @@
       <raBoolModel id="2002"/>
       <raBoolModel id="2005"/>
       <raBoolModel id="2008"/>
+      <raBoolModel id="2011"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
       <raBoolModel id="1021"/>
@@ -366,6 +371,8 @@
           <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
           <!-- the street line's text; greyed out while the arrows are off (plugin) -->
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
+          <!-- the speed limit sign beside the arrow; greyed out while the arrows are off (plugin) -->
+          <checkbox id="2009" action="2010" model="2011" text="Phone map speed limit (may differ from car's sign)"/>
           <checkbox id="824" action="714" model="795" text="Use large Trip / Vehicle overlay"/>
           <checkbox id="821" action="711" model="792" text="Use entire display width for CarPlay / Android Auto *"/>
           <checkbox id="831" action="721" model="796" text="Decode picture from device in software *"/>
