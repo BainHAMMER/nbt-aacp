@@ -346,7 +346,11 @@ void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
         g_hudHeld.push_back(data);   // mapped and sent by hudFlush()
         return;
     }
-    if (g_hudDev && g_outHud && (fkt != 0xC05 || g_hudBitmaps)) sendTo(g_hudDev, g_hudInst, fkt, forHud(fkt, data), tx, g_hudDev == kKombi);
+    // without bitmaps (hud.on) the HUD's road sign areas 0x18 / 0x19 get no picture and are never shown: they keep the
+    // iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc, discussion 47, F11 6WB + HUD)
+    const unsigned at = data.size() >= 3 ? (data[0] << 8) | data[1] : 0;
+    const bool sign = fkt == 0xC05 || (fkt == 0x204 && (at == kIconA || at == kIconB) && data[2]);
+    if (g_hudDev && g_outHud && (!sign || g_hudBitmaps)) sendTo(g_hudDev, g_hudInst, fkt, forHud(fkt, data), tx, g_hudDev == kKombi);
 }
 // while one lives, send() reaches one terminal only: the cluster, or with hud = true the HUD mirror (only with hud.on)
 struct OneTerminal {
@@ -1255,8 +1259,11 @@ int main(int argc, char** argv) {
                 visible(kLanesAlt, false); clearInst(kLanes);
                 visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
-                if (g_hudDev) {   // the HUD in the iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the
-                    OneTerminal hud(true);   // bar, about 26 characters (PCichowczyc, discussion 47, F11 6WB + HUD)
+                // the HUD (PCichowczyc, discussion 47, F11 6WB + HUD): its road sign areas hidden (see send()), then the
+                // iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the bar, about 26 characters
+                if (g_hudDev) {
+                    OneTerminal hud(true);
+                    visible(kIconA, false); visible(kIconB, false);
                     std::vector<uint8_t> b; put16(b, kArea); put16(b, kArea); b.push_back(3); send(0xC07, b);
                 }
             }
