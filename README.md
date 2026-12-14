@@ -222,6 +222,7 @@ How to get there:
 | Limit display rate to 30 FPS \* | Asks the phone for 30 frames per second instead of up to 60. | Off |
 | Show frame rate overlay | Shows the picture's size and frame rate on screen. | Off |
 | Prefer rounded corners in CarPlay / Android Auto | CarPlay only: rounded screen corners instead of square ones. | Off |
+| Charge iPhone with 500 mA (if CarPlay keeps reconnecting) | Tick it when the iPhone keeps dropping CarPlay right after connecting, as on some cars it leaves USB the moment it is offered 1000 mA (JayJay #157, #162, #35). The iPhone then charges more slowly. From the next connection. | Off |
 | Always keep telephone connected via Bluetooth \* | On: calls go over Bluetooth as before. Off: CarPlay calls go through CarPlay without Bluetooth (not tried in a car yet). | Off |
 | Steering wheel button shows Favourites first | With Bluetooth off, the <kbd>PHONE</kbd> button shows the iPhone's favourites first in the instrument cluster. | Off |
 | BMW app in CarPlay / Android Auto opens button 8 | The car icon in CarPlay / Android Auto presses favourite button 8 instead of opening iDrive's menu. | Off |

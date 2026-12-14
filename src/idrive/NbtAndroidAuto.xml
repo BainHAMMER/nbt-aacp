@@ -100,6 +100,8 @@
            nbt_carplay (a key frame every second for it with the car's hardware decoder); greyed out while the arrows
            above are off (plugin) -->
       <raAction id="1134"/>
+      <!-- "Charge iPhone with 500 mA" (user 2026-12-14): carplay.500ma, the ae03's offer (cp_iap2.c) -->
+      <raAction id="2601"/>
       <!-- "Use F11 / F15 colour Head-Up Display layout" (Advanced, 2026-12-14): off by default, flag cluster-f15-hud
            when ticked; boot.sh tells nbt_cluster (f15-hud), which draws into the colour HUD's areas when the cluster is a
            6WA (SFGtoha's F15 layout, PR 10, with Rainer Tok's F11 findings, discussion 56); after a reboot -->
@@ -247,6 +249,7 @@
       <raBoolModel id="1116"/>
       <raBoolModel id="1132"/>
       <raBoolModel id="1135"/>
+      <raBoolModel id="2602"/>
       <raBoolModel id="2002"/>
       <raBoolModel id="2005"/>
       <raBoolModel id="2008"/>
@@ -381,6 +384,9 @@
           <!-- CarPlay's rounded corners (Android Auto has no such request: its text names both all the same, user
                2026-12-06); unticked square ones, from the next connection on -->
           <checkbox id="838" action="736" model="788" text="Prefer rounded corners in CarPlay / Android Auto"/>
+          <!-- unticked (the default): the iPhone is offered 1000 mA; ticked 500, for cars where it leaves USB right after
+               the offer (cp_iap2.c), from the next connection -->
+          <checkbox id="2600" action="2601" model="2602" text="Charge iPhone with 500 mA (if CarPlay keeps reconnecting)"/>
           <!-- unticked (the default): CarPlay calls through the car's own ring / call connections without Bluetooth (after a reboot) -->
           <checkbox id="839" action="737" model="780" text="Always keep telephone connected via Bluetooth *"/>
           <!-- Maintain Bluetooth unticked only (greyed out while it is ticked, plugin): the steering wheel's PHONE key

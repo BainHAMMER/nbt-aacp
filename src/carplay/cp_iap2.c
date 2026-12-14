@@ -355,7 +355,11 @@ static void start_control(struct link* l)
     unsigned char b[512], g[64];
     unsigned at, gn;
     if (!l->cp->wireless) {
-        at = prm_u16(b, 0, 0, 1000);   /* 1000 mA for the iPhone */
+        /* 1000 mA for the iPhone; 500 with carplay.500ma (Advanced: "Charge iPhone with 500 mA"): on some cars the
+         * iPhone left USB 25 to 142 ms after the 1000 mA offer and came back at full speed, every connection (JayJay
+         * #157, #162, discussion 62); offered 500 mA it stayed (cFyt's F10, JayJay #35, 2026-12-14). Only what the
+         * iPhone is told it may draw: the port itself is not limited */
+        at = prm_u16(b, 0, 0, access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/carplay.500ma", F_OK) == 0 ? 500 : 1000);
         at = prm_u8(b, at, 1, 1);      /* charging */
         csm_send(l, 0xae03, b, at);
     }
@@ -955,7 +959,7 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         manoeuvre(p, n);
         break;
     case 0xae01: {   /* the iPhone's power update, logged when it changes: some iPhones leave USB 0.1 s after our ae03
-                      * (1000 mA, charging) and whether the charging has a part in that is not known (JayJay #157) */
+                      * (1000 mA, charging); offered 500 mA one stayed (start_control) */
         static unsigned char last[64];
         static unsigned last_n = ~0u;
         const unsigned k = n < sizeof(last) ? n : sizeof(last);
