@@ -32,6 +32,8 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
+ *   screen-nav: with decoder.screennav only, reads the navigation app's turn card off the picture (a test: "the turn
+ *     card read off the picture")
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -80,6 +82,7 @@
 #include "nbt_panel_font.h"
 #include "nbt_boot_picture.h"
 #include "nbt_picture_stale.h"
+#include "nbt_screen_nav.h"
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
@@ -1831,11 +1834,12 @@ static int side_of(const char* path)
     return !strncmp(b, "right", 5) ? 1 : !strncmp(b, "left", 4) ? 0 : -1;
 }
 
+static int g_carplay = 1;   /* the last phone known (layout_poll): until one is, CarPlay (the wider) */
+
 /* once a second (settings_poll): the overlays' layout (g_lay) from the driving side, the phone (CarPlay / Android Auto)
  * and "Alternative overlay position"; on a change, what is in the picture moves at once */
 static void layout_poll(void)
 {
-    static int carplay = 1;   /* the last phone known: until one is, CarPlay's width (the wider) */
     char text[200] = "";
     const int fd = open(STATE_FILE, O_RDONLY);
     if (fd >= 0) {
@@ -1844,13 +1848,13 @@ static void layout_poll(void)
         close(fd);
     }
     if (strstr(text, "kind=carplay"))
-        carplay = 1;
+        g_carplay = 1;
     else if (strstr(text, "kind=android"))
-        carplay = 0;
+        g_carplay = 0;
     const int side = side_of("/fs/ram3/nbt-aa-drive-side");
     const int right = side == 1;
-    const long wanted = carplay ? read_number(RT_DIR "/decoder.cpbar", CP_NAVBAR_W)
-                                : read_number(RT_DIR "/decoder.aabar", AA_NAVBAR_W);
+    const long wanted = g_carplay ? read_number(RT_DIR "/decoder.cpbar", CP_NAVBAR_W)
+                                  : read_number(RT_DIR "/decoder.aabar", AA_NAVBAR_W);
     const int bar = wanted < 0 ? 0 : wanted > g_sub.fw / 2 ? g_sub.fw / 2 : (int)wanted;
     const int left = access(RT_DIR "/decoder.altoverlay", F_OK) == 0;
     if (right == g_lay.right && bar == g_lay.bar && left == g_lay.left)
@@ -1877,9 +1881,256 @@ static void layout_poll(void)
     if (fps_in)
         sub_put(fps_x(), fps_y(), FPS_W, FPS_H, g_fps_px);
     say("overlays: %s's navigation bar on the %s, %d px; trip box on the %s%s (box at %d,%d, volume at %d,%d, frame "
-        "rate at %d,%d)", carplay ? "CarPlay" : "Android Auto", right ? "right" : "left", g_lay.bar,
+        "rate at %d,%d)", g_carplay ? "CarPlay" : "Android Auto", right ? "right" : "left", g_lay.bar,
         left ? "left" : "right", left != right ? ", next to the bar" : "", g_sub.x, g_sub.y, vol_x(), vol_y(), fps_x(),
         fps_y());
+}
+
+/* ---- the turn card read off the picture (a test, 2026-12-14) ----
+ * Navigation apps that give the iPhone no route guidance for the car (Waze): their turn card, read off the CarPlay
+ * picture (nbt_screen_nav.h) into nav.state for nbt_cluster, with decoder.screennav in RT_DIR. Twice a second the luma
+ * is copied for a thread of its own (the decoder never waits for it), at priority 8: below every thread of iDrive
+ * (HmiMain3D 9 to 12, car 2026-12-14; at the decoder's 11 less 1 it ran beside iDrive's 10s: with the software decoder
+ * the head unit restarted about 4.5 minutes after each start, cause not known). With the car's hardware decoder (the
+ * default) there is no CPU picture: the access unit of each key frame is handed over instead, and the thread decodes it
+ * itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one
+ * every second while decoder.screennav is there. Over a still picture (no new one for a second, for at most a minute;
+ * not with key frames) the last one is read again. A reading counts once two in a row agree, and is written on a change
+ * and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
+ * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
+ * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides. */
+#define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
+static struct {
+    int on;                 /* decoder.screennav, CarPlay (settings_poll) */
+    int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y and au are the thread's */
+    long long at;           /* the last picture handed over (now_ms) */
+    uint8_t* y;
+    uint8_t* au;            /* --hw: a key frame's access unit (au_n bytes, 0: y is the picture), decoded by the thread */
+    size_t au_n, au_cap;
+    AVCodecContext* dec;    /* the thread's own decoder for those (opened by the main thread, as FFmpeg 2.8 wants) */
+    AVFrame* pic;
+    pthread_mutex_t lock;
+    pthread_cond_t go;
+} g_sn = {.lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER};
+
+static int sn_same(const struct sn_result* a, const struct sn_result* b)
+{
+    const int d = abs(a->angle - b->angle);
+    return a->type == b->type && a->unit == b->unit && !strcmp(a->dist_text, b->dist_text) && (d <= 20 || d >= 340);
+}
+
+/* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
+static int sn_other(void)
+{
+    char text[600];
+    struct stat st;
+    const int fd = open(NAV_STATE, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    const ssize_t n = read(fd, text, sizeof(text) - 1);
+    text[n > 0 ? n : 0] = 0;
+    const int other = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 15 && strstr(text, "status=1\n") &&
+                      !strstr(text, "src=screen\n");
+    close(fd);
+    return other;
+}
+
+/* nav.state: r, or status=0 without one */
+static void sn_write(const struct sn_result* r)
+{
+    static const struct sn_result none;
+    static unsigned seq;
+    const struct sn_result* v = r ? r : &none;
+    char text[300];
+    const int m = snprintf(text, sizeof(text),
+                           "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%ld\ndist_text=%s\nunit=%d\n"
+                           "road=\ntype2=-1\nroad2=\nlanes=\nexits=\nsrc=screen\n",
+                           ++seq, r != 0, v->type, v->angle, v->has_angle, v->dist_m, v->dist_text, v->unit);
+    const int fd = open(NAV_STATE ".sn", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0)
+        return;
+    if (write(fd, text, (size_t)m) == m)
+        rename(NAV_STATE ".sn", NAV_STATE);
+    close(fd);
+}
+
+/* the picture's top half (the regions read) as snapshots/sn-NN.pgm, the first free NN; 0 when all 16 are there */
+static int sn_save(const char* what)
+{
+    char path[sizeof(RT_DIR) + 24];
+    int i = 0;
+    mkdir(RT_DIR "/snapshots", 0755);
+    do
+        snprintf(path, sizeof(path), RT_DIR "/snapshots/sn-%02d.pgm", i);
+    while (access(path, F_OK) == 0 && ++i < 16);
+    FILE* f = i < 16 ? fopen(path, "wb") : 0;
+    if (!f)
+        return 0;
+    fprintf(f, "P5 %d %d 255\n", g_sn.w, g_sn.h / 2);
+    fwrite(g_sn.y, 1, (size_t)g_sn.w * (size_t)(g_sn.h / 2), f);
+    fclose(f);
+    say("screen-nav: picture saved as %s (%s)", path + sizeof(RT_DIR), what);
+    return 1;
+}
+
+/* a picture's luma (its shown rows) into y */
+static void sn_luma(const AVFrame* f)
+{
+    g_sn.w = f->width;
+    g_sn.h = shown_rows(f->height);
+    for (int row = 0; row < g_sn.h; ++row)
+        memcpy(g_sn.y + (size_t)row * g_sn.w, f->data[0] + (size_t)row * f->linesize[0], (size_t)g_sn.w);
+}
+
+/* --hw: the reader's own decoder, for key frames only; opened on the main thread */
+static int sn_decoder(void)
+{
+    AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    g_sn.dec = codec ? avcodec_alloc_context3(codec) : 0;
+    g_sn.pic = av_frame_alloc();
+    if (!g_sn.dec || !g_sn.pic)
+        return -1;
+    g_sn.dec->thread_count = 1;
+    g_sn.dec->flags |= AV_CODEC_FLAG_LOW_DELAY;
+    return avcodec_open2(g_sn.dec, codec, 0) < 0 ? -1 : 0;
+}
+
+/* --hw: the key frame's access unit -> y; 0 when a picture came out */
+static int sn_decode(void)
+{
+    AVPacket pkt;
+    int got = 0, r = -1;
+    av_init_packet(&pkt);
+    pkt.data = g_sn.au;
+    pkt.size = (int)g_sn.au_n;
+    if (avcodec_decode_video2(g_sn.dec, g_sn.pic, &got, &pkt) >= 0 && !got) {   /* held back: drained */
+        pkt.data = 0;
+        pkt.size = 0;
+        avcodec_decode_video2(g_sn.dec, g_sn.pic, &got, &pkt);
+    }
+    const AVFrame* f = g_sn.pic;
+    if (got && (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) && f->width <= g_car.w &&
+        shown_rows(f->height) <= g_car.h) {
+        sn_luma(f);
+        r = 0;
+    }
+    avcodec_flush_buffers(g_sn.dec);   /* every key frame alone: nothing kept for the next */
+    return r;
+}
+
+static void* sn_thread(void* arg)
+{
+    (void)arg;
+    struct sched_param sp;
+    int policy, same = 0, showing = 0, full = 0, reads = 0, keys = 0;
+    if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0 && sp.sched_priority > 8) {   /* below iDrive: above */
+        sp.sched_priority = 8;
+        pthread_setschedparam(pthread_self(), policy, &sp);
+    }
+    static struct sn_result r, last, shown;   /* zeroed: one thread */
+    long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0;
+    for (;;) {
+        pthread_mutex_lock(&g_sn.lock);
+        while (!g_sn.busy)
+            pthread_cond_wait(&g_sn.go, &g_sn.lock);
+        pthread_mutex_unlock(&g_sn.lock);
+        const long long t0 = now_us();
+        const int pic = !g_sn.au_n || sn_decode() == 0;
+        if (g_sn.au_n && !keys++)
+            say("screen-nav: reading key frames (hardware decoding), the first %s in %lld us", pic ? "decoded" : "NOT decoded",
+                now_us() - t0);
+        const int other = sn_other(), ok = pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
+        const long long now = now_ms(), us = now_us() - t0;
+        same = ok ? (same && sn_same(&r, &last) ? same + 1 : 1) : 0;
+        const int changed = same >= 2 && (!showing || !sn_same(&r, &shown));
+        if (ok) {
+            last = r;
+            seen = now;
+        }
+        if (same >= 2 && (changed || now - written >= 5000)) {
+            if (changed)
+                say("screen-nav: type %d angle %d, %s (unit %d, %ld m), read in %lld us", r.type, r.angle, r.dist_text,
+                    r.unit, r.dist_m, us);
+            sn_write(&r);
+            shown = r;
+            showing = 1;
+            written = now;
+        } else if (showing && (other || now - seen >= 4000)) {
+            if (!other)
+                sn_write(0);
+            say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
+            showing = 0;
+        }
+        if (!other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
+            saved = now;
+            if (access(RT_DIR "/decoder.screennavrec", F_OK) == 0) {
+                char what[48];
+                snprintf(what, sizeof(what), ok ? "type %d, %s unit %d" : "nothing read", r.type, r.dist_text, r.unit);
+                full = !sn_save(what);
+            }
+        }
+        sum_us += us;
+        max_us = us > max_us ? us : max_us;
+        ++reads;
+        if (now - since >= 60000) {
+            say("screen-nav: %d reads in %lld s, %lld us each, at most %lld", reads, (now - since) / 1000,
+                sum_us / reads, max_us);
+            since = now;
+            sum_us = max_us = reads = 0;
+        }
+        pthread_mutex_lock(&g_sn.lock);
+        g_sn.busy = 0;
+        pthread_mutex_unlock(&g_sn.lock);
+    }
+    return 0;
+}
+
+/* a picture to the reader thread, when that is idle, at most twice a second: f a CPU picture (picture_out), or with
+ * --hw au / n a key frame's access unit (decode()); neither (settings_poll, once a second): no new picture for a
+ * second, the last one again */
+static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
+{
+    const long long now = now_ms();
+    const int fresh = f || au;
+    if (!g_sn.on || now - g_sn.at < (fresh ? 500 : 1000) || (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
+        (!fresh && (now - g_win.last_picture > 60000 || g_sn.dec)))   /* --hw: a key frame comes every second anyway, and
+                                                                           * a reading again would agree with itself */
+        return;
+    if (!g_sn.y && !(g_sn.y = (uint8_t*)malloc((size_t)g_car.w * g_car.h)))
+        return;
+    if (au && !g_sn.dec && sn_decoder() < 0) {
+        g_sn.thread = -1;
+        say("screen-nav: no decoder for the key frames");
+        return;
+    }
+    g_sn.at = now;
+    pthread_mutex_lock(&g_sn.lock);
+    if (!g_sn.busy) {
+        g_sn.au_n = 0;
+        if (f)
+            sn_luma(f);
+        else if (au) {
+            if (n + AV_INPUT_BUFFER_PADDING_SIZE > g_sn.au_cap) {
+                free(g_sn.au);
+                g_sn.au_cap = n + AV_INPUT_BUFFER_PADDING_SIZE + 65536;
+                if (!(g_sn.au = (uint8_t*)malloc(g_sn.au_cap)))
+                    g_sn.au_cap = 0;
+            }
+            if (g_sn.au) {
+                memcpy(g_sn.au, au, n);
+                memset(g_sn.au + n, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+                g_sn.au_n = n;
+            }
+        }
+        g_sn.busy = 1;
+        pthread_cond_signal(&g_sn.go);
+    }
+    pthread_mutex_unlock(&g_sn.lock);
+    if (!g_sn.thread) {
+        pthread_t t;
+        g_sn.thread = pthread_create(&t, 0, sn_thread, 0) == 0 ? 1 : -1;
+        say("screen-nav: reader %s", g_sn.thread > 0 ? "started" : "could not start");
+    }
 }
 
 /* once a second: the settings iDrive's menu changes while we run (aa_entry_plugin): the box's size, the volume popup,
@@ -1887,6 +2138,11 @@ static void layout_poll(void)
 static void settings_poll(long long now)
 {
     layout_poll();
+    const int sn_on = g_carplay && access(RT_DIR "/decoder.screennav", F_OK) == 0;
+    if (sn_on != g_sn.on)
+        say("screen-nav %s", sn_on ? "on" : "off");
+    g_sn.on = sn_on;
+    sn_post(0, 0, 0);
     char size[16] = "";
     panel_read(RT_DIR "/decoder.panelsize", size, sizeof(size));
     if (strcmp(size, g_panel_size) != 0) {
@@ -2879,6 +3135,8 @@ static void decode(uint8_t* data, size_t size)
     ++g_stat.decoded;
     ++g_stat.total;
     picture_out(g_frame);
+    if (g_frame->format == AV_PIX_FMT_VDPAU && g_frame->key_frame)
+        sn_post(0, data, size);   /* --hw: the turn card reader decodes the key frames itself */
     if (g_dec->refcounted_frames)
         av_frame_unref(g_frame);
 }
@@ -2943,6 +3201,7 @@ static void picture_out(const AVFrame* f)
     to_nv12(f, p);
     p->number = g_stat.total;
     post_picture(f->width, f->height);
+    sn_post(f, 0, 0);
 }
 
 /* ---- Annex B -> access units ---- */
