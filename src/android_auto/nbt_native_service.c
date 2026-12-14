@@ -1358,8 +1358,9 @@ int main(int argc, char** argv)
         step("Android Auto: starting the picture decoder");
         drain(guard);
         /* no leftover client of the shared io-nme from an earlier, abruptly ended session (only our own NmeCmdLine copy
-         * exists: the stock player works through mme/io-media-cinemo, never NmeCmdLine) */
-        if (hw) {
+         * exists: the stock player works through mme/io-media-cinemo, never NmeCmdLine). Not in decoder mode: nothing
+         * starts NmeCmdLine there (decode_runner, below, is not run) and nbt_decoder does not use io-nme (0.5 s) */
+        if (hw && !dmode) {
             int r = system("slay -f -Q -s TERM NmeCmdLine >/dev/null 2>&1");
             (void)r;
             usleep(500000);
