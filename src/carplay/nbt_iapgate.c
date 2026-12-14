@@ -9,7 +9,8 @@
  *   - from nbt_carplay (or a name given with --allow): ENOENT, so the open goes on to the next server for that path,
  *     the real device;
  *   - from a process whose name cannot be read: the same (never refused);
- *   - from anyone else (iDrive's iPod handler): EACCES.
+ *   - from anyone else (iDrive's iPod handler): EACCES, for opens that read or write; a stat / ls / access check
+ *     (no access asked for) always goes on.
  * The client's name comes from /proc/<pid>/as (DCMD_PROC_MAPDEBUG_BASE). It never holds an open of its own. On SIGTERM
  * it detaches, and /dev/IAP1 is BMW's alone again. Started by native_service in local wireless mode before nbt_carplay
  * (an iPod handler that opened the channel before the gate keeps it until the iPhone reconnects).
@@ -85,9 +86,12 @@ static int io_open(resmgr_context_t* ctp, io_open_t* msg, RESMGR_HANDLE_T* handl
     char name[128];
     const pid_t pid = ctp->info.pid;
     unsigned i;
-    (void)msg;
     (void)handle;
     (void)extra;
+    /* a stat, ls or access check (no read / write access asked for): always on to BMW's device (car 2026-12-14: an
+     * "ls -l /dev/IAP1" was refused) */
+    if (!(msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)))
+        return ENOENT;
     if (proc_name(pid, name, sizeof(name))) {
         ++g_unnamed;
         say("passed on %s for pid %d (name not readable); so far %lu refused, %lu passed, %lu unnamed", PATH,
