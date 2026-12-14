@@ -102,7 +102,7 @@ C13), and connects it again after the session (`BTDConnectAs`, C11, with the pho
 known: whether 204C takes our C11 / C12, whether the iPhone stays disconnected or connects again by itself, and whether
 it comes back afterwards. If it connects again, the car builds its own Bluetooth call next to ours.
 
-**In the car** (iDrive: Settings > Advanced: untick "Maintain Bluetooth *", reboot, plug in the iPhone):
+**In the car** (iDrive: Settings > Compatibility: untick "Maintain Bluetooth *", reboot, plug in the iPhone):
 
 1. The mode of this boot:
 ```
@@ -356,7 +356,7 @@ Automatic, from the headlights (as Android Auto's).
 
 **In the car** (CarPlay connected, Apple Maps open in CarPlay):
 
-1. Advanced > Color scheme > Night. Within a second CarPlay should turn dark. Then:
+1. Features > Color scheme > Night. Within a second CarPlay should turn dark. Then:
 ```
 %CAR% "grep 'night mode' /fs/ram3/nbt-aa-native/carplay-*.log"
 ```

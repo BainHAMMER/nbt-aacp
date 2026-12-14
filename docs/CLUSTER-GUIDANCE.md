@@ -25,7 +25,7 @@ photo and what the phone showed is all we need.
 | iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
 | Android (Android Auto) | Google Maps | |
 
-Waze on the iPhone: Advanced > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads the
+Waze on the iPhone: Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads the
 turn card off the CarPlay picture, the arrow and the distance, as long as Waze is on screen (full screen or the
 Dashboard card). Apple Maps and Google Maps always come first.
 

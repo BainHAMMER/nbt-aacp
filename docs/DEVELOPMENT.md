@@ -326,7 +326,7 @@ the offline TLS and protocol tests (simulated phone) in the VM.
 
 A 6WA with the colour windscreen HUD (F15, F11 and others of that generation) draws from other MOST areas than the
 standard 6WA cluster (`docs/CLUSTER-GUIDANCE.md`). For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20`
-with the normal cluster process stopped. In the car, Advanced > "Use F11 / F15 colour Head-Up Display layout" creates
+with the normal cluster process stopped. In the car, Features > "Use F11 / F15 colour Head-Up Display layout" creates
 `/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud`; boot.sh then starts nbt_cluster with `--f15-hud` from the next
 reboot. 6WA / 6WB is still detected (or set with `cluster-6wa` / `cluster-6wb`); the layout is used on a 6WA only.
 
