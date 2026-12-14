@@ -244,11 +244,14 @@ static void ap_event(void* ctx, int ev, const unsigned char mac[6], unsigned arg
         g_beacon_dirty = 1;
     } else if (ev == AP_JOINED) {
         say("wifi: station %s joined (AID %u)", mac_text(mac, m), arg);
+        rtwn_r21au_media_status(&g_sc, 2, 1);   /* rtwn_newassoc(): the firmware's MSR report for its macid */
     } else if (ev == AP_CONNECTED) {
         say("wifi: station %s joined, handshake done", mac_text(mac, m));
         link_send(WL_STA_JOINED, mac, 6);
     } else if (ev == AP_LEFT) {
         say("wifi: station %s left (reason %u)", mac_text(mac, m), arg);
+        if (!g_sc.gone)
+            rtwn_r21au_media_status(&g_sc, 2, 0);   /* rtwn_node_free() */
         memcpy(b, mac, 6);
         b[6] = (unsigned char)(arg >> 8);
         b[7] = (unsigned char)arg;

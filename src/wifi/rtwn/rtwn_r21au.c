@@ -3205,10 +3205,13 @@ rtwn_r21au_tx_desc(struct rtwn_softc *sc, uint8_t *buf, int len, int mgmt, int m
 	} else {
 		txd->txdw4 = htole32(R12A_TXDW4_RETRY_LMT_ENA);
 		txd->txdw4 |= htole32(SM(R12A_TXDW4_RETRY_LMT, mgmt ? 7 : 12));
-		macid = 2;	/* rtwn_newassoc(): the first station (0: the bss node, 1: RTWN_MACID_BC) */
-		if (mgmt)
+		if (mgmt) {
+			/* r12a_fill_tx_desc_raw(): management frames with the broadcast macid (also to stations not
+			 * associated yet: probe responses, authentication) */
+			macid = RTWN_MACID_BC;
 			qsel = R12A_TXDW1_QSEL_MGNT;
-		else {
+		} else {
+			macid = 2;	/* rtwn_newassoc(): the first station (0: the bss node, 1: RTWN_MACID_BC) */
 			qsel = R12A_TXDW1_QSEL_BE;	/* tid 0 */
 			txd->txdw2 |= htole32(R12A_TXDW2_AGGBK);
 			if (RTWN_RATE_IS_HT(ridx) && short_gi)
@@ -3227,7 +3230,9 @@ rtwn_r21au_tx_desc(struct rtwn_softc *sc, uint8_t *buf, int len, int mgmt, int m
 		raid = is5 ? R12A_RAID_11GN_1 : R12A_RAID_11BGN_1;
 	txd->txdw1 |= htole32(SM(R12A_TXDW1_RAID, raid));
 	txd->txdw3 |= htole32(R12A_TXDW3_DRVRATE);
-	/* Use HW sequence numbering (nbt_wifi sends no QoS frames). */
+	/* HW sequence numbering for every frame. FreeBSD numbers QoS frames in software (one counter per TID); nbt_wifi
+	 * sends QoS data on TID 0 only, so the chip's one counter still gives that TID increasing numbers (with gaps
+	 * where management frames took one), which is all a receiver's duplicate check needs. */
 	txd->txdw8 |= htole32(R12A_TXDW8_HWSEQ_EN);
 	txd->txdw3 |= htole32(SM(R12A_TXDW3_SEQ_SEL, 0));
 
