@@ -28,6 +28,10 @@ photo and what the phone showed is all we need.
 | iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
 | Android (Android Auto) | Google Maps | |
 
+Waze on the iPhone: Advanced > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads the
+turn card off the CarPlay picture, the arrow and the distance, as long as Waze is on screen (full screen or the
+Dashboard card). Apple Maps and Google Maps always come first.
+
 The phone sends the maneuver, its distance and the street, nothing else. There is no speed limit in it, so the
 cluster's speed limit display cannot be fed from the phone.
 
