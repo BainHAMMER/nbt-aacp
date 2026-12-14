@@ -82,6 +82,8 @@ volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC
 volatile long long g_probeC04T = -1;                 // when the C04 answer came (ms), for the log
 uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as it came, for the log
 const uint8_t kColour = 0x02;                        // white in the palette test
+const uint8_t kHudArrow = 0x04;                      // the 6WB HUD's arrow: 4, the route colour, white by day and orange
+                                                     // at night (PCichowczyc, discussion 47, F11 6WB + HUD)
 const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test (lanes not to take)
 const uint8_t kLaneLine = 0x03;                      // lane outlines
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
@@ -1346,11 +1348,25 @@ int main(int argc, char** argv) {
                 // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too
                 if (big != drawn || ang != drawnAngle || n.exits != drawnExits) {
                     printf("[cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", big, n.dist, n.type2, n.road2.c_str());
-                    clearInst(kDraw); g_item = 0x80;
-                    colour(kDraw, kColour); lineWidth(kDraw, kLine);
-                    g_hudCollect = g_hudDev && g_outHud; g_hudHeld.clear();
-                    drawManeuver(carrow::style6wb(), big, n.hasAngle, n.angle, n.exits);
-                    hudFlush();
+                    {
+                        OneTerminal cluster(false);
+                        clearInst(kDraw); g_item = 0x80;
+                        colour(kDraw, kColour); lineWidth(kDraw, kLine);
+                        drawManeuver(carrow::style6wb(), big, n.hasAngle, n.angle, n.exits);
+                    }
+                    // the HUD: the same shapes filled (the style's filled look, the 6WA's), drawn while its plane is
+                    // hidden, as the HUD shows each polygon as it comes and so the arrow appears whole (PCichowczyc,
+                    // discussion 47, F11 6WB + HUD; his outline in colour 6 is a second, wider arrow: not taken), mapped
+                    // and fitted into its plane by hudFlush()
+                    if (g_hudDev) {
+                        OneTerminal hud(true);
+                        carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
+                        visible(kDraw, false); clearInst(kDraw); colour(kDraw, kHudArrow);
+                        g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
+                        drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
+                        hudFlush();
+                        visible(kDraw, true);
+                    }
                     drawn = big; drawnAngle = ang; drawnExits = n.exits;
                 }
                 if (n.lanes != drawnLanes) {
