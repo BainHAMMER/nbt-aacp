@@ -78,8 +78,6 @@ if test -e $R/service.lock; then
 fi
 mkdir -p $R
 chmod 700 $R
-# HUD test arrows (superfun2k26's installer option, file hud-test) never survive a start of the service
-rm -f $P/hud-test
 for f in native_service oneplus_native nbt_knob nbt_hwvideo decode_runner accessory_window fifo_http; do
   cp $S/$f $R/$f && chmod 700 $R/$f
 done

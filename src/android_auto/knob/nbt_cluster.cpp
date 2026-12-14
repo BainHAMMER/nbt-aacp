@@ -39,7 +39,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -241,12 +240,6 @@ void hudCheck(long long t) {
         printf("[hud] HUD %s\n", g_hudLostOnce ? "back (answers for 15 s)" : "found (it answers)");
     }
 }
-// MOST sniff (diagnosis, file most-sniff in the package folder): every message the NBT receives (the tap sees all of
-// them) is logged as "[sniff]" when it is new or differs from the last one with the same source, FBlock, instance,
-// function and operation; a key that changed 12 times is muted (speed, time ...). The drawing traffic of FBlock 0x82
-// (results, error acks, commands) is left out. Found the HUD's state word (C01, see g_hudPower) on 2026-12-06.
-const char* const kSniffFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/most-sniff";
-bool g_sniff = false;
 // a Get to the HUD terminal on transmission type 0 (car 2026-12-06: on type 4 no answer at all)
 void hudGet(uint16_t fkt) {
     nbt::most::Msg m;
@@ -254,35 +247,6 @@ void hudGet(uint16_t fkt) {
     m.dst = g_hudDev; m.src = 0; m.fblock = kFb; m.inst = g_hudInst; m.fkt = fkt; m.opType = 1; m.hdrTag = 0xFFFFu;
     g_most.send(m);
     usleep(15000);
-}
-struct SniffSeen { std::vector<uint8_t> data; unsigned changes; };
-void sniffLog(const nbt::most::View& m, nbt::most::MsgClass cls) {      // MOST thread only (tap)
-    if (cls != nbt::most::kNormal && cls != nbt::most::kSegFirst) return;
-    if (m.src == g_most.deviceId()) return;
-    if (m.fblock == kFb && (m.op == 0xD || m.op == 0x9 || m.op == 0x6)) return;   // drawing traffic
-    static std::map<unsigned long long, SniffSeen> seen;
-    const unsigned long long key = ((unsigned long long)m.src << 40) | ((unsigned long long)m.fblock << 32) |
-                                   ((unsigned long long)m.inst << 24) | ((unsigned long long)m.fkt << 8) | m.op;
-    std::vector<uint8_t> d(m.data, m.data + m.len);
-    std::map<unsigned long long, SniffSeen>::iterator it = seen.find(key);
-    const bool fresh = it == seen.end();
-    if (!fresh) {
-        if (it->second.data == d) return;
-        it->second.data = d;
-        if (++it->second.changes > 12) return;
-    } else {
-        SniffSeen n; n.data = d; n.changes = 0;
-        seen[key] = n;
-        it = seen.find(key);
-    }
-    char hex[200] = ""; size_t o = 0;
-    for (size_t i = 0; i < m.len && i < 48; ++i) o += snprintf(hex + o, sizeof(hex) - o, "%02X ", m.data[i]);
-    const time_t now = time(0); struct tm tm; localtime_r(&now, &tm);
-    printf("[sniff] %02d:%02d:%02d up %.1f %s %04X->%04X %02X/%02X fkt %03X op %X tx %u len %u: %s%s%s\n", tm.tm_hour,
-           tm.tm_min, tm.tm_sec, nowMs() / 1000.0, fresh ? "new" : "chg", m.src, m.dst, m.fblock, m.inst, m.fkt, m.op,
-           m.txType, (unsigned)m.len, hex, m.len > 48 ? "..." : "",
-           !fresh && it->second.changes == 12 ? "  (changed 12 times: muted from now on)" : "");
-    fflush(stdout);
 }
 // track = remember the command so that its answer is not taken for the iDrive navigation drawing (onMsg only looks at
 // answers from the cluster's device, so a HUD copy on another device is not tracked: it would only hide iDrive answers)
@@ -372,53 +336,8 @@ void hudFlush() {
     }
     g_hudHeld.clear();
 }
-// The cluster's copy of the big arrow (0x1F/0x20 polygons) scaled about the arrows' foot (116, 140: every maneuver
-// starts there) and moved: x' = 116 + (x - 116) * sx + dx, y' = 140 + (y - 140) * sy + dy (user 2026-12-06, F11 6WB:
-// the arrow sits too low; calibration round 1: the foot 31 higher is right, the size at most as before, smaller). Only the cluster: the HUD copies are made from the unchanged polygons (forHud,
-// hudFlush), so nothing moves on the HUD. Values from the file cluster.xf in the package folder ("sx sy dx dy"),
-// default 1 1 0 0 = as before; the calibration (file cluster-calib) cycles through kCalib.
-struct CXf { double sx, sy, dx, dy; };
-CXf g_cxf = { 1, 1, 0, 0 };
-const char* const kClusterXf = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster.xf";
-const char* const kClusterCalib = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-calib";
-// round 2 (user 2026-12-06 18:33: round 1's V5 had the right lower edge, = foot 31 higher, but was too big; 100 % is
-// the most): the foot 31 higher, 50 .. 100 %
-const CXf kCalib[] = { {0.5, 0.5, 0, -31}, {0.6, 0.6, 0, -31}, {0.7, 0.7, 0, -31}, {0.8, 0.8, 0, -31},
-                       {0.9, 0.9, 0, -31}, {1.0, 1.0, 0, -31} };
-const unsigned kCalibCount = sizeof(kCalib) / sizeof(kCalib[0]);
-void readClusterXf() {
-    FILE* f = fopen(kClusterXf, "r");
-    CXf x = { 1, 1, 0, 0 };
-    if (f) {
-        double a, b, c, d;
-        if (fscanf(f, "%lf %lf %lf %lf", &a, &b, &c, &d) == 4 && a > 0.2 && a < 4 && b > 0.2 && b < 4 && fabs(c) < 200 &&
-            fabs(d) < 200) { x.sx = a; x.sy = b; x.dx = c; x.dy = d; }
-        fclose(f);
-    }
-    if (x.sx != g_cxf.sx || x.sy != g_cxf.sy || x.dx != g_cxf.dx || x.dy != g_cxf.dy)
-        printf("[cluster] arrow transform for the 6WB: scale %.2f x %.2f, moved %.0f / %.0f%s\n", x.sx, x.sy, x.dx, x.dy,
-               f ? " (cluster.xf)" : "");
-    g_cxf = x;
-}
-std::vector<uint8_t> forCluster(uint16_t fkt, const std::vector<uint8_t>& data) {
-    if (fkt != 0x21D || data.size() < 6) return data;
-    const unsigned inst = (data[0] << 8) | data[1];
-    if (inst != kDraw && inst != kOther) return data;
-    if (g_cxf.sx == 1 && g_cxf.sy == 1 && g_cxf.dx == 0 && g_cxf.dy == 0) return data;
-    std::vector<uint8_t> o(data);
-    const size_t n = data[5];
-    for (size_t i = 0; i < n && 6 + i * 4 + 3 < o.size(); ++i) {
-        const size_t at = 6 + i * 4;
-        const int x = (int16_t)((data[at] << 8) | data[at + 1]), y = (int16_t)((data[at + 2] << 8) | data[at + 3]);
-        const int nx = (int)floor(116 + (x - 116) * g_cxf.sx + g_cxf.dx + 0.5);
-        const int ny = (int)floor(140 + (y - 140) * g_cxf.sy + g_cxf.dy + 0.5);
-        o[at] = (uint8_t)((nx >> 8) & 0xFF); o[at + 1] = (uint8_t)(nx & 0xFF);
-        o[at + 2] = (uint8_t)((ny >> 8) & 0xFF); o[at + 3] = (uint8_t)(ny & 0xFF);
-    }
-    return o;
-}
 void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
-    if (g_outCluster || !g_hudDev) sendTo(kKombi, 0, fkt, forCluster(fkt, data), tx, true);
+    if (g_outCluster || !g_hudDev) sendTo(kKombi, 0, fkt, data, tx, true);
     if (g_hudDev && g_outHud && g_hudCollect && fkt == 0x21D && data.size() >= 6 &&
         ((unsigned)((data[0] << 8) | data[1]) == kDraw || (unsigned)((data[0] << 8) | data[1]) == kOther)) {
         g_hudHeld.push_back(data);   // mapped and sent by hudFlush()
@@ -454,9 +373,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         for (size_t i = 0; i < m.len && i < 24; ++i) o += snprintf(hex + o, sizeof(hex) - o, "%02X ", m.data[i]);
         printf("[bmp] answer fkt %03X op %X tx %u len %u: %s\n", m.fkt, m.op, m.txType, (unsigned)m.len, hex);
     }
-    if (g_sniff) sniffLog(m, cls);
-    if (m.fblock == kFb && m.fkt == 0xC01 && m.op == 0xC && m.len >= 2 &&
-        ((m.src == kKombi && m.inst == 0) || (g_hudDev && m.src == g_hudDev && m.inst == g_hudInst))) {
+    if (g_hudDev && m.fblock == kFb && m.fkt == 0xC01 && m.op == 0xC && m.len >= 2 &&
+        ((m.src == kKombi && m.inst == 0) || (m.src == g_hudDev && m.inst == g_hudInst))) {
         const unsigned v = (m.data[0] << 8) | m.data[1];
         static unsigned last = 0x10000;
         if (v != last) {
@@ -1191,8 +1109,6 @@ int main(int argc, char** argv) {
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGTERM, onSignal); signal(SIGINT, onSignal); signal(SIGPIPE, SIG_IGN);
-    g_sniff = access(kSniffFlag, F_OK) == 0;
-    if (g_sniff) printf("[cluster] most-sniff: every new or changed MOST message is logged as [sniff]\n");
     if (!g_most.setTap(&onMsg, NULL) || !g_most.start("NBTPROJ_CLUSTER")) return 3;
     for (int w = 0; w < 50 && g_most.state() != nbt::most::kUp && !g_stop; ++w) usleep(100000);
     if (g_most.state() != nbt::most::kUp) { printf("[cluster] MOST link not up\n"); return 3; }
@@ -1257,66 +1173,11 @@ int main(int argc, char** argv) {
     int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
     std::string shownStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
-    // hud.on rewritten (installer: HUD arrow adjustment, 2026-11-30): read again within 2 s, everything drawn again
-    time_t hudMtime = 0; long long hudChecked = 0;
-    { struct stat hs; if (stat(kHudFlag, &hs) == 0) hudMtime = hs.st_mtime; }
-    // test arrows for the adjustment (file hud-test, from the installer; ignored when older than 10 minutes): right,
-    // left, straight, slight right, U-turn, roundabout, 3 s each, whether Android Auto runs or not
-    const char* const kHudTest = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-test";
-    bool testWas = false;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
-        if (g_hudDev && t - hudChecked >= 2000) {
-            hudChecked = t;
-            struct stat hs;
-            if (stat(kHudFlag, &hs) == 0 && hs.st_mtime != hudMtime) {
-                hudMtime = hs.st_mtime;
-                printf("[hud] hud.on changed: reading it again\n");
-                hudConfig();
-                if (shown) { clearInst(kDraw); shown = false; }
-                drawn = -1000;
-            }
-        }
-        bool test = false;
-        { struct stat ts; test = stat(kHudTest, &ts) == 0 && time(0) - ts.st_mtime < 600; }
-        if (test != testWas) { printf("[hud] test arrows %s\n", test ? "on" : "off"); testWas = test; drawn = -1000; }
-        // calibration of the 6WB arrow (file cluster-calib, the first 15 min after the start): variant V1..V6 of kCalib
-        // for 12 s each, within it a left turn, a roundabout and a right turn for 4 s each; the variant in the big
-        // distance text, its values in the street line. Always into the cluster (the HUD too, unchanged). Without the
-        // file: cluster.xf, read every 10 s.
-        static bool calibWas = false; static long long nextXf = 0;
-        const bool calib = access(kClusterCalib, F_OK) == 0 && t - t0 < 15 * 60000;   // 15 min after the start at most
-        if (calib != calibWas) {
-            printf("[cluster] calibration of the 6WB arrow %s\n", calib ? "on" : "off");
-            calibWas = calib; drawn = -1000; nextXf = 0;
-        }
-        unsigned calibV = 0;
-        if (calib) {
-            calibV = (unsigned)(((t - t0) / 12000) % kCalibCount);
-            const CXf& v = kCalib[calibV];
-            if (v.sx != g_cxf.sx || v.sy != g_cxf.sy || v.dx != g_cxf.dx || v.dy != g_cxf.dy) {
-                g_cxf = v; drawn = -1000;
-                printf("[cluster] calibration V%u: scale %.1f, moved %.0f / %.0f\n", calibV + 1, v.sx, v.dx, v.dy);
-            }
-        } else if (t >= nextXf) { nextXf = t + 10000; const CXf old = g_cxf; readClusterXf();
-            if (old.sx != g_cxf.sx || old.sy != g_cxf.sy || old.dx != g_cxf.dx || old.dy != g_cxf.dy) drawn = -1000; }
         Nav n;
         bool haveNav;
-        if (calib) {
-            static const int kCalibTypes[] = {7, 30, 8};
-            n = Nav(); haveNav = true; n.mtime = (long)time(0);
-            n.status = 1; n.type = kCalibTypes[((t - t0) / 4000) % 3]; n.hasAngle = n.type == 30; n.angle = 90; n.unit = 0;
-            n.type2 = -1; n.dist = 5000;
-            char d[8]; snprintf(d, sizeof(d), "V%u", calibV + 1); n.distText = d;
-            char r[64]; const CXf& v = kCalib[calibV];
-            snprintf(r, sizeof(r), "%d%% hoch %d", (int)(v.sx * 100 + 0.5), (int)(-v.dy));   // ~15 characters fit
-            n.road = r;
-        } else if (test) {
-            static const int kTypes[] = {8, 7, 0, 4, 12, 30};
-            n = Nav(); haveNav = true; n.mtime = (long)time(0);
-            n.status = 1; n.type = kTypes[((t - t0) / 3000) % 6]; n.hasAngle = n.type == 30; n.angle = 90; n.unit = 1;
-            n.type2 = -1; n.dist = 150; n.distText = "150"; n.road = "Testpfeil";
-        } else if (demo) {                                       // keep right onto the motorway, 2 of 4 lanes, counting down
+        if (demo) {                                       // keep right onto the motorway, 2 of 4 lanes, counting down
             n = Nav(); haveNav = true; n.mtime = (long)time(0);
             n.status = 1; n.type = 4; n.hasAngle = false; n.angle = 0; n.unit = 1; n.type2 = -1;
             n.dist = 800 - ((t - t0) / 1000 * 25) % 800;
@@ -1327,16 +1188,16 @@ int main(int argc, char** argv) {
         const bool fresh = haveNav && time(0) - n.mtime < 15;   // the phone updates the position about every second while it guides
         const bool bmw = t < g_bmwUntil;
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
-        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || test || calib || aaRunning()) &&
+        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning()) &&
                           access(kNavOff, F_OK) != 0 && (!n.screen || access(kWaze, F_OK) == 0);
         if (g_hudDev) {
             // where the guidance goes (hud.on mode); auto: the HUD once it answered, the cluster only when it is gone
             static bool clusterUsed = true; static long long lastReport = 0; static unsigned lastAcks = 0, lastErrs = 0;
             // the size of each area once at the start (every 0.3 s); auto: afterwards one ImageGetSize of the guidance
             // area when nothing went to the HUD for 5 s (answered with a result like every command, a few bytes)
-            // local F10 build (#51): the periodic auto-mode queries only while a phone session runs (or a test), so an
+            // local F10 build (#51): the periodic auto-mode queries only while a phone session runs, so an
             // idle or locked car gets no MOST traffic from here; the one-time size queries at the start stay
-            const bool live = demo || test || calib || aaRunning();
+            const bool live = demo || aaRunning();
             if ((g_hudSizeIdx < kHudSizeCount && t - g_hudLastSend > kHudProbeMs) ||
                 (g_hudMode == kModeAuto && live && t - g_hudLastSend > kHudIdleProbeMs)) {
                 const unsigned area = g_hudSizeIdx < kHudSizeCount ? kHudSizeAreas[g_hudSizeIdx++] : kArea;
@@ -1350,7 +1211,7 @@ int main(int argc, char** argv) {
                 if (t >= next) { next = t + 30000; hudGet(0xC01); }
             }
             const bool alive = g_hudOk;
-            const bool useCluster = calib || g_hudMode == kModeBoth || (g_hudMode == kModeAuto && !alive);
+            const bool useCluster = g_hudMode == kModeBoth || (g_hudMode == kModeAuto && !alive);
             if (useCluster != clusterUsed) {
                 printf("[hud] cluster %s (HUD %s, last answer %lld ms ago, waiting %lld ms, error streak %u)\n",
                        useCluster ? "used again" : "left free", alive ? "there" : "not there",
