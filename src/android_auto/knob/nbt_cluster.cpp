@@ -348,6 +348,12 @@ void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
     }
     if (g_hudDev && g_outHud && (fkt != 0xC05 || g_hudBitmaps)) sendTo(g_hudDev, g_hudInst, fkt, forHud(fkt, data), tx, g_hudDev == kKombi);
 }
+// while one lives, send() reaches one terminal only: the cluster, or with hud = true the HUD mirror (only with hud.on)
+struct OneTerminal {
+    const bool c, h;
+    explicit OneTerminal(bool hud) : c(g_outCluster), h(g_outHud) { g_outCluster = c && !hud; g_outHud = h && hud; }
+    ~OneTerminal() { g_outCluster = c; g_outHud = h; }
+};
 // results of the cluster go to the NBT's own client; we see them on the tap. One that matches none of our commands of
 // the last 8 s = the iDrive navigation draws.
 // --bench: time from sending an ImageAddBitmap to its answer
@@ -1174,7 +1180,7 @@ int main(int argc, char** argv) {
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
     int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
-    std::string shownStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield;
+    std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
@@ -1249,9 +1255,13 @@ int main(int argc, char** argv) {
                 visible(kLanesAlt, false); clearInst(kLanes);
                 visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
+                if (g_hudDev) {   // the HUD in the iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the
+                    OneTerminal hud(true);   // bar, about 26 characters (PCichowczyc, discussion 47, F11 6WB + HUD)
+                    std::vector<uint8_t> b; put16(b, kArea); put16(b, kArea); b.push_back(3); send(0xC07, b);
+                }
             }
             shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01";
-            shownStreet = shownDist = shownUnit = "\x01"; shownShield.clear();
+            shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear();
         }
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
@@ -1366,7 +1376,13 @@ int main(int argc, char** argv) {
                     shownShield = key;
                 }
                 if (!sh.empty()) street = ctext::street(withoutShield(road, sh));
-                if (street != shownStreet) { streetText(kStreet, street); shownStreet = street; }
+                if (street != shownStreet) { OneTerminal cluster(false); streetText(kStreet, street); shownStreet = street; }
+                if (g_hudDev) {   // the HUD's street in its layout 3: 24 characters, as PCichowczyc drove it; the road's
+                    // number stays in it while the HUD gets no road sign picture
+                    const std::string hs = ctext::coded(ctext::fitStreet(
+                        ctext::codePoints(sh.empty() || !g_hudBitmaps ? road : withoutShield(road, sh)), 24));
+                    if (hs != shownHudStreet) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
+                }
                 if (dist != shownDist) { text(kDist, dist); shownDist = dist; }
                 if (unit != shownUnit) { text(kUnit, unit); shownUnit = unit; }
                 // distance bar: a countdown over the last 300 m (carrow::barValue), no bar further out
