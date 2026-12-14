@@ -171,7 +171,11 @@ unsigned holdText(unsigned text) {
 //       decoder.altoverlay "left": nbt_decoder's trip box on that side, clear of the phone's navigation bar; a checkbox
 //       until 2026-12-06), Audio source *: F3 (Online Entertainment) / F6 (page 57, audio-source "f6", native_service;
 //       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
-//       muting CarPlay / Android Auto music instead of mixing and ducking it), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
+//       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Show navigation arrows in cluster / Head-Up Display
+//       (no cluster-nav-off: nbt_cluster draws nothing while it is there, and the Waze reader stops; user 2026-12-14),
+//       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_decoder reads Waze's turn card off the CarPlay
+//       picture for the cluster; greyed out while the arrows are off; user 2026-12-14), [ ] Use large Trip / Vehicle
+//       overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Decode picture from device in software * (decoder.sw),
 //       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
 //       (decoder.showfps), [ ] Prefer rounded corners in CarPlay / Android Auto (carplay.rounded, from the next
@@ -258,20 +262,19 @@ void slotVersion(char slot,char* out,size_t size) {
 }
 const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44;
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
-const unsigned kFavFirstButton=845;   // greyed out while "Always maintain telephone connection over Bluetooth" is ticked
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
 // was ignored, iDrive's OPTION took the focus.
 enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
-            kFlagResumeBackOff, kFlagPromptsMute, kFlags };
+            kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
-                                     "prompts-mute"};
+                                     "prompts-mute","cluster-nav-off","decoder.screennav"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -306,8 +309,13 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {739,782,kFlagFavFirst,true},{740,783,kFlagNavPhone,true},{741,784,kFlagBmwFav8,true},
                     {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
-                    {1115,1116,kFlagPromptsMute,true}};
+                    {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
+// checkboxes greyed out while another flag is there: "Steering wheel button shows Favourites first" while Bluetooth
+// is kept (the CarPlay-only call mode only), the Waze arrows while the cluster / HUD arrows are off
+struct Greyed { unsigned checkbox; Flag flag; };
+const Greyed kGreyed[]={{845,kFlagBtOn},{1133,kFlagNavOff}};
+const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
 // keeps exactly one ticked and ticks the chosen one again if a click unticked it). A pick writes the package file (none
@@ -924,7 +932,7 @@ public:
     int shownChoice[kChoiceCount];
     int shownGain;   // the Audio gain gauge's step as last set (-1: not yet)
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
-    unsigned shownRedirectText; int shownFavEnabled;
+    unsigned shownRedirectText; int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running;
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging)
@@ -947,7 +955,8 @@ public:
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
         int k=0;
         for(int c=0;c<kChoiceCount;++c){shownChoice[c]=-1;for(int i=0;i<kChoices[c].n;++i,++k){choiceSlots[k].e=this;choiceSlots[k].c=c;choiceSlots[k].i=i;}}
-        shownRedirectText=0;shownFavEnabled=-1;shownGain=-1;shownDpi=-1;
+        shownRedirectText=0;shownGain=-1;shownDpi=-1;
+        for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
     }
     bool holdFocused() const { return focusMask!=0; }
     bool holdVisible() const { return visibleMask!=0; }
@@ -986,8 +995,9 @@ public:
     // the menu pages' models: each only when it changed
     void showModels(bool force) {
         if(force){
-            shownListenText=shownRedirectText=0;shownListen=shownListenEnabled=shownFavEnabled=-1;
+            shownListenText=shownRedirectText=0;shownListen=shownListenEnabled=-1;
             for(int i=0;i<kBoxCount;++i)shownBox[i]=-1;
+            for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
             for(int c=0;c<kChoiceCount;++c)shownChoice[c]=-1;
             shownGain=shownDpi=-1;
         }
@@ -1022,12 +1032,14 @@ public:
                 shownDpi=v;
             }
         }
-        const int favEn=flagSet(kFlagBtOn)?0:1;   // "Show Favourites before Recents": the CarPlay-only call mode only
-        if(favEn!=shownFavEnabled){
-            static bmw::Parcel* yes=new bmw::Parcel(true);
-            static bmw::Parcel* no=new bmw::Parcel(false);
-            app->setProperty(kFavFirstButton,kPropEnabled,favEn?*yes:*no);
-            shownFavEnabled=favEn;
+        for(int i=0;i<kGreyedCount;++i){
+            const int en=flagSet(kGreyed[i].flag)?0:1;
+            if(en!=shownGreyed[i]){
+                static bmw::Parcel* yes=new bmw::Parcel(true);
+                static bmw::Parcel* no=new bmw::Parcel(false);
+                app->setProperty(kGreyed[i].checkbox,kPropEnabled,en?*yes:*no);
+                shownGreyed[i]=en;
+            }
         }
         for(int i=0;i<kBoxCount;++i){
             const int v=flagSet(kBoxes[i].flag)==kBoxes[i].tickedWhenSet?1:0;

@@ -32,8 +32,9 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav only, reads the navigation app's turn card off the picture (a test: "the turn
- *     card read off the picture")
+ *   screen-nav: with decoder.screennav only (Advanced: "Show Waze arrows from the CarPlay picture", and the arrows not
+ *     off: no cluster-nav-off), reads the navigation app's turn card off the picture ("the turn card read off the
+ *     picture")
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -1886,7 +1887,7 @@ static void layout_poll(void)
         fps_y());
 }
 
-/* ---- the turn card read off the picture (a test, 2026-12-14) ----
+/* ---- the turn card read off the picture (2026-12-14) ----
  * Navigation apps that give the iPhone no route guidance for the car (Waze): their turn card, read off the CarPlay
  * picture (nbt_screen_nav.h) into nav.state for nbt_cluster, with decoder.screennav in RT_DIR. Twice a second the luma
  * is copied for a thread of its own (the decoder never waits for it), at priority 8: below every thread of iDrive
@@ -2138,7 +2139,8 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 static void settings_poll(long long now)
 {
     layout_poll();
-    const int sn_on = g_carplay && access(RT_DIR "/decoder.screennav", F_OK) == 0;
+    const int sn_on = g_carplay && access(RT_DIR "/decoder.screennav", F_OK) == 0 &&
+                      access(RT_DIR "/cluster-nav-off", F_OK) != 0;   /* the Advanced checkboxes */
     if (sn_on != g_sn.on)
         say("screen-nav %s", sn_on ? "on" : "off");
     g_sn.on = sn_on;

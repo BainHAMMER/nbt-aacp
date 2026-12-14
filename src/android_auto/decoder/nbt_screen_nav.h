@@ -1,5 +1,6 @@
 /* nbt_screen_nav.h: the turn card of a navigation app that gives the iPhone no route guidance for the car (Waze),
- * read off the CarPlay picture for nbt_cluster (2026-12-14). A test: so far only tried on drawn pictures.
+ * read off the CarPlay picture for nbt_cluster (2026-12-14; Advanced: "Show Waze arrows from the CarPlay picture").
+ * Car 2026-12-14: 29 real iOS pictures read right, full screen and the Dashboard card.
  *
  * The picture's luma only. The card is looked for in two regions, the top left (the app full screen) and the top
  * right (CarPlay's Dashboard), each against its two most common grey levels as the card's colour; ink is what differs

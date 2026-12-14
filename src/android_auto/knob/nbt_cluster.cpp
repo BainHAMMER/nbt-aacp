@@ -17,7 +17,9 @@
 // 0x1A (the phone sends no distance for it, so 0x1B/0x1C stay empty).
 // The iDrive navigation has priority: a HUDTerminal result that matches none of our own recent commands means the NBT
 // draws a route itself; then nothing is sent until 20 s after its last activity.
-// Reads /fs/ram3/nbt-aa-native/nav.state (written by the AA session from the phone's navigation status).
+// Reads /fs/ram3/nbt-aa-native/nav.state (written by the AA session from the phone's navigation status). Shows nothing
+// while the package has cluster-nav-off (Advanced: "Show navigation arrows in cluster / Head-Up Display" unticked), and
+// nothing of the Waze reader's (src=screen) without decoder.screennav ("Show Waze arrows from the CarPlay picture").
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -72,6 +74,8 @@ const uint8_t kLaneLine = 0x03;                      // lane outlines
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
 const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
+const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
+const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
 
 nbt::most::Client g_most;
 
@@ -261,13 +265,13 @@ void drawLanes(const std::vector<Lane>& lanes) {
     g_inst = kDraw;
 }
 
-struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle; long mtime; std::string distText, road, road2, lanes, exits; };
+struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle, screen; long mtime; std::string distText, road, road2, lanes, exits; };
 bool readNav(Nav& n) {
     struct stat st;
     if (stat(kNav, &st) != 0) return false;
     FILE* f = fopen(kNav, "r");
     if (!f) return false;
-    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = false; n.mtime = (long)st.st_mtime;
+    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = n.screen = false; n.mtime = (long)st.st_mtime;
     char line[300];
     while (fgets(line, sizeof(line), f)) {
         size_t l = strlen(line);
@@ -284,6 +288,7 @@ bool readNav(Nav& n) {
         else if (!strncmp(line, "road2=", 6)) n.road2 = line + 6;
         else if (!strncmp(line, "lanes=", 6)) n.lanes = line + 6;
         else if (!strncmp(line, "exits=", 6)) n.exits = line + 6;
+        else if (!strncmp(line, "src=screen", 10)) n.screen = true;
     }
     fclose(f);
     return true;
@@ -730,7 +735,8 @@ int main(int argc, char** argv) {
         const bool fresh = haveNav && time(0) - n.mtime < 15;   // the phone updates the position about every second while it guides
         const bool bmw = t < g_bmwUntil;
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
-        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning());
+        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning()) &&
+                          access(kNavOff, F_OK) != 0 && (!n.screen || access(kWaze, F_OK) == 0);
         if (want && !shown) {
             printf("[cluster] show (%s navigation active)\n", g_6wa ? "6WA" : "6WB");
             if (g_6wa) {
