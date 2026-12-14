@@ -1234,11 +1234,12 @@ int main(int argc, char** argv)
             usleep(500000);
         }
         {
+            const int seen = ms() < 60000;   /* the wait above ended by HMIReady, not by its cap */
             long long until = ms() + grace * 1000;
             while (!stopping && ms() < until)
                 usleep(100000);
+            logt("iDrive ready (%s + %ld s): phones from now on\n", seen ? "HMIReady" : "no HMIReady by 60 s", grace);
         }
-        logt("iDrive ready (HMIReady + %ld s): phones from now on\n", grace);
     }
     /* iDrive is ready (user 2026-12-11, the stability notice): from now on nbt_decoder may set up its car stream
      * without a phone (hmi.ready, in this RAM folder for the rest of the boot). While a new version is being checked
@@ -1256,6 +1257,7 @@ int main(int argc, char** argv)
 
     /* ---- one Android Auto session per loop pass ---- */
     while (!stopping && alive(&lease)) {
+        const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
         if ((gate || access(GATE_FILE, F_OK) == 0) && access(HMI_REQUEST_FILE, F_OK)) {
@@ -1264,7 +1266,7 @@ int main(int argc, char** argv)
             sleep(1);
             continue;
         }
-        type = alive(&carplay) ? PHONE_CARPLAY : find_phone(&bus, &device);   /* held (boot): that iPhone */
+        type = held ? PHONE_CARPLAY : find_phone(&bus, &device);
         if (!type) {
             attempts = 0;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */
@@ -1285,7 +1287,6 @@ int main(int argc, char** argv)
          * and writes the picture into annexb.fifo for nbt_decoder, as oneplus_native does; it ends when the iPhone is
          * unplugged or the session fails. Three short runs in a row: the iPhone is left alone until it is unplugged. */
         if (type == PHONE_CARPLAY || type == PHONE_BRIDGE) {
-            const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD */
             long long began;
             if (!held)
                 ++session;

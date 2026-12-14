@@ -6,8 +6,8 @@
  * 2. if no configuration has both the USB multiplexor (ff/fe/02) and CDC NCM (02/0d): vendor request 0x52 (IN, value
  *    0, index 4, 1 byte); the iPhone re-connects with more configurations (iPhone 15 Pro Max: 6; the 6th = PTP +
  *    Apple Mobile Device + Apple USB Ethernet + NCM)
- * 3. select that configuration. The USB stack reported its interfaces only to the next connection on the car (the
- *    probe had to be run again): when they do not come within 3 s, connect to the USB stack again
+ * 3. select that configuration. The USB stack reports its interfaces only to a new connection (the probe had to be
+ *    run again): connect again at once, and again each second while they are not there (4 times)
  * 4. attach to the multiplexor's interface and open its pipes there (through another interface's attachment every
  *    transfer failed with ENOENT); attach to the first NCM function's data interface, select its alternate setting 1
  *    and open its bulk pipes; the MAC address: the NCM function's iMACAddress string
@@ -669,17 +669,20 @@ int usb_open(struct usb* u, unsigned wait_s)
         rc = usbd_select_config(dev, (unsigned char)u->cfg);   /* dev stays attached, as in the probe */
         say("usb: select configuration %u: %s", u->cfg, rc == EOK ? "OK" : strerror(rc));
         /* io-usb reports the new configuration's interfaces only to a new connection (car logs to 2026-12-14: none
-         * came to this one in 3 s, 22 of 22 sessions), so a new one at once; again while it does not have them */
+         * came to this one in 3 s, 22 of 22 sessions), so a new one at once; again while it does not have them, the
+         * 4th about 3 s after the select, when the old single new connection always had them */
         dev = 0;
-        for (tries = 0; tries < 3; ++tries) {
+        for (tries = 0; tries < 4; ++tries) {
             say("usb: connecting to the USB stack again for configuration %u", u->cfg);
             usbd_disconnect(u->conn);
             if (connect_stack(u))
                 return -1;
             if (reported(u, 1000))
                 break;
+            if (g_stop)
+                return -1;
         }
-        if (tries == 3) {
+        if (tries == 4) {
             say("usb: configuration %u's interfaces were not reported", u->cfg);
             return -1;
         }
