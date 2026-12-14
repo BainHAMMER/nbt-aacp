@@ -250,9 +250,12 @@ void hudGet(uint16_t fkt) {
 }
 // track = remember the command so that its answer is not taken for the iDrive navigation drawing (onMsg only looks at
 // answers from the cluster's device, so a HUD copy on another device is not tracked: it would only hide iDrive answers)
+// The HUD terminal gets tx 0 instead of 4: on 4 it answered in batches up to 3.3 s late, on 0 in 230 ms on average, 406
+// at most (PCichowczyc, discussion 47, F11 6WB + HUD, driven 2026-12-13). The road sign pictures keep their tx 1.
 void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx, bool track) {
+    const bool hud = dst == g_hudDev && inst == g_hudInst;
     nbt::most::Msg m;
-    m.txType = tx; m.varTag = 1; m.varVal = 0;      // HUDTerminal: transmission type 4, TXControl 0 (as the NBT sets it)
+    m.txType = hud && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 4, TXControl 0 (as the NBT sets it)
     m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     if (track) {
@@ -261,7 +264,7 @@ void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>
         p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false;
         pthread_mutex_unlock(&g_mx);
     }
-    if (dst == g_hudDev && inst == g_hudInst) {
+    if (hud) {
         g_hudLastSend = nowMs();
         pthread_mutex_lock(&g_mx);
         if (!g_hudWaitSince) g_hudWaitSince = g_hudLastSend;
