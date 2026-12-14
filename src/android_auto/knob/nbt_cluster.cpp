@@ -22,7 +22,8 @@
 // nothing of the Waze reader's (src=screen) without decoder.screennav ("Show Waze arrows from the CarPlay picture").
 // A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display");
 // a street line shows a road's street name over its number only with nav-street-name ("Prefer street names to road
-// numbers").
+// numbers"). The phone map's speed limit sign and alert badge (/fs/ram3/nbt-aa-speedlimit, nbt_decoder's) show only
+// with decoder.speedlimit ("Phone map speed limit (may differ from car's sign)") and while a route is guided (status=1).
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -90,6 +91,8 @@ const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-o
 const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
 const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
 const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
+const char* const kSpeedFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit";
+const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 
 nbt::most::Client g_most;
 
@@ -304,6 +307,7 @@ void drawLanes(const std::vector<Lane>& lanes) {
 // the 6WB's row: his limit of 6 left the lane to take out of a 9-lane row (scenarios/lanes.txt).
 struct LaneRow { double cx, yBase, yTop, span, shaft, head, headHalf; };
 const LaneRow k6waLaneRow = { 86, 112, 98, 70, 1.8, 5.2, 4.6 }, kHudLaneRow = { 88, 116.5, 96, 86, 2.6, 7.0, 6.0 };
+const LaneRow kHudBadgeLaneRow = { 100.5, 116.5, 96, 73, 2.6, 7.0, 6.0 };   // his, right of the speed sign and alert
 void laneRow(const std::vector<Lane>& lanes, const LaneRow& r) {
     const size_t n = lanes.size() < 9 ? lanes.size() : 9;
     const double step = n < 2 ? 0 : r.span / (n < 5 ? 4 : n - 1), x0 = r.cx - step * (n - 1) / 2;
@@ -322,13 +326,13 @@ void laneRow(const std::vector<Lane>& lanes, const LaneRow& r) {
     }
 }
 
-struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle, screen; long mtime; std::string distText, road, road2, lanes, exits; };
+struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle, screen, alert; long mtime; std::string distText, road, road2, lanes, exits; };
 bool readNav(Nav& n) {
     struct stat st;
     if (stat(kNav, &st) != 0) return false;
     FILE* f = fopen(kNav, "r");
     if (!f) return false;
-    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = n.screen = false; n.mtime = (long)st.st_mtime;
+    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = n.screen = n.alert = false; n.mtime = (long)st.st_mtime;
     char line[300];
     while (fgets(line, sizeof(line), f)) {
         size_t l = strlen(line);
@@ -349,6 +353,20 @@ bool readNav(Nav& n) {
     }
     fclose(f);
     return true;
+}
+// the speed limit sign and alert badge nbt_decoder read off the phone's picture (nbt_sli.h, Rainer Tok's, discussion
+// 56, 2026-12-14): "limit=N\nalert=0|1\n", taken while at most 12 s old, a limit only from 5 to 160
+void readSpeed(Nav& n) {
+    struct stat st;
+    FILE* f = stat(kSpeedFile, &st) == 0 && time(0) - (long)st.st_mtime <= 12 ? fopen(kSpeedFile, "r") : 0;
+    if (!f) return;
+    char line[32];
+    while (fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "limit=", 6)) n.speedLimit = atoi(line + 6);
+        else if (!strncmp(line, "alert=", 6)) n.alert = atoi(line + 6) > 0;
+    }
+    fclose(f);
+    if (n.speedLimit < 5 || n.speedLimit > 160) n.speedLimit = 0;
 }
 bool aaRunning() {
     FILE* f = fopen(kAaState, "r");
@@ -496,12 +514,97 @@ void speedSign(std::vector<uint32_t>& px, int cx, int limit) {
     char num[8]; snprintf(num, sizeof(num), "%d", limit);
     drawNumber(px, num, cx, cy, strlen(num) > 2 ? 13 : 15, strlen(num) > 2 ? 2.4 : 2.8, kBlack);
 }
-// the whole top-line picture: road shield at the left, speed limit sign next to it (either may be missing)
-std::vector<uint32_t> topLine(const std::string& sh, int limit) {
+// the phone map's alert (decoder.speedlimit): a yellow warning triangle with a red rim and a black "!", centre x = cx
+// (Rainer Tok's, discussion 56, 2026-12-14)
+void alertBitmap(std::vector<uint32_t>& px, int cx) {
+    const double cy = 23, r = 17;
+    const double ax = cx, ay = cy - r, bx = cx + r * 0.98, by = cy + r * 0.78, dx = cx - r * 0.98, dy = cy + r * 0.78;
+    for (int y = 2; y < kIconH - 2; ++y)
+        for (int x = cx - 20; x <= cx + 20; ++x) {
+            const double px0 = x + 0.5, py0 = y + 0.5;
+            if ((bx - ax) * (py0 - ay) - (by - ay) * (px0 - ax) < 0 || (dx - bx) * (py0 - by) - (dy - by) * (px0 - bx) < 0 ||
+                (ax - dx) * (py0 - dy) - (ay - dy) * (px0 - dx) < 0) continue;
+            const double dm = fmin(lineDist(px0, py0, ax, ay, bx, by), fmin(lineDist(px0, py0, bx, by, dx, dy), lineDist(px0, py0, dx, dy, ax, ay)));
+            blendPx(px, x, y, dm < 3.0 ? kRed : kYellow, 1.0);
+        }
+    for (int y = (int)(cy - 7); y <= (int)(cy + 4); ++y)
+        for (int x = cx - 1; x <= cx + 1; ++x) blendPx(px, x, y, kBlack, 1.0);
+    for (int y = (int)(cy + 8); y <= (int)(cy + 10); ++y)
+        for (int x = cx - 1; x <= cx + 1; ++x) blendPx(px, x, y, kBlack, 1.0);
+}
+// the whole top-line picture: road shield at the left, speed limit sign next to it, the alert after them (any may be
+// missing)
+std::vector<uint32_t> topLine(const std::string& sh, int limit, bool alert = false) {
     std::vector<uint32_t> px = sh.empty() ? std::vector<uint32_t>(kIconW * kIconH, kClear) : shield(sh[0] == 'A', sh.substr(1));
-    if (limit > 0) speedSign(px, sh.empty() ? 23 : 80, limit);
+    int x = sh.empty() ? 23 : 80;
+    if (limit > 0) { speedSign(px, x, limit); x += 46; }
+    if (alert) alertBitmap(px, x);
     return px;
-}// ImageAddBitmap, layout found on the car 2026-11-08 (ResultAck [inst][bitmapId][p5]; a wrong 4th byte = ErrorAck 06 04):
+}
+// ---- the speed limit sign and alert as polygons, for a 6WA, its HUD mirror and the colour HUD (decoder.speedlimit) ----
+// Rainer Tok's (discussion 56, 2026-12-14): a filled ring (two C-shaped halves) round the number in filled stroke digits,
+// and a warning triangle of filled bands. Colours only on the colour HUD, his F11's palette: the ring and the triangle
+// amber 0x02, the digits white 0x04, and white again after the triangle (as he leaves it).
+const uint8_t kHudAmber = 0x02, kHudWhite = 0x04;
+void vectorSign(double cx, double cy, double r, int limit, bool colours) {
+    if (colours) colour(g_inst, kHudAmber);
+    const double rim = r * 0.21 > 2.2 ? r * 0.21 : 2.2;
+    for (int half = 0; half < 2; ++half) {
+        carrow::Shape s; s.type = 3;
+        for (int i = 0; i <= 9; ++i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (half * 9 + i) * 20.0, r));
+        for (int i = 9; i >= 0; --i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (half * 9 + i) * 20.0, r - rim));
+        polyline(s);
+    }
+    if (colours) colour(g_inst, kHudWhite);
+    char num[8]; snprintf(num, sizeof(num), "%d", limit);
+    const size_t len = strlen(num);
+    const double h = r * (len >= 3 ? 0.72 : 0.92), sc = h / 8, dw = 4 * sc, gap = sc * (len >= 3 ? 1.1 : 1.4);
+    const double half = h * 0.082 > 0.75 ? h * 0.082 : 0.75;
+    double x0 = cx - (len * dw + (len - 1) * gap) / 2;
+    for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
+        int n = 0; const double* p = strokes(num[k], n);
+        const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
+        std::vector<carrow::V> run;
+        for (int i = 0; i <= n; ++i)
+            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
+            else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
+    }
+}
+void vectorAlert(double cx, double cy, double r, bool colours) {
+    if (colours) colour(g_inst, kHudAmber);
+    const double hw = r * 0.10 > 0.95 ? r * 0.10 : 0.95;
+    std::vector<carrow::V> legs, base, bar;
+    legs.push_back(carrow::mk(cx + r * 0.96, cy + r * 0.8)); legs.push_back(carrow::mk(cx, cy - r));
+    legs.push_back(carrow::mk(cx - r * 0.96, cy + r * 0.8));
+    base.push_back(legs[2]); base.push_back(legs[0]);
+    bar.push_back(carrow::mk(cx, cy - r * 0.28)); bar.push_back(carrow::mk(cx, cy + r * 0.2));
+    polyline(carrow::ribbon(legs, hw)); polyline(carrow::ribbon(base, hw)); polyline(carrow::ribbon(bar, hw * 0.95));
+    std::vector<Pt> dot;
+    dot.push_back(P(cx - hw, cy + r * 0.4)); dot.push_back(P(cx + hw, cy + r * 0.4));
+    dot.push_back(P(cx + hw, cy + r * 0.58)); dot.push_back(P(cx - hw, cy + r * 0.58));
+    polyline(dot, 3);
+    if (colours) colour(g_inst, kHudWhite);
+}
+// both beside a 6WA's arrow, at his places: the 6WA's top right (not car-tested by anyone), its HUD mirror's sides (HUD
+// surface coordinates, not mapped from the 6WA's), the colour HUD's bottom left (his F11), the alert above the sign there
+// when the lane row takes the bottom
+enum BadgePlace { kOn6wa, kOnMirror, kOnColourHud };
+void badges(BadgePlace at, bool lanes, int limit, bool alert) {
+    if (at == kOn6wa) {
+        if (limit > 0) vectorSign(115, 34, 11, limit, false);
+        if (alert) vectorAlert(115, 56, 9, false);
+    } else if (at == kOnMirror) {
+        if (limit > 0) vectorSign(16, 49, 12, limit, false);
+        if (alert) vectorAlert(103, 49, 10, false);
+    } else if (lanes) {
+        if (limit > 0) vectorSign(40.5, 103, 14, limit, true);
+        if (alert) vectorAlert(40.5, limit > 0 ? 74 : 103, limit > 0 ? 12.2 : 13.5, true);
+    } else {
+        if (limit > 0) vectorSign(42, 103, 14.5, limit, true);
+        if (alert) vectorAlert(limit > 0 ? 74 : 42, 103.5, 13.5, true);
+    }
+}
+// ImageAddBitmap, layout found on the car 2026-11-08 (ResultAck [inst][bitmapId][p5]; a wrong 4th byte = ErrorAck 06 04):
 //   [inst u16][x u16][y u16][file type 1][1][0][bitmap id][RLE32 data]   on transmission type 0 (tx 4 gets no answer)
 uint8_t g_bmpId = 0;
 void addBitmap(unsigned inst, const std::vector<uint8_t>& rle) {
@@ -784,7 +887,7 @@ int main(int argc, char** argv) {
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
-    int drawn = -1000; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
+    int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
     std::string shownStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
@@ -824,22 +927,34 @@ int main(int argc, char** argv) {
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
             const long long ang = n.hasAngle ? n.angle : -999;
+            const bool speedFlag = access(kSpeedFlag, F_OK) == 0;
+            if (speedFlag && n.status == 1 && !demo) readSpeed(n);   // only while a route is guided
             if (g_6wa) {
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 ? n.lanes : std::string();
-                if (big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes) {
+                const int limit = speedFlag ? n.speedLimit : 0;   // the demo's 50 too, with the flag
+                const bool alert = n.alert;
+                if (big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes || limit != drawnLimit ||
+                    alert != drawnAlert) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
                     printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
+                    if (limit != drawnLimit || alert != drawnAlert) printf("[cluster] speed sign %d, alert %d\n", limit, alert);
                     const std::vector<Lane> lanes = parseLanes(laneText);
-                    const LaneRow& row = colourHud ? kHudLaneRow : k6waLaneRow;
+                    const LaneRow& row = !colourHud ? k6waLaneRow : limit || alert ? kHudBadgeLaneRow : kHudLaneRow;
                     carrow::Style st = style6;
                     if (!lanes.empty()) {   // the arrow ends 2 above the lanes' highest tip
                         st.y1 = row.yTop - row.head - 2;
                         printf("[cluster] lanes %s\n", laneText.c_str());
                     }
+                    if (limit || alert) {   // the arrow kept clear of the badges (badges())
+                        if (!colourHud) st.x1 = 102;           // 6WA: they start at x 104
+                        else if (!lanes.empty()) st.x0 = 58;   // colour HUD, the alert above the sign: they end at x 53
+                        else st.y1 = 86;                       // colour HUD, both in the bottom row: from y 88
+                    }
                     g_inst = nextBuf; g_item = 0;
                     clearInst(nextBuf);
                     drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                     if (!lanes.empty()) laneRow(lanes, row);
+                    badges(colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), limit, alert);
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
@@ -852,12 +967,13 @@ int main(int argc, char** argv) {
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                         if (!lanes.empty()) laneRow(lanes, row);
                         g_xf = false;
+                        badges(kOnMirror, !lanes.empty(), limit, alert);
                         swapInst(curHudBuf, nextHud);
                         clearInst(curHudBuf);
                         curHudBuf = nextHud;
                     }
                     g_inst = kDraw;
-                    drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText;
+                    drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
                 }
                 std::string dist = n.distText;
                 for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
@@ -906,11 +1022,12 @@ int main(int argc, char** argv) {
                 // road shield (A = blue, B = yellow) in both RoadIcon areas when the step's road carries a number
                 std::string sh = roadShield(n.road);
                 if (sh.empty()) sh = roadShield(n.road2);
-                // speed limit: Android Auto sends none; only the demo has one so far (sign drawn into the same picture)
-                char key[32]; snprintf(key, sizeof(key), "%s|%d", sh.c_str(), n.speedLimit);
+                // speed limit and alert, drawn into the same picture: the demo's limit, or with decoder.speedlimit the
+                // phone map's (readSpeed)
+                char key[32]; snprintf(key, sizeof(key), "%s|%d%s", sh.c_str(), n.speedLimit, n.alert ? "|alert" : "");
                 if (key != shownShield) {
-                    if (!sh.empty() || n.speedLimit > 0) {
-                        std::vector<uint8_t> rle = rle32(topLine(sh, n.speedLimit));
+                    if (!sh.empty() || n.speedLimit > 0 || n.alert) {
+                        std::vector<uint8_t> rle = rle32(topLine(sh, n.speedLimit, n.alert));
                         printf("[cluster] top-line picture %s (%u bytes)\n", key, (unsigned)rle.size());
                         addBitmap(kIconA, rle); addBitmap(kIconB, rle);
                         visible(kIconA, true); visible(kIconB, true);

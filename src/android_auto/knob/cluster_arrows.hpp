@@ -49,14 +49,11 @@ inline V norm(V a) { const double l = sqrt(a.x * a.x + a.y * a.y); return mk(l >
 // from o, len in the direction angDeg: 0 = up (ahead), 90 = right
 inline V at(V o, double angDeg, double len) { const double a = angDeg * kPi / 180; return mk(o.x + sin(a) * len, o.y - cos(a) * len); }
 
-// The outline of a thick path that ends in an arrow head. path: the centre line, from the car to the base of the head.
-// At a joint the inner side meets in the miter point; the outer side is bevelled when the turn is sharp (car
-// 2026-11-08: a 135 degree miter shot far out and drew a big triangle).
-inline Shape arrow(const std::vector<V>& path, double half, double headLen, double headHalf, int type) {
-    Shape out; out.type = type;
+// The two sides of a thick path (at least 2 points), A = +normal side, B = -normal side. At a joint the inner side meets
+// in the miter point; the outer side is bevelled when the turn is sharp (car 2026-11-08: a 135 degree miter shot far
+// out and drew a big triangle).
+inline void sides(const std::vector<V>& path, double half, std::vector<V>& sideA, std::vector<V>& sideB) {
     const size_t n = path.size();
-    if (n < 2) return out;
-    std::vector<V> sideA, sideB;                         // A = +normal side, B = -normal side
     for (size_t i = 0; i < n; ++i) {
         const V d1 = i > 0 ? norm(mk(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y))
                            : norm(mk(path[1].x - path[0].x, path[1].y - path[0].y));
@@ -73,6 +70,14 @@ inline Shape arrow(const std::vector<V>& path, double half, double headLen, doub
         if (cross > 0) { sideA.push_back(mA); sideB.push_back(b1); sideB.push_back(b2); }     // B is the outer side
         else { sideA.push_back(a1); sideA.push_back(a2); sideB.push_back(mB); }                // A is the outer side
     }
+}
+// The outline of a thick path that ends in an arrow head. path: the centre line, from the car to the base of the head.
+inline Shape arrow(const std::vector<V>& path, double half, double headLen, double headHalf, int type) {
+    Shape out; out.type = type;
+    const size_t n = path.size();
+    if (n < 2) return out;
+    std::vector<V> sideA, sideB;
+    sides(path, half, sideA, sideB);
     const V d = norm(mk(path[n - 1].x - path[n - 2].x, path[n - 1].y - path[n - 2].y)), nn = mk(-d.y, d.x);
     for (size_t i = 0; i < sideA.size(); ++i) out.p.push_back(sideA[i]);
     out.p.push_back(mk(path[n - 1].x + nn.x * headHalf, path[n - 1].y + nn.y * headHalf));
@@ -80,6 +85,15 @@ inline Shape arrow(const std::vector<V>& path, double half, double headLen, doub
     out.p.push_back(mk(path[n - 1].x - nn.x * headHalf, path[n - 1].y - nn.y * headHalf));
     for (size_t i = sideB.size(); i-- > 0;) out.p.push_back(sideB[i]);
     if (type == 2) out.p.push_back(out.p[0]);            // a line is closed by hand; a filled polygon closes itself
+    return out;
+}
+// A thick path as one filled polygon, its ends cut square (the speed sign's digits and the alert's triangle, nbt_cluster)
+inline Shape ribbon(const std::vector<V>& path, double half) {
+    Shape out; out.type = 3;
+    if (path.size() < 2) return out;
+    std::vector<V> sideB;
+    sides(path, half, out.p, sideB);
+    for (size_t i = sideB.size(); i-- > 0;) out.p.push_back(sideB[i]);
     return out;
 }
 inline Shape line(V a, V b) { Shape s; s.type = 2; s.p.push_back(a); s.p.push_back(b); return s; }

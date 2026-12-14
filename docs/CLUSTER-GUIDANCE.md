@@ -91,3 +91,10 @@ The F15 / F11 row is from two owners' reports and one owner's test of #10, not f
 With `nav-street-name` (opt-in, Advanced "Prefer street names to road numbers"; Rainer Tok's, discussion 56) the Android
 Auto session appends a step's cue to its road in `nav.state` ("Road 45 / Pärnu mnt") and the street lines show the first
 part that is more than a road number (`ctext::preferStreet` in `cluster_text.hpp`).
+
+With `decoder.speedlimit` (opt-in, Advanced "Phone map speed limit (may differ from car's sign)"; Rainer Tok's, discussion
+56) nbt_decoder writes the speed limit sign and alert badge it reads off the phone's map to `/fs/ram3/nbt-aa-speedlimit`,
+and while a route is guided the cluster shows them: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a
+6WA as filled polygons after the arrow in its buffers, the sign at 115,34 and the alert at 115,56 (the arrow's box then
+ends at x 102), in its HUD at 16,49 and 103,49, on the colour HUD at the bottom left (ring and triangle colour 0x02, digits
+0x04). His places; the 6WA's and its HUD's not car-tested by anyone.
