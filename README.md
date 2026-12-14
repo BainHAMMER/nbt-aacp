@@ -216,6 +216,14 @@ How to get there:
 | Hold voice button for Siri / Android assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
 | Show volume changes in CarPlay / Android Auto | Shows the volume on the picture when you change it. | On |
 | Always mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
+| Show navigation arrows in cluster / Head-Up Display | Turn arrows, distance and street from the phone's navigation in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)). Off: nothing from the phone there. The options below need it. | On |
+| Show Waze arrows from the CarPlay picture | CarPlay only: Waze's turn card is read off the picture for the cluster and the head-up display, as Waze gives the car no turn data. | Off |
+| Use F11 / F15 colour Head-Up Display layout \* | For a 6WA with the colour windscreen HUD (F11 / F15 generation): draws into that HUD's own areas. Nothing changes on a 6WB. Not tried in a car in this form yet. | Off |
+| Show lane arrows in 6WA cluster / Head-Up Display | The lanes from the phone under the arrow on a 6WA cluster and its HUD. A 6WB shows them anyway. | Off |
+| Prefer street names to road numbers | Android Auto: the street's name instead of a road number in the cluster's street line, when the phone has both. | Off |
+| Phone map speed limit (may differ from car's sign) | The speed limit sign on the phone's map is shown next to the arrow while a route is guided. It's the map's limit, not the car's own sign. CarPlay, or Android Auto with "Decode picture from device in software". | Off |
+| Show navigation in the 6WB Head-Up Display \* | The cluster's turn arrows and distance in the head-up display of a 6WB car too. Nothing changes on a 6WA. | Off |
+| Use the car's GPS for Android Auto \* | Android Auto's maps take the car's position instead of the phone's GPS. Not tried in a car in this form yet. | Off |
 | Use large Trip / Vehicle overlay | A bigger trip box. | Off |
 | Use entire display width for CarPlay / Android Auto \* | Off: a narrower picture that leaves room for iDrive's split screen. | On |
 | Enable MINI screen | For the MINI's round display: the phone draws 1200x480 in the middle with 40 px black on each side, from the next connection (full width only; turns split screen off at the next start). | Off |
@@ -254,7 +262,7 @@ dirty port on the phone or not enough power. Use a good data cable straight into
 
 **No turn arrows in the instrument cluster.** With CarPlay, Apple Maps and Google Maps send them (both tried in a car);
 Waze doesn't, but Advanced > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads its turn
-card off the picture instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display doesn't get them yet. The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
+card off the picture instead. What each cluster and head-up display shows: [docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md). On a 6WB the head-up display gets them with Advanced > "Show navigation in the 6WB Head-Up Display" (off by default). The plug-in asks the cluster at every start whether it's a 6WA or a 6WB; `/fs/ram3/nbt-cluster.log`
 says what it found (`[cluster] detected …`). If that's wrong for your car, decide it yourself over SSH and restart the
 head unit: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa` (or `cluster-6wb`).
 
@@ -359,6 +367,16 @@ put it on the car and reboot the head unit).
 - Advanced > Audio source (F6 for cars with no music on F3): Snaggly
   ([discussion #14](https://github.com/valinet/nbt-aacp/discussions/14)).
 - 6WA head-up display mirror: Tobias-vdp-mlm ([discussion #38](https://github.com/valinet/nbt-aacp/discussions/38)).
+- From Rainer Tok's (Metsavend) fork ([discussion #56](https://github.com/valinet/nbt-aacp/discussions/56)): the F11
+  colour head-up display findings, lane arrows on the 6WA, street names over road numbers, the phone map speed limit
+  reader (`nbt_sli.h`) and its signs in the cluster and the head-up displays, and the car's GPS for Android Auto.
+- F15 colour head-up display layout: SFGtoha ([PR #10](https://github.com/valinet/nbt-aacp/pull/10)).
+- 6WB head-up display mirror: [superfun2k26](https://github.com/superfun2k26).
+- 6WB head-up display findings (tx 0, layout 3 with C07, filled arrows in colour 4, no ghost arrow): PCichowczyc
+  ([discussion #47](https://github.com/valinet/nbt-aacp/discussions/47)).
+- 6WA head-up display distance, unit and street: fskop123-lab ([PR #53](https://github.com/valinet/nbt-aacp/pull/53)).
+- MINI screen: peppearci ([JayJay #149](https://github.com/JayJay3071/nbt-android-auto/pull/149)).
+- Wireless CarPlay test fix: lastcodeb ([JayJay #119](https://github.com/JayJay3071/nbt-android-auto/pull/119)).
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for private and other noncommercial use,
 **no commercial use**. CarPlay (`nbt_carplay`), the decoder (`nbt_decoder`) and the other files listed in
