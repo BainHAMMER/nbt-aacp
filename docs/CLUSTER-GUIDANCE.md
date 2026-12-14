@@ -10,12 +10,9 @@ in [CLUSTER-LISTS.md](CLUSTER-LISTS.md).
 |---|---|---|---|
 | **6WB** cluster (the whole cluster is one display) | Arrow or roundabout with its exits, street, distance, a bar that counts down the last 300 m, the lane row, the road number as a sign (A blue, B yellow) | On by itself | F10, F07 |
 | **6WA** cluster (a display between the dials) | Arrow or roundabout, distance and unit. The 6WA has no place for a street, lanes or a bar | On by itself | F10, F31 |
-| **Head-up display with a 6WA**, F10 / F31 | The arrow. With iDrive's "HUD navigation" setting on it is in the HUD, off in the cluster, like BMW's own navigation | `hud-6wa` (below) | F31, F10 |
+| **Head-up display with a 6WA**, F10 / F31 | The arrow, with the distance, unit and street next to it (those tried on an F10, [#53](https://github.com/valinet/nbt-aacp/pull/53)). With iDrive's "HUD navigation" setting on it is in the HUD, off in the cluster, like BMW's own navigation | `hud-6wa` (below) | F31, F10 |
 | **Head-up display with a 6WA**, F15 / F11 | Only every second arrow, no texts: this HUD takes the arrow from other buffers | Not in a release yet: [#10](https://github.com/valinet/nbt-aacp/pull/10) is being tested | - |
 | **Head-up display with a 6WB** | Nothing yet | - | - |
-
-Being tested, not in a release: distance, unit and street in the 6WA's HUD
-([#53](https://github.com/valinet/nbt-aacp/pull/53)).
 
 The arrows were redrawn in 2026.12.13.43 and the distance bar changed in 2026.12.14.44. Both were checked on a PC
 against every maneuver type and roundabout angle, and have not been driven yet: if an arrow looks wrong in your car, a
@@ -66,7 +63,7 @@ remove it with `rm`, then restart the head unit.
 | `cluster-6wa` | The cluster is a 6WA, don't ask |
 | `cluster-6wb` | The cluster is a 6WB, don't ask |
 | `cluster-off` | No turn-by-turn in the cluster or the HUD (the cluster's call and track lists stay) |
-| `hud-6wa` | 6WA with a head-up display: the arrow is also drawn into the HUD. One line `0.63,60,51` in the file (scale, centre x, centre y) sizes and moves it; empty means those values |
+| `hud-6wa` | 6WA with a head-up display: the arrow, distance, unit and street also go into the HUD, again every 5 s (after a Check Control the HUD showed "0" until the next turn). One line `0.63,60,51` in the file (scale, centre x, centre y) sizes and moves it; empty means those values |
 | `hud.on` | 6WB with a head-up display (Advanced "Show navigation in the 6WB Head-Up Display"): the guidance also goes to the HUD. One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
 
 ## Reporting a problem
