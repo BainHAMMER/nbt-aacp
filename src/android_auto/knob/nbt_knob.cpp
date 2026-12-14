@@ -120,6 +120,7 @@
 #include "log_stamp.hpp"
 #include "call_after_ring.hpp"
 #include "panel_keys.hpp"
+#include "source_restore.hpp"
 #define printf stamped
 
 namespace {
@@ -589,6 +590,8 @@ void promptRouteIfNeeded(nbt::most::Client& most) {
     }
 }
 
+srest::Restore g_restore = { -1, 0, 0 };   // "Restore audio source" asked again after a 42 (source_restore.hpp)
+pthread_mutex_t g_restoreMx = PTHREAD_MUTEX_INITIALIZER;   // the answer comes on the MOST thread
 // 100E's answer to our build / remove: ResultAck (D) or ErrorAck (9, "06 nn" = parameter nn wrong, 42 not available)
 void onSourceResult(const nbt::most::View& m, void*) {
     if ((m.fkt != 0x053 && m.fkt != 0x054) || m.len < 2 || m.data[0] == 0x00) return;  // handles below 0x0100: the HMI's
@@ -597,6 +600,11 @@ void onSourceResult(const nbt::most::View& m, void*) {
            m.op == 0xD ? "done" : m.op == 0x9 ? "ERROR" : "?");
     for (size_t i = 2; i < m.len && i < 8; ++i) printf(" %02x", m.data[i]);
     printf("\n");
+    if (m.fkt == 0x053 && handle != g_promptHandle) {
+        pthread_mutex_lock(&g_restoreMx);
+        srest::answer(g_restore, m.op == 0xD, m.len > 2 ? m.data[2] : -1, nowMs());
+        pthread_mutex_unlock(&g_restoreMx);
+    }
     if (m.fkt == 0x053 && handle == g_promptHandle && g_promptBuilt && m.op == 0xD) {
         if (FILE* f = fopen(kPromptReady, "w")) fclose(f);
     }
@@ -2317,6 +2325,13 @@ void restoreSourceIfNeeded(nbt::most::Client& most) {
     if (now < g_restoreNextCheck) return;
     g_restoreNextCheck = now + 500;
     const bool up = sessionRunning();
+    pthread_mutex_lock(&g_restoreMx);
+    const int again = srest::again(g_restore, now, !up && g_lastSource == (int)g_auxSource) ? g_restore.to : -1;
+    pthread_mutex_unlock(&g_restoreMx);
+    if (again >= 0) {   // a 42 before (source_restore.hpp)
+        printf("[Source] %02X was not available: asking again\n", again);
+        requestSource(most, (unsigned)again);
+    }
     if (up && !g_sessionUp) {
         if (now - g_sessionDownMs > 5000) {                       // a new session (not a short drop)
             int at = g_lastSource;
@@ -2347,6 +2362,9 @@ void restoreSourceIfNeeded(nbt::most::Client& most) {
         printf("[Source] session over: no source before, remove %02X (handle %04X)\n", g_auxSource, h);
     } else {
         printf("[Source] session over: back to %02X\n", restore);
+        pthread_mutex_lock(&g_restoreMx);
+        srest::start(g_restore, restore, now);
+        pthread_mutex_unlock(&g_restoreMx);
         requestSource(most, (unsigned)restore);
     }
 }
