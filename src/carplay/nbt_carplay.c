@@ -471,7 +471,11 @@ static void wired_offer(struct iap2_carplay* cp)
     char text[512], line[128];
     const char* p = text;
     unsigned channel = 0;
+    /* the stick's access point now, else the one it had last (kept on flash: one USB port, so usually no stick
+     * during a wired session) */
     int n = file_read(WIFI_AP_FILE, text, sizeof(text) - 1);
+    if (n <= 0)
+        n = file_read(WIFI_AP_KEPT, text, sizeof(text) - 1);
     if (n <= 0 || g_opt.wireless || (getenv("NBT_WIFI_OFFER") && !strcmp(getenv("NBT_WIFI_OFFER"), "0")))
         return;
     text[n] = 0;

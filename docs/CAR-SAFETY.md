@@ -23,7 +23,7 @@ All of them name fixed files or folders in our places, except the four that work
 | restart.sh | the picture mode files in the package folder (after `cd` into it, the script stops if that fails); **snapshots beyond the newest 5 (from the glob `snapshots/restart-*.txt`)**; `service.lock` |
 | native_service | its runtime files and FIFOs (relative names, its folder is `/fs/ram3/nbt-aa-native`), `/fs/ram3/nbt-aa-*` state files; **with persistent logging, the oldest session logs over 20 MB (from a listing of `logs` and `logs.prev`: regular files named `carplay-`, `nbt_decoder-`, `capture-`, `decoder-`, `hwvideo-`...`.log` only)** |
 | plugin (in HmiMain3D) | settings files (fixed names) on a tick or "Reset values"; the slot file and a slot's mark; `/fs/ram3/nbt-aa-*` request and state files |
-| nbt_wifi (local wireless mode) | its socket `/fs/ram3/nbt-aa-native/wifi.sock` (a stale one at its start); writes `wifi.psk` (a made passphrase) in the package folder through `wifi.psk.tmp` + rename |
+| nbt_wifi (local wireless mode) | its socket `/fs/ram3/nbt-aa-native/wifi.sock` (a stale one at its start); writes `wifi.psk` (a made passphrase) and `wifi.ap` (its network, when it changed) in the package folder through `.tmp` + rename |
 | nbt_knob, nbt_decoder, nbt_carplay, oneplus_native, decode_runner, nbt_reset | `/fs/ram3/nbt-*` files by name; nbt_knob also `panel-at-start`, `decoder.panelsize`, `decoder.panelpage2`, `decoder.altoverlay` in the package folder (the cluster's overlay menu); nbt_reset the running slot's mark |
 | accessory_window `--selftest` | its own fixture folder in `/tmp` (only that test mode) |
 

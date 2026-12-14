@@ -52,8 +52,11 @@ Bluetooth (no `/dev/IAP1`, no `/fs/btipod`, also with the whole project off), so
 other way: an iPhone that does wired CarPlay with a car that offers wireless CarPlay keeps the car's network and later
 comes over Wi-Fi by itself. So:
 
-- With the stick plugged in and an iPhone on the cable, native_service keeps nbt_wifi running (not the gate) and
-  nbt_wifi writes its network to `/fs/ram3/nbt-wifi-ap` (0600, RAM). The wired nbt_carplay then also offers wireless
+- The car has one USB port, so the stick and the iPhone's cable take turns: (1) the stick in once, its access point
+  comes up and nbt_wifi keeps its network on flash (`NbtAndroidAutoRT/wifi.ap`, 0600, rewritten only when it changes);
+  (2) the iPhone on the cable; (3) the stick back in. With a hub, both at once also work: native_service then keeps
+  nbt_wifi running (not the gate) and its network is in `/fs/ram3/nbt-wifi-ap` (RAM).
+- The wired nbt_carplay, with either file, also offers wireless
   CarPlay in its identification (the wireless CarPlay transport with the SSID, the car's Bluetooth from `bdaddr.txt`),
   answers the iPhone's 5702 with the stick's network (5703), and uses the stick's BSSID as its AirPlay device ID, as the
   wireless sessions do. carplay-N.log: `wired: wireless CarPlay offered too: Wi-Fi "..."`, `iap2: Wi-Fi "...",
