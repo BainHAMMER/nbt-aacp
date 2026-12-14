@@ -1904,8 +1904,10 @@ static void layout_poll(void)
 static struct {
     int on;                 /* decoder.screennav, CarPlay (settings_poll) */
     int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y and au are the thread's */
+    int showing;            /* the thread's reading is in nav.state */
     long long at;           /* the last picture handed over (now_ms) */
-    uint8_t* y;
+    uint8_t* y;             /* y_cap bytes: the car's picture when handed over (it may grow: car_reconfigure_hw) */
+    size_t y_cap;
     uint8_t* au;            /* --hw: a key frame's access unit (au_n bytes, 0: y is the picture), decoded by the thread */
     size_t au_n, au_cap;
     AVCodecContext* dec;    /* the thread's own decoder for those (opened by the main thread, as FFmpeg 2.8 wants) */
@@ -2004,8 +2006,8 @@ static int sn_decode(void)
         avcodec_decode_video2(g_sn.dec, g_sn.pic, &got, &pkt);
     }
     const AVFrame* f = g_sn.pic;
-    if (got && (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) && f->width <= g_car.w &&
-        shown_rows(f->height) <= g_car.h) {
+    if (got && (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) &&
+        (size_t)f->width * shown_rows(f->height) <= g_sn.y_cap) {
         sn_luma(f);
         r = 0;
     }
@@ -2013,11 +2015,23 @@ static int sn_decode(void)
     return r;
 }
 
+/* with the lock, the thread idle or done: turned off (settings_poll), its last arrow cleared at once (an Android Auto
+ * session right after CarPlay would show it for nbt_cluster's 15 s) */
+static void sn_off(void)
+{
+    if (!g_sn.on && g_sn.showing) {
+        if (!sn_other())
+            sn_write(0);
+        g_sn.showing = 0;
+        say("screen-nav: off, its arrow cleared");
+    }
+}
+
 static void* sn_thread(void* arg)
 {
     (void)arg;
     struct sched_param sp;
-    int policy, same = 0, showing = 0, full = 0, reads = 0, keys = 0;
+    int policy, same = 0, full = 0, reads = 0, keys = 0;
     if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0 && sp.sched_priority > 8) {   /* below iDrive: above */
         sp.sched_priority = 8;
         pthread_setschedparam(pthread_self(), policy, &sp);
@@ -2037,7 +2051,7 @@ static void* sn_thread(void* arg)
         const int other = sn_other(), ok = pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
-        const int changed = same >= 2 && (!showing || !sn_same(&shown, &r, 0));
+        const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
         if (ok) {
             last = r;
             seen = now;
@@ -2048,13 +2062,13 @@ static void* sn_thread(void* arg)
                     r.unit, r.dist_m, us);
             sn_write(&r);
             shown = r;
-            showing = 1;
+            g_sn.showing = 1;
             written = now;
-        } else if (showing && (other || now - seen >= 4000)) {
+        } else if (g_sn.showing && (other || now - seen >= 4000)) {
             if (!other)
                 sn_write(0);
             say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
-            showing = 0;
+            g_sn.showing = 0;
         }
         if (!other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
             saved = now;
@@ -2074,6 +2088,7 @@ static void* sn_thread(void* arg)
             sum_us = max_us = reads = 0;
         }
         pthread_mutex_lock(&g_sn.lock);
+        sn_off();
         g_sn.busy = 0;
         pthread_mutex_unlock(&g_sn.lock);
     }
@@ -2088,11 +2103,9 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
     const long long now = now_ms();
     const int fresh = f || au;
     if (!g_sn.on || now - g_sn.at < (fresh ? 500 : 1000) || (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
-        (!fresh && (now - g_win.last_picture > 60000 || g_sn.dec)))   /* --hw: a key frame comes every second anyway, and
-                                                                           * a reading again would agree with itself */
-        return;
-    if (!g_sn.y && !(g_sn.y = (uint8_t*)malloc((size_t)g_car.w * g_car.h)))
-        return;
+        (!fresh && (now - g_win.last_picture > 60000 || g_sn.dec || g_win.shown != 1)))
+        return;   /* --hw: a key frame comes every second anyway, and a reading again would agree with itself; not on
+                   * screen: no new picture is no still picture */
     if (au && !g_sn.dec && sn_decoder() < 0) {
         g_sn.thread = -1;
         say("screen-nav: no decoder for the key frames");
@@ -2100,7 +2113,12 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
     }
     g_sn.at = now;
     pthread_mutex_lock(&g_sn.lock);
-    if (!g_sn.busy) {
+    const size_t need = (size_t)g_car.w * g_car.h;
+    if (!g_sn.busy && need > g_sn.y_cap) {
+        free(g_sn.y);
+        g_sn.y_cap = (g_sn.y = (uint8_t*)malloc(need)) ? need : 0;
+    }
+    if (!g_sn.busy && g_sn.y) {
         g_sn.au_n = 0;
         if (f)
             sn_luma(f);
@@ -2138,6 +2156,10 @@ static void settings_poll(long long now)
     if (sn_on != g_sn.on)
         say("screen-nav %s", sn_on ? "on" : "off");
     g_sn.on = sn_on;
+    pthread_mutex_lock(&g_sn.lock);
+    if (!g_sn.busy)
+        sn_off();
+    pthread_mutex_unlock(&g_sn.lock);
     sn_post(0, 0, 0);
     char size[16] = "";
     panel_read(RT_DIR "/decoder.panelsize", size, sizeof(size));

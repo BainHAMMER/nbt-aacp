@@ -381,7 +381,11 @@ static int hold(void)
     if (g_stop)
         return -1;
     say("hold: over after %lld ms", ms_now() - t0);
-    return acp_open();
+    if (acp_open()) {
+        say("nbt_carplay: the authentication chip does not answer");
+        return -1;
+    }
+    return 0;
 }
 
 static int usage(void)

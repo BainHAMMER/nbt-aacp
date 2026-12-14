@@ -240,12 +240,13 @@ static void* screen_thread(void* arg)
             airplay_key_frame();
         }
         /* nbt_decoder's turn card reader (decoder.screennav) gets only the key frames when the car decodes in hardware
-         * (decoder.hw, boot.sh): one a second */
+         * (decoder.hw, boot.sh; not once nbt_decoder gave up on it, decoder.hwfail): one a second */
         if (!g_paused && ms_now() - reader_asked >= 1000) {
             reader_asked = ms_now();
             if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&
-                access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0) {
+                access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0 &&
+                access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0) {
                 if (!reader_keys++)
                     say("screen: a key frame every second for the turn card reader");
                 airplay_key_frame();
