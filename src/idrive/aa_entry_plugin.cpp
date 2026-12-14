@@ -187,7 +187,8 @@ unsigned holdText(unsigned text) {
 //       greyed out while the arrows are off; 2026-12-14), [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
-//       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
+//       [ ] Use the car's GPS for Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
+//       Rainer Tok's; 2026-12-14), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
 //       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
 //       boot.sh drops split800), [ ] Decode picture from device in software * (decoder.sw),
@@ -285,7 +286,7 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlagHud6wb, kFlags };
+            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -293,7 +294,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
                                      "hud-lanes","nav-street-name","decoder.speedlimit","carplay.500ma",
-                                     "mini-screen","hud.on"};
+                                     "mini-screen","hud.on","car-gps-on"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -332,7 +333,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
                     {2007,2008,kFlagStreetName,true},{2010,2011,kFlagSpeedLimit,true},
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
-                    {2013,2014,kFlagHud6wb,true}};
+                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there: "Steering wheel button shows Favourites first" while Bluetooth
 // is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster / HUD arrows are off
@@ -896,6 +897,47 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
     &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
+// The car's GPS for Android Auto (Advanced "Use the car's GPS for Android Auto *", car-gps-on; Rainer Tok's, discussion
+// 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
+// boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,
+// become one line in /fs/ram3/nbt-aa-gps at each change (gpsLine), which the Android Auto session gives the phone as the
+// car's location (aa_video_capture.cpp). Never logged. His findings, not checked here: the position comes in degrees or,
+// on some NBT software, in WGS84 32-bit units (degrees x 2^32 / 360); the heading counts counter-clockwise (90 = west).
+const char* const kGpsNames[]={"navigation.GPSPosition","navigation.GPSExtendedInfo"};
+char g_gps[2][160];
+bool g_gpsOn=false;
+// the number after "key": in a CDS value
+bool cdsNum(const char* t,const char* key,double* v){
+    char k[32];const int n=snprintf(k,sizeof(k),"\"%s\":",key);
+    const char* p=strstr(t,k);
+    char* e;
+    if(!p)return false;
+    *v=strtod(p+n,&e);
+    return e!=p+n;
+}
+long gpsRound(double x){return (long)(x<0?x-0.5:x+0.5);}
+// "latE7 lonE7 speed(mm/s, -1 unknown) bearingE6 hasBearing altitude(cm) hasAltitude", false without a position (none,
+// out of range or 0 / 0)
+bool gpsLine(const char* pos,const char* ext,const char* speed,char* out,size_t size){
+    double la=0,lo=0,s=0,h=0,a=0;
+    if(!cdsNum(pos,"latitude",&la)||!cdsNum(pos,"longitude",&lo))return false;
+    if(la>360||la<-360)la*=360/4294967296.0;
+    if(lo>360||lo<-360)lo*=360/4294967296.0;
+    if(!(la>=-90&&la<=90&&lo>=-180&&lo<=180)||(la>-0.001&&la<0.001&&lo>-0.001&&lo<0.001))return false;
+    const bool hs=cdsNum(speed,"speedActual",&s)&&s>=0&&s<=400,hh=cdsNum(ext,"heading",&h)&&h>=0&&h<=360,
+               ha=cdsNum(ext,"altitude",&a)&&a>-500&&a<9000;
+    snprintf(out,size,"%ld %ld %ld %ld %d %ld %d\n",gpsRound(la*1e7),gpsRound(lo*1e7),hs?gpsRound(s/0.0036):-1L,
+             hh&&h>0?gpsRound((360-h)*1e6):0L,hh?1:0,ha?gpsRound(a*100):0L,ha?1:0);
+    return true;
+}
+template<int I> bool onGps(void*,const bmw::BasicString<unsigned short>& v){
+    cdsText(v,g_gps[I],sizeof(g_gps[I]));
+    char line[96];
+    const int fd=gpsLine(g_gps[0],g_gps[1],g_trip[6]/*driving.speedActual*/,line,sizeof(line))?open("/fs/ram3/nbt-aa-gps",O_WRONLY|O_CREAT|O_TRUNC,0644):-1;
+    if(fd>=0){write(fd,line,strlen(line));close(fd);}
+    return true;
+}
+bool (*const kGpsFns[2])(void*,const bmw::BasicString<unsigned short>&)={&onGps<0>,&onGps<1>};
 class CdsSubscribe : public bmw::Runnable {
 public:
     bmw::PluginApp* app;
@@ -918,8 +960,15 @@ public:
             bmw::CdsDelegate dt={app,kTripFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
+        g_gpsOn=flagSet(kFlagCarGps);
+        for(int i=0;g_gpsOn&&i<2;++i){
+            bmw::BasicString<char> t(kGpsNames[i]);
+            bmw::CdsDelegate dt={app,kGpsFns[i]};
+            app->cdsAddPropertyChangedEventHandler(t,0,dt);
+        }
         registered=true;
         plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display and the trip computer registered",0);
+        if(g_gpsOn)plog("CDS handlers for the car's GPS registered (car-gps-on)",0);
     }
     void unsubscribe() {
         if(!app||!registered)return;
@@ -936,6 +985,7 @@ public:
             bmw::BasicString<char> t(kTripNames[i]);
             app->cdsRemovePropertyChangedEventHandler(t);
         }
+        for(int i=0;g_gpsOn&&i<2;++i){bmw::BasicString<char> t(kGpsNames[i]);app->cdsRemovePropertyChangedEventHandler(t);}
     }
 };
 CdsSubscribe g_cds;
