@@ -20,6 +20,7 @@
 // Reads /fs/ram3/nbt-aa-native/nav.state (written by the AA session from the phone's navigation status). Shows nothing
 // while the package has cluster-nav-off (Advanced: "Show navigation arrows in cluster / Head-Up Display" unticked), and
 // nothing of the Waze reader's (src=screen) without decoder.screennav ("Show Waze arrows from the CarPlay picture").
+// A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display").
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -85,6 +86,7 @@ const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
 const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
+const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
 
 nbt::most::Client g_most;
 
@@ -282,16 +284,39 @@ void smallArrow(double cx, double angDeg, bool uturnLeft, bool uturnRight, bool 
     else { const carrow::V k = carrow::mk(cx, knee); p.push_back(k); p.push_back(carrow::at(k, angDeg, 7)); }
     polyline(carrow::arrow(p, 3, 8, 7, take ? 3 : 2));
 }
+const double kLaneAng[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };   // a lane's shape 0..9: its turn (8, 9 U-turns)
 void drawLanes(const std::vector<Lane>& lanes) {
-    static const double ang[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };
     const double step = 30, x0 = 141 - step * (lanes.size() - 1) / 2.0;
     g_inst = kLanes; g_item = 0x80;
     clearInst(kLanes); colour(kLanes, kColour); lineWidth(kLanes, kLaneLine);
     for (size_t i = 0; i < lanes.size() && i < 9; ++i) {
         int sh = lanes[i].shape; if (sh < 0 || sh > 9) sh = 1;
-        smallArrow(x0 + i * step, ang[sh], sh == 8, sh == 9, lanes[i].take);
+        smallArrow(x0 + i * step, kLaneAng[sh], sh == 8, sh == 9, lanes[i].take);
     }
     g_inst = kDraw;
+}
+// A 6WA's lane row (hud-lanes), Rainer Tok's (discussion 56, 2026-12-14): under the arrow in the same buffer, filled
+// polygons only; a lane to take long and wide, the others shorter and slimmer. His rows: the 6WA's (not car-tested by
+// anyone; down to y 112, past the bottom of BMW's arrow box at 107) and the colour HUD's (his F11). Up to 9 lanes as in
+// the 6WB's row: his limit of 6 left the lane to take out of a 9-lane row (scenarios/lanes.txt).
+struct LaneRow { double cx, yBase, yTop, span, shaft, head, headHalf; };
+const LaneRow k6waLaneRow = { 86, 112, 98, 70, 1.8, 5.2, 4.6 }, kHudLaneRow = { 88, 116.5, 96, 86, 2.6, 7.0, 6.0 };
+void laneRow(const std::vector<Lane>& lanes, const LaneRow& r) {
+    const size_t n = lanes.size() < 9 ? lanes.size() : 9;
+    const double step = n < 2 ? 0 : r.span / (n < 5 ? 4 : n - 1), x0 = r.cx - step * (n - 1) / 2;
+    const double h = r.yBase - r.yTop, knee = r.yBase - h * 0.56, arm = h * 0.38;
+    for (size_t i = 0; i < n; ++i) {
+        int sh = lanes[i].shape; if (sh < 0 || sh > 9) sh = 1;
+        const bool take = lanes[i].take;
+        const double x = x0 + i * step, top = take ? r.yTop : r.yBase - h * 0.82;
+        std::vector<carrow::V> p; p.push_back(carrow::mk(x, r.yBase));
+        if (sh == 8 || sh == 9) {
+            const double s = sh == 8 ? -1 : 1;
+            p.push_back(carrow::mk(x, top)); p.push_back(carrow::mk(x + s * arm, top)); p.push_back(carrow::mk(x + s * arm, knee));
+        } else if (kLaneAng[sh] == 0) p.push_back(carrow::mk(x, top));
+        else { const carrow::V k = carrow::mk(x, knee); p.push_back(k); p.push_back(carrow::at(k, kLaneAng[sh], take ? arm : arm * 0.8)); }
+        polyline(take ? carrow::arrow(p, r.shaft, r.head, r.headHalf, 3) : carrow::arrow(p, r.shaft * 0.64, r.head * 0.76, r.headHalf * 0.72, 3));
+    }
 }
 
 struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle, screen; long mtime; std::string distText, road, road2, lanes, exits; };
@@ -794,12 +819,21 @@ int main(int argc, char** argv) {
             const int big = n.type;                       // the current step, always (bar = its distance)
             const long long ang = n.hasAngle ? n.angle : -999;
             if (g_6wa) {
-                if (big != drawn || ang != drawnAngle || n.exits != drawnExits) {
+                const std::string laneText = access(kLanesFlag, F_OK) == 0 ? n.lanes : std::string();
+                if (big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
                     printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
+                    const std::vector<Lane> lanes = parseLanes(laneText);
+                    const LaneRow& row = colourHud ? kHudLaneRow : k6waLaneRow;
+                    carrow::Style st = style6;
+                    if (!lanes.empty()) {   // the arrow ends 2 above the lanes' highest tip
+                        st.y1 = row.yTop - row.head - 2;
+                        printf("[cluster] lanes %s\n", laneText.c_str());
+                    }
                     g_inst = nextBuf; g_item = 0;
                     clearInst(nextBuf);
-                    drawManeuver(style6, big, n.hasAngle, n.angle, n.exits);
+                    drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
+                    if (!lanes.empty()) laneRow(lanes, row);
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
@@ -809,14 +843,15 @@ int main(int argc, char** argv) {
                         clearInst(nextHud);
                         colour(nextHud, kColour);   // the hand test that lit the HUD set colour 02 first
                         g_xf = true;
-                        drawManeuver(carrow::style6wa(), big, n.hasAngle, n.angle, n.exits);
+                        drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
+                        if (!lanes.empty()) laneRow(lanes, row);
                         g_xf = false;
                         swapInst(curHudBuf, nextHud);
                         clearInst(curHudBuf);
                         curHudBuf = nextHud;
                     }
                     g_inst = kDraw;
-                    drawn = big; drawnAngle = ang; drawnExits = n.exits;
+                    drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText;
                 }
                 std::string dist = n.distText;
                 for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
