@@ -301,11 +301,16 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     memset(mask, 0, sizeof(mask));
     memset(col_hits, 0, sizeof(col_hits));
 
-    for (int y = dy0; y <= dy1; ++y) {
+    for (int y = dy0; y <= dy1; ++y) {   /* past a light day map outside the ring first, then the ring: without it
+                                          * the drawn day maps of tests/sli lost 15 of 42 signs (2026-12-14) */
         int wl = ix0;
+        while (wl < cx && yp[y * ystride + wl] >= white_floor)
+            ++wl;
         while (wl < cx && yp[y * ystride + wl] < white_floor)
             ++wl;
         int wr = ix1;
+        while (wr > cx && yp[y * ystride + wr] >= white_floor)
+            --wr;
         while (wr > cx && yp[y * ystride + wr] < white_floor)
             --wr;
         if (wl >= wr)
