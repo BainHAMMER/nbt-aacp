@@ -142,7 +142,8 @@ volatile unsigned g_hudErrStreak = 0, g_hudAcks = 0, g_hudErrs = 0;
 // cluster_arrows.hpp).
 int g_hudPct = -1, g_hudDx = 0, g_hudDy = 0;         // -1 = auto
 volatile int g_hudPlaneW = 0, g_hudPlaneH = 0;       // the HUD's 0x1F size (ImageGetSize), 0 = not known yet
-volatile int g_hudLaneW = 0, g_hudLaneH = 0;         // the HUD's 0x23 size
+volatile int g_hudLaneW = 208, g_hudLaneH = 32;     // the HUD's 0x23 size; until it answers the owner's F10's (2026-12-13):
+                                                     // a lane row drawn before the answer stuck out of it (simulator)
 // where the arrows lie in the cluster's plane: the 6WB style's box (cluster_arrows.hpp), so the two cannot drift apart
 const double kBoxX0 = carrow::style6wb().x0, kBoxY0 = carrow::style6wb().y0,
              kBoxW = carrow::style6wb().x1 - carrow::style6wb().x0, kBoxH = carrow::style6wb().y1 - carrow::style6wb().y0;
