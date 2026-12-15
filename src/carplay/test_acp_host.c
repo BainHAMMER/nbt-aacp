@@ -8,6 +8,9 @@
  * register BMW just read (its version, 0x00) instead of ours: what slog.txt showed at 00:06:24 in JayJay #165's log
  * (car 2026-12-15), where nbt_carplay started while io-fs-media read the chip and sent the iPhone a wrong certificate
  * (aa04). The driver is gone once usb_open has ended it, before the iPhone's aa00.
+ * Signing: BMW's driver signs again when the iPhone opens Bluetooth iAP, and its challenge can land after our start
+ * (step10.zip, car 2026-12-15): the chip then signs BMW's challenge. A fake signature stands in for RSA (cp_crypto.c
+ * checks the real one).
  */
 #include <fcntl.h>
 #include <stdarg.h>
@@ -33,6 +36,26 @@ static unsigned char g_chip_cert[908];
 static unsigned g_ptr;        /* the chip's register pointer */
 static int g_bmw;             /* BMW's iPod driver reads the chip between our pointer write and our read */
 static unsigned g_cert_reads; /* our pointer writes to registers 0x30 and up: certificate reads */
+static unsigned char g_chal[128], g_sig[128];
+static unsigned g_chaln, g_signs, g_bmw_signs;   /* signings started; the next g_bmw_signs of them sign BMW's challenge */
+static int g_check_wrong;                         /* the certificate check never fits this chip */
+
+static void fake_sign(unsigned char* sig, const unsigned char* c, unsigned n)
+{
+    unsigned i;
+    for (i = 0; i < 128; ++i)
+        sig[i] = (unsigned char)(c[i % n] ^ (i * 13));
+}
+
+int acp_signature_fits(const unsigned char* cert, unsigned certn, const unsigned char* dg, unsigned dn,
+                       const unsigned char* sig, unsigned sn)
+{
+    unsigned char want[128];
+    (void)cert;
+    (void)certn;
+    fake_sign(want, dg, dn);
+    return !g_check_wrong && sn == 128 && !memcmp(want, sig, 128);
+}
 
 static int fake_open(const char* path, int flags, ...)
 {
@@ -50,7 +73,16 @@ static int fake_close(int fd)
 static ssize_t fake_write(int fd, const void* buf, size_t n)
 {
     (void)fd;
-    g_ptr = ((const unsigned char*)buf)[0];
+    const unsigned char* b = buf;
+    g_ptr = b[0];
+    if (n > 1 && g_ptr == 0x21)
+        memcpy(g_chal, b + 1, g_chaln = (unsigned)n - 1);
+    if (n > 1 && g_ptr == 0x10 && b[1] == 1) {
+        ++g_signs;
+        if (g_bmw_signs && g_bmw_signs--)
+            memset(g_chal, 0xbb, g_chaln);
+        fake_sign(g_sig, g_chal, g_chaln);
+    }
     if (g_ptr >= 0x30)
         ++g_cert_reads;
     if (g_bmw)
@@ -66,6 +98,12 @@ static ssize_t fake_read(int fd, void* buf, size_t n)
     memset(out, 0, n);
     if (g_ptr == 0x00)
         memcpy(out, version, n < 4 ? n : 4);
+    else if (g_ptr == 0x10)
+        out[0] = 0x10;   /* signature ready */
+    else if (g_ptr == 0x11)
+        put16(out, 128);
+    else if (g_ptr == 0x12)
+        memcpy(out, g_sig, n);
     else if (g_ptr == 0x30)
         put16(out, sizeof(g_chip_cert));
     else if (g_ptr >= 0x31 && (g_ptr - 0x31) * 128 < sizeof(g_chip_cert))
@@ -122,6 +160,25 @@ int main(void)
     reads = g_cert_reads;
     check(acp_cert(&cert, &n) == 0 && g_cert_reads == reads && !memcmp(cert, g_chip_cert, n),
           "read once, then kept (AirPlay's auth-setup gets the same)");
+
+    unsigned char ours[20], want[128], sig[128];
+    unsigned sn = 0;
+    memset(ours, 0x5a, sizeof(ours));
+    fake_sign(want, ours, sizeof(ours));
+    g_signs = 0;
+    check(acp_sign(ours, sizeof(ours), sig, &sn) == 0 && sn == 128 && !memcmp(sig, want, 128) && g_signs == 1,
+          "a signature that fits: signed once");
+    g_signs = 0;
+    g_bmw_signs = 1;
+    check(acp_sign(ours, sizeof(ours), sig, &sn) == 0 && !memcmp(sig, want, 128) && g_signs == 2,
+          "BMW's challenge signed instead of ours: signed again, ours sent");
+    g_signs = 0;
+    g_check_wrong = 1;
+    check(acp_sign(ours, sizeof(ours), sig, &sn) == 0 && !memcmp(sig, want, 128) && g_signs == 2,
+          "the check never fits: the same signature twice, sent");
+    g_signs = 0;
+    check(acp_sign(ours, sizeof(ours), sig, &sn) == 0 && !memcmp(sig, want, 128) && g_signs == 1,
+          "then the check is left off: signed once");
     printf("%s\n", g_fail ? "FAILED" : "all passed");
     return g_fail != 0;
 }
