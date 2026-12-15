@@ -725,7 +725,8 @@ unsigned g_btCdHandle = 0;            // under g_btMx: our pending request (0 = 
 int g_btCdResult = 0;                 // under g_btMx: 1 done, -1 refused, 0 waiting
 bool g_btCdWant = false;              // main thread: a request still to be done
 unsigned g_btCdFkt = 0, g_btCdMask = 0;   // the profile: 1 telephone, 2 additional telephone, 3 audio (see above)
-unsigned g_btCdThen = 0;              // main thread: a BTDConnectAs profile to send after this one is done (0 none)
+unsigned g_btCdThen = 0;
+const char* g_btCdWhy = 0;            // main thread: why, for the log (0: the usual text for C11 / C12)              // main thread: a BTDConnectAs profile to send after this one is done (0 none)
 uint8_t g_btCdAddr[6];
 int g_btCdTries = 0;
 long long g_btCdSentMs = 0, g_btCdNextMs = 0;
@@ -943,15 +944,17 @@ void btOwnIfNeeded(nbt::most::Client& most) {
     printf("[BT] Get 54/00 201 BD_Address -> %04X (%d): %s\n", g_btUnit, g_btOwnAsks, ok ? "sent" : "FAILED");
 }
 
-// queue BTDConnectAs (connect true) / BTDDisconnectAs for `a` with the profile `mask` (one value, see above)
-void btCdQueue(const uint8_t a[6], bool connect, unsigned mask) {
+// queue BTDConnectAs (connect true) / BTDDisconnectAs for `a` with the profile `mask` (one value, see above); `why` for
+// the log; `delayMs` < 0: the usual wait for the selection to settle
+void btCdQueue(const uint8_t a[6], bool connect, unsigned mask, const char* why = 0, int delayMs = -1) {
     if (!connect) g_btCdThen = 0;
+    g_btCdWhy = why;
     g_btCdWant = true;
     g_btCdFkt = connect ? 0xC11 : 0xC12;
     g_btCdMask = mask & 0x07;
     memcpy(g_btCdAddr, a, 6);
     g_btCdTries = 0;
-    g_btCdNextMs = nowMs() + (connect ? 1000 : 500);   // after the selection has settled
+    g_btCdNextMs = nowMs() + (delayMs >= 0 ? delayMs : connect ? 1000 : 500);   // after the selection has settled
 }
 
 // main thread, every loop (after btAudioIfNeeded)
@@ -974,7 +977,7 @@ void btCdIfNeeded(nbt::most::Client& most) {
                 memcpy(a, g_btCdAddr, 6);
                 const unsigned then = g_btCdThen;
                 g_btCdThen = 0;
-                btCdQueue(a, true, then);
+                btCdQueue(a, true, then, "the selection's telephone, after its audio");
             }
             return;
         }
@@ -1002,7 +1005,7 @@ void btCdIfNeeded(nbt::most::Client& most) {
     g_btCdSentMs = now;
     const bool ok = most.send(m);
     printf("[BT] %02x:%02x:%02x:%02x:%02x:%02x %s %02X (%s, handle %04X): %s\n", a[0], a[1], a[2], a[3], a[4], a[5],
-           what, g_btCdMask, g_btCdFkt == 0xC11 ? "connected: the driver's selection, no phone was the car's telephone" : "Maintain Bluetooth off: disconnected during CarPlay",
+           what, g_btCdMask, g_btCdWhy ? g_btCdWhy : g_btCdFkt == 0xC11 ? "connected: the driver's selection, no phone was the car's telephone" : "Maintain Bluetooth off: disconnected during CarPlay",
            handle, ok ? "sent" : "FAILED");
 }
 
@@ -1159,13 +1162,13 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
         printf("[BT] the iPhone's audio is up, no phone is the car's telephone%s: %02x:%02x:%02x:%02x:%02x:%02x "
                "connected (selection %02X: profile %u)\n", known ? "" : " (not known)", a[0], a[1], a[2], a[3], a[4],
                a[5], sel, tel);
-        btCdQueue(a, true, tel);
+        btCdQueue(a, true, tel, "the iPhone's audio is up, no phone is the car's telephone: its telephone");
         return;
     }
     if (connected && wait && (sel & 0x02)) {   // see kBtWait: the audio only, the telephone is left as it is
         printf("[BT] a phone is the car's telephone, but nbt_carplay waits for %02x:%02x:%02x:%02x:%02x:%02x: its audio "
                "connected (profile 3)\n", a[0], a[1], a[2], a[3], a[4], a[5]);
-        btCdQueue(a, true, 3);
+        btCdQueue(a, true, 3, "nbt_carplay waits for it, a phone is the car's telephone: its audio");
         return;
     }
     if (connected) { printf("[BT] a phone is the car's telephone: no connect needed\n"); return; }
@@ -1199,7 +1202,9 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
 // connected, if its selection has audio, and the telephone (whichever phone it is) is left alone. And a telephone
 // that connects while nbt_carplay waits (PhoneConnectionStatus comes as a notification) means the phone is back but
 // its audio is not (no iAP, else nbt_carplay would not wait): the same 5 s later (the car may connect the audio
-// itself, as at a start; then /dev/IAP1 opens and kBtWait is gone), not at the next round.
+// itself, as at a start; then /dev/IAP1 opens and kBtWait is gone), not at the next round. Sent at once then, without
+// asking the telephone's status again first (car 2026-12-15: that ask and the usual 1 s settle added 3 s to the 8 s
+// from the telephone's notification to the request).
 // The other way round (2026-12-15, not car-tested): the audio comes back first (the car's pending connect may be for
 // it), the car opens the iAP channel and nbt_carplay stops waiting, but the iPhone does not start CarPlay: only the
 // media would be connected. So when kBtWait goes with /dev/IAP1 there, the telephone of the selection (1, or 2) is
@@ -1239,9 +1244,17 @@ void btWaitIfNeeded() {
         if (!g_btWaitSoon) g_btWaitNext = now + kBtWaitEveryMs;            // (a telephone's: when it is over)
         return;
     }
-    if (!g_btWaitSoon) printf("[BT] nbt_carplay still waits for the iPhone on the car's Bluetooth: connect it again\n");
-    g_btWaitSoon = false;
     g_btWaitNext = now + kBtWaitEveryMs;
+    if (g_btWaitSoon) {   // a telephone connected 5 s ago (its notification): the iPhone's audio at once, no Get first
+        g_btWaitSoon = false;
+        uint8_t a[6];
+        unsigned sel = 0;
+        if (!g_btOn && !g_btOff && idriveTelephoneConnected() && readBtUser(a, &sel) && (sel & 0x02)) {
+            btCdQueue(a, true, 3, "nbt_carplay waits for it, a telephone connected: its audio", 0);
+            return;
+        }
+    }
+    printf("[BT] nbt_carplay still waits for the iPhone on the car's Bluetooth: connect it again\n");
     g_btEnsureAt = now;
     g_btEnsureAskMs = 0;
     g_btEnsureWait = true;
