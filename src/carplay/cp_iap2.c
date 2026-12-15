@@ -840,6 +840,13 @@ static void nav_write(void)
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
                            type == 34 ? g_man[g_rg.cur].exits : "");
+    static int logged = -1;   /* the manoeuvre the cluster gets, when it changes (discussion 40: wrong arrows on close
+                               * turns); no road names */
+    if (on && (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type) != logged) {
+        logged = (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type);
+        say("iap2: manoeuvre %u for the cluster: iPhone type %d -> %d, %lld m; then %d (type %d)", g_rg.cur,
+            g_man[g_rg.cur].type, type, g_rg.dist, two ? (int)g_rg.next : -1, two ? g_man[g_rg.next].type : -1);
+    }
     const int fd = open(NAV_STATE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
         return;

@@ -1297,7 +1297,7 @@ int main(int argc, char** argv) {
             }
         }
         if (want && !shown) {
-            printf("[cluster] show (%s navigation active)\n", g_6wa ? "6WA" : "6WB");
+            printf("%9.3f [cluster] show (%s navigation active)\n", nowMs() / 1000.0, g_6wa ? "6WA" : "6WB");
             if (g_6wa) {
                 clearInst(layout.drawA); clearInst(layout.drawB);
                 if (g_hud) {
@@ -1351,7 +1351,8 @@ int main(int argc, char** argv) {
                 }
                 if (changed || due) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
-                    if (changed) printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
+                    if (changed) printf("%9.3f [cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", nowMs() / 1000.0, big,
+                                         n.dist, nextBuf);
                     if (limit != drawnLimit || alert != drawnAlert) printf("[cluster] speed sign %d, alert %d\n", limit, alert);
                     const std::vector<Lane> lanes = parseLanes(laneText);
                     const LaneRow& row = !colourHud ? k6waLaneRow : here && (limit || alert) ? kHudBadgeLaneRow : kHudLaneRow;
@@ -1428,7 +1429,8 @@ int main(int argc, char** argv) {
                 const int hl = where & kSpeedHud ? n.speedLimit : 0; const bool ha = (where & kSpeedHud) && n.alert;
                 if (arrow || (g_hudDev && (hl != hudLimit || ha != hudAlert))) {
                     if (arrow) {
-                        printf("[cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", big, n.dist, n.type2, n.road2.c_str());
+                        printf("%9.3f [cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", nowMs() / 1000.0, big, n.dist,
+                               n.type2, n.road2.c_str());
                         OneTerminal cluster(false);
                         clearInst(kDraw); g_item = 0x80;
                         colour(kDraw, kColour); lineWidth(kDraw, kLine);
@@ -1511,7 +1513,7 @@ int main(int argc, char** argv) {
         }
         if (!want && shown) {
             if (!bmw) {
-                printf("[cluster] hide\n");
+                printf("%9.3f [cluster] hide\n", nowMs() / 1000.0);
                 if (g_6wa) {
                     hide6wa(layout);
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
