@@ -23,8 +23,9 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 **The Wi-Fi stick.** Tested with the **TP-Link Archer T2U AC600, USB ID 2357:011e (Realtek RTL8821AU)**; `nbt_wifi`
 looks for that ID only. QNX 6.5 has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part of
-FreeBSD's rtwn(4) driver, ported (`src/wifi/rtwn/`), and Realtek's firmware ([Firmware](#firmware)). Other sticks can
-be supported by porting their driver the same way and adding their USB ID; none is done yet.
+FreeBSD's rtwn(4) driver, ported (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit,
+`scripts/wifi_deps.py`), and Realtek's firmware ([Firmware](#firmware)). Other sticks can be supported by porting
+their driver the same way and adding their USB ID; none is done yet.
 
 **The head unit coding `BTAS_IAP` = `aktiv` (iAP over Bluetooth).** Without it the car never opens the iPhone's iAP
 channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP1 not open`. The order option 6NR

@@ -7,8 +7,9 @@ What it does:
      QNX configuration; clones FFmpeg n2.8.22 once into local/ for nbt_decoder (files SHA-256 checked, see
      scripts/ffmpeg_qnx.py) and assembles its assembly with yasm 1.3.0 (downloaded once on Windows); clones lwIP
      2.2.1, Monocypher 4.0.2, libopus 1.5.2 and FAAD2 2.11.2 once into local/ for nbt_carplay (commits checked,
-     see scripts/carplay_deps.py)
-  3. prepares the NBT-AAD core: upstream milestone-7 + scripts/aa_session_overlay.py + patches/*.patch + our
+     see scripts/carplay_deps.py); clones FreeBSD's sys/dev/rtwn once into local/ for nbt_wifi (commit checked,
+     headers + patches/freebsd-rtwn-headers.patch, see scripts/wifi_deps.py)
+  3. prepares the NBT-AAD core: upstream milestone-7 + scripts/aa_session_overlay.py + patches/nbt-aad-*.patch + our
      Mbed TLS crypto backend (src/android_auto/aa_cryptor_mbedtls.cpp)
   4. puts all of it with src/ into build/qnx-build-<time>/work/ and compiles it there (scripts/build_qnx.py)
   5. writes the programs to build/qnx-build-<time>/programs/ and creates the plugin's text/image files
@@ -44,6 +45,7 @@ import emulator
 import local_setup
 from aa_session_overlay import harden_session
 from carplay_deps import add_carplay_deps
+from wifi_deps import add_wifi_deps
 from ffmpeg_qnx import add_ffmpeg
 from mbedtls_legacy_time import patch_x509
 from mbedtls_empty_name import patch_x509_empty_name
@@ -152,8 +154,8 @@ def add_nbt_aad(archive, checkout):
         # 2. Mbed TLS crypto backend instead of upstream's OpenSSL one
         (src / "aa_cryptor.cpp").write_bytes(text(ROOT / "src/android_auto/aa_cryptor_mbedtls.cpp"))
         (src / "aa_cryptor.hpp").write_bytes(text(ROOT / "src/android_auto/aa_cryptor.hpp"))
-        # 3. patches/*.patch (paths milestone-7/src/...)
-        for patch in sorted((ROOT / "patches").glob("*.patch")):
+        # 3. patches/nbt-aad-*.patch (paths milestone-7/src/...)
+        for patch in sorted((ROOT / "patches").glob("nbt-aad-*.patch")):
             subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=work, check=True)
             print("applied", patch.name)
         for path in sorted((work / "milestone-7").rglob("*")):
@@ -284,6 +286,10 @@ def build(compare, jobs=None):
         add_carplay_deps(stage)   # lwIP, Monocypher, libopus, FAAD2 for nbt_carplay; without them it is skipped
     except (OSError, subprocess.CalledProcessError, SystemExit) as error:
         print("lwIP / Monocypher not available, nbt_carplay is skipped:", error)
+    try:
+        add_wifi_deps(stage)   # FreeBSD's rtwn headers for nbt_wifi; without them it is skipped
+    except (OSError, subprocess.CalledProcessError, SystemExit) as error:
+        print("FreeBSD rtwn headers not available, nbt_wifi is skipped:", error)
     if compare:
         add_expected(stage, compare.resolve())
 

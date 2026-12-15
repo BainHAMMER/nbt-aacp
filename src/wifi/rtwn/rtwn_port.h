@@ -30,7 +30,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * Source: FreeBSD sys/dev/rtwn (freebsd-src main, commit c87fbaa73f68, 2026-12-14). Only the RTL8821AU on USB, one
- * port (vap 0) in hostap mode, software crypto, a 20 MHz channel.
+ * port (vap 0) in hostap mode, software crypto, a 20 MHz channel. The headers included below come from the same
+ * commit: the build downloads them (scripts/wifi_deps.py) and applies patches/freebsd-rtwn-headers.patch.
  */
 #ifndef NBT_WIFI_RTWN_PORT_H
 #define NBT_WIFI_RTWN_PORT_H

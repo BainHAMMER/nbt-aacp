@@ -125,10 +125,13 @@ Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>).
 ## FreeBSD rtwn
 
 `src/wifi/rtwn/` (in `nbt_wifi`) is the RTL8821AU part of FreeBSD's rtwn(4) driver (`sys/dev/rtwn`, freebsd-src
-commit `c87fbaa7`, 2026-12-14), ported to a user program: functions extracted unchanged apart from marked lines, the
-register and table headers copied, a compatibility header and glue of our own under the same terms. Copyright (c)
-2010 Damien Bergamini, (c) 2014 Kevin Lo, (c) 2015-2016 Andriy Voskoboinyk; the rtl8192c and if_rtwn parts under the
-ISC license, the others under the BSD 2-Clause license; the full notices are at the top of each file.
+commit `c87fbaa7`, 2026-12-14), ported to a user program: functions extracted unchanged apart from marked lines, a
+compatibility header and glue of our own under the same terms. The register, descriptor, firmware and ROM headers it
+includes are not in this repository: the build downloads them from that commit (`scripts/wifi_deps.py`) and applies
+`patches/freebsd-rtwn-headers.patch` (includes for one folder; in four headers the parts that need FreeBSD's kernel and
+net80211 left out). Copyright (c) 2010 Damien Bergamini, (c) 2014 Kevin Lo, (c) 2015-2016 Andriy Voskoboinyk; the
+rtl8192c and if_rtwn parts under the ISC license, the others under the BSD 2-Clause license; the full notices are at
+the top of each file.
 
 ## Realtek firmware
 
@@ -169,8 +172,9 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - its speed limit sign reader `src/android_auto/decoder/nbt_sli.h`, Copyright (C) 2026 Rainer Tok, who also offers it
   under the MIT license (`GPL-3.0-only OR MIT`); its Roboto digit templates, see [Roboto](#roboto)
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
-- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` (see
-  [FreeBSD rtwn](#freebsd-rtwn)), and `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
+- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` and
+  `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)), `scripts/wifi_deps.py`, and
+  `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
   `cp_mdns_msg.c` with their tests (as all of `src/carplay/`)
 - `scripts/nbt-gpu-watch.sh` (records iDrive's graphics hang)
 - the CarPlay work: everything in `src/carplay/` (`nbt_carplay`, its parts and host tests, `lwip_port/`, the probe),
