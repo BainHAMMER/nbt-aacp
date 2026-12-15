@@ -1,4 +1,4 @@
-"""FreeBSD's rtwn(4) headers for nbt_wifi (src/wifi), taken by build_all.py into the work folder.
+"""FreeBSD's rtwn(4) headers and Linux's rtw88 for nbt_wifi (src/wifi), taken by build_all.py into the work folder.
 
 SPDX-License-Identifier: GPL-3.0-only
 Copyright (C) 2026 Valentin Radu
@@ -11,6 +11,12 @@ Cloned once into local/freebsd-src-<commit> (only sys/dev/rtwn, without file con
 conversion) and must be at the expected commit, unmodified. The headers go into the work folder as src/wifi/rtwn/<name>
 after patches/freebsd-rtwn-headers.patch: their includes as the flat folder has them, and in five of them the parts that
 need FreeBSD's kernel and net80211 (function prototypes, net80211 members, the rate table) left out.
+
+  Linux drivers/net/wireless/realtek/rtw88 (GPL-2.0 OR BSD-3-Clause, https://github.com/microsoft/WSL2-Linux-Kernel at
+  commit a989171929be, Linux 6.18): the RTL8812BU's driver (TP-Link Archer T3U), compiled unchanged against
+  src/wifi/rtw88/kcompat.h. Cloned the same way into local/wsl2-linux-<commit>; its RTW88 files and every header go
+  into src/wifi/rtw88/, and for each kernel header they include a one-line header in src/wifi/rtw88/stub/ that
+  includes kcompat.h.
 """
 import shutil
 import subprocess
@@ -36,22 +42,33 @@ HEADERS = [
 ]
 
 
+RTW88_URL = "https://github.com/microsoft/WSL2-Linux-Kernel.git"
+RTW88_COMMIT = "a989171929bed4ea681be8d77333845ce1c1732a"   # tag rolling-lts/wsl/6.18.58.1, merged
+RTW88_SPARSE = "drivers/net/wireless/realtek/rtw88"
+# the core, USB and the RTL8822B (build_qnx.py compiles them; rtw88_glue.c provides what they take from the kernel)
+RTW88 = ["main", "mac80211", "util", "tx", "rx", "mac", "phy", "coex", "efuse", "fw", "ps", "sec", "bf", "sar", "regd",
+         "usb", "rtw8822b", "rtw8822b_table"]
+RTW88_STUBS = ["asm/byteorder", "linux/average", "linux/bcd", "linux/bitfield", "linux/bitops", "linux/debugfs",
+               "linux/devcoredump", "linux/firmware", "linux/interrupt", "linux/iopoll", "linux/module", "linux/mutex",
+               "linux/seq_file", "linux/usb", "linux/vmalloc", "linux/workqueue", "net/mac80211"]
+
+
 def git(path, *args):
     return subprocess.run(["git", "-C", str(path), *args], stdout=subprocess.PIPE, check=True).stdout.decode().strip()
 
 
-def checkout():
-    path = ROOT / "local" / ("freebsd-src-" + COMMIT[:12])
+def checkout(name="freebsd-src", url=URL, commit=COMMIT, sparse=SPARSE):
+    path = ROOT / "local" / ("%s-%s" % (name, commit[:12]))
     if not (path / ".git").exists():
-        print("cloning FreeBSD", SPARSE, "at", COMMIT[:12], "into", path, flush=True)
+        print("cloning", sparse, "at", commit[:12], "into", path, flush=True)
         path.mkdir(parents=True, exist_ok=True)
         for args in (["init", "-q"], ["config", "core.autocrlf", "false"], ["config", "advice.detachedHead", "false"],
-                     ["remote", "add", "origin", URL], ["sparse-checkout", "set", "--no-cone", "/" + SPARSE + "/"],
-                     ["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", COMMIT],
+                     ["remote", "add", "origin", url], ["sparse-checkout", "set", "--no-cone", "/" + sparse + "/"],
+                     ["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit],
                      ["checkout", "-q", "FETCH_HEAD"]):
             subprocess.run(["git", "-C", str(path), *args], check=True)
-    if git(path, "rev-parse", "HEAD") != COMMIT:
-        raise SystemExit("%s must be at FreeBSD commit %s" % (path, COMMIT))
+    if git(path, "rev-parse", "HEAD") != commit:
+        raise SystemExit("%s must be at commit %s" % (path, commit))
     if git(path, "status", "--porcelain"):
         raise SystemExit("%s has local changes" % path)
     return path
@@ -70,3 +87,8 @@ def add_wifi_deps(archive):
         print("applied", PATCH.name)
         for name in HEADERS:
             archive.add("src/wifi/rtwn/" + Path(name).name, (work / name).read_bytes())
+    path = checkout("wsl2-linux", RTW88_URL, RTW88_COMMIT, RTW88_SPARSE) / RTW88_SPARSE
+    for f in [path / (name + ".c") for name in RTW88] + sorted(path.glob("*.h")):
+        archive.add("src/wifi/rtw88/" + f.name, f.read_bytes())
+    for name in RTW88_STUBS:
+        archive.add("src/wifi/rtw88/stub/%s.h" % name, b'#include "kcompat.h"\n')

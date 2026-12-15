@@ -28,6 +28,7 @@ check: there, red cross: missing) and stops. CI takes the same files from `local
 | `pem\cert.pem`, `pem\key.pem`, `pem\ca.pem` | the Android Auto TLS identity, for the installer payload |
 | `password.txt` | the car's SSH password, for `--install` |
 | `wifi\rtl8821aufw.bin`, `wifi\rtl8821aufw.bin.licence.txt` | Realtek's RTL8821AU firmware and its licence text for `nbt_wifi` (local wireless mode), unmodified; the build checks size and SHA-256 ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md#firmware)) |
+| `wifi\rtw8822b_fw.bin`, `wifi\rtw8822b_fw.bin.licence.txt` | optional: the RTL8812BU's (TP-Link Archer T3U) firmware and its licence text, checked the same way |
 
 Set the SSH shortcut of [WORKFLOW.md](WORKFLOW.md#ssh-shortcut) (`%CAR%`) for the commands below, and run them in
 `cmd` in the repository folder.

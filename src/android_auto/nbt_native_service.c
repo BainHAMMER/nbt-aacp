@@ -352,12 +352,14 @@ static void keep_reported(unsigned session)
 #define PHONE_BRIDGE 4    /* the wireless CarPlay bridge board (docs/WIRELESS-BRIDGE.md): nbt_carplay --wireless */
 #define USB_VENDOR_LINUX 0x1d6b /* the board's USB gadget 1d6b:0104 */
 #define BRIDGE_PRODUCT 0x0104
-/* Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): a USB Wi-Fi stick, TP-Link 2357:011e (RTL8821AU).
+/* Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): a USB Wi-Fi stick, TP-Link 2357:011e (RTL8821AU)
+ * or 2357:012d (RTL8812BU), nbt_wifi's WUSB_IDS.
  * Never a phone candidate (no AOA switch tried on it); with nbt_wifi in the runtime directory it makes the access
  * point for wireless CarPlay when no phone and no board are plugged in. Precedence: an iPhone or Android phone on USB,
  * then the bridge board, then the stick. */
 #define USB_VENDOR_TPLINK 0x2357
-#define WIFI_STICK_PRODUCT 0x011e
+#define WIFI_STICK_PRODUCT 0x011e  /* Archer T2U Nano */
+#define WIFI_STICK_PRODUCT2 0x012d /* Archer T3U */
 static int g_stick_present; /* find_phone saw the stick */
 static int g_local_wifi;    /* nbt_wifi and nbt_iapgate are there and CarPlay mode is on */
 
@@ -454,7 +456,7 @@ static int find_phone(int* bus, int* device)
         UsbDev* u = &dev[i];
         int type = PHONE_NONE;
         unsigned c = cls[i];
-        if (u->v == USB_VENDOR_TPLINK && u->p == WIFI_STICK_PRODUCT) {
+        if (u->v == USB_VENDOR_TPLINK && (u->p == WIFI_STICK_PRODUCT || u->p == WIFI_STICK_PRODUCT2)) {
             g_stick_present = 1;
             continue;
         }
@@ -1247,8 +1249,8 @@ int main(int argc, char** argv)
         printf("[native] CarPlay mode: an iPhone starts nbt_carplay\n");
     g_local_wifi = g_carplay && access("nbt_wifi", X_OK) == 0 && access("nbt_iapgate", X_OK) == 0;
     if (g_local_wifi)
-        printf("[native] local wireless mode: a USB Wi-Fi stick %04x:%04x starts nbt_wifi (when no phone and no board "
-               "are plugged in)\n", USB_VENDOR_TPLINK, WIFI_STICK_PRODUCT);
+        printf("[native] local wireless mode: a USB Wi-Fi stick %04x:%04x or %04x starts nbt_wifi (when no phone and "
+               "no board are plugged in)\n", USB_VENDOR_TPLINK, WIFI_STICK_PRODUCT, WIFI_STICK_PRODUCT2);
     unlink(WIFI_SOCKET);
 
     /* ---- processes that run for the whole service life ---- */

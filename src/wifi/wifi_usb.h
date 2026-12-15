@@ -12,8 +12,9 @@ struct wusb;
 struct wusb_id {
     unsigned vendor, product;
     const char* name;
+    int rtw88;   /* driven by Linux's rtw88 (rtw88/), else by FreeBSD's rtwn (rtwn/) */
 };
-extern const struct wusb_id WUSB_IDS[];   /* the sticks nbt_wifi drives (RTL8821AU family) */
+extern const struct wusb_id WUSB_IDS[];   /* the sticks nbt_wifi drives (nbt_wifi.c) */
 
 int wusb_start(void);            /* connect to the USB stack: 0, -1 */
 void wusb_stop(void);

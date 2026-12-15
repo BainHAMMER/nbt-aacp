@@ -25,10 +25,6 @@
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));   /* nbt_wifi.c */
 
-const struct wusb_id WUSB_IDS[] = {
-    {0x2357, 0x011e, "RTL8821AU"},   /* TP-Link Archer T2U Nano (FreeBSD rtwn: RTL8821AU) */
-    {0, 0, 0}};
-
 struct pipe {
     struct usbd_pipe* pipe;
     struct usbd_urb* urb;
@@ -232,7 +228,7 @@ struct wusb* wusb_open(void)
         if ((e->endpoint.bmAttributes & 3) != 2)
             continue;   /* not bulk */
         if (e->endpoint.bEndpointAddress & 0x80) {
-            if (!u->in.pipe && pipe_setup(u, e, &u->in, 24 * 512)) {   /* RTWN_USB_RXBUFSZ_DEF units of 512 */
+            if (!u->in.pipe && pipe_setup(u, e, &u->in, 32768)) {   /* rtw88's RTW_USB_MAX_RECVBUF_SZ; rtwn reads 24 * 512 */
                 wusb_close(u);
                 return 0;
             }

@@ -341,8 +341,13 @@ CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2
            "cp_callplan", "lwip_port/sys_arch", "cp_location", "cp_dr", "cp_loc_feed",
            # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md)
            "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "../wifi/wifi_link"]
-# nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD
+# nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD,
+# rtw88/ Linux's driver of the RTL8812BU with our glue (rtw88_glue.c)
 WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf"]
+# rtw88 and its glue as the kernel compiles them (its Makefile's KBUILD_CFLAGS: char unsigned, no strict aliasing, no
+# strict overflow, null pointer checks kept)
+RTW88_CFLAGS = ["-O2", "-Wc,-std=gnu99", "-Wc,-funsigned-char", "-Wc,-fno-strict-aliasing", "-Wc,-fno-strict-overflow",
+                "-Wc,-fno-delete-null-pointer-checks", "-Irtw88", "-Irtw88/stub"]
 
 
 def carplay(b, tlsinc, tlslibs):
@@ -391,7 +396,7 @@ def carplay(b, tlsinc, tlslibs):
 
 def wifi(b, tlsinc, tlslibs):
     """nbt_wifi: our code with all warnings; the FreeBSD port (rtwn/rtwn_r21au.c) with -Wall (it keeps FreeBSD's
-    signed / unsigned comparisons as they are)."""
+    signed / unsigned comparisons as they are); Linux's rtw88 unchanged, without warnings (wifi_deps.py)."""
     w = b.work
     objects = w / "wifi-obj"
     objects.mkdir(exist_ok=True)
@@ -400,6 +405,9 @@ def wifi(b, tlsinc, tlslibs):
                   "-o", (objects / (c + ".o")).as_posix()), src) for c in WIFI]
     jobs.append((b.cc("-O2", "-Wall", "-Wc,-std=gnu99", "-I.", "-c", "rtwn/rtwn_r21au.c",
                       "-o", (objects / "rtwn_r21au.o").as_posix()), src))
+    jobs += [(b.cc(*RTW88_CFLAGS, *(["-Wall", "-Wextra"] if c.name == "rtw88_glue.c" else ["-w"]), "-c",
+                   "rtw88/" + c.name, "-o", (objects / ("rtw88-" + c.stem + ".o")).as_posix()), src)
+             for c in sorted((src / "rtw88").glob("*.c")) if not c.name.startswith("test_")]
     ok = all(b.run_all(jobs))
     link = sorted("wifi-obj/" + p.name for p in objects.glob("*.o"))
     if not (ok and b.run(b.cc(*link, tlslibs[-1], "-lusbdi", "-lsocket", "-o", (b.out / "nbt_wifi").as_posix()), w)):

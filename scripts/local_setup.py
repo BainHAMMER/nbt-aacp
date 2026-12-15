@@ -10,6 +10,9 @@
   wifi/rtl8821aufw.bin           Realtek's RTL8821AU firmware for nbt_wifi (local wireless mode), unmodified, with
   wifi/rtl8821aufw.bin.licence.txt  its licence text next to it (docs/WIRELESS-LOCAL-WIFI.md); checked: size and SHA-256
 
+Optional: wifi/rtw8822b_fw.bin with wifi/rtw8822b_fw.bin.licence.txt, the RTL8812BU's firmware (TP-Link Archer T3U),
+in the package when it is there (checked the same way).
+
 Fetched by the build itself: NBT-AAD, Mbed TLS, FFmpeg, the CarPlay libraries (build_all.py), and on Windows MinGit
 (Git for Windows' portable build, for every git call of the build), pinned and SHA-256 checked, into
 local/mingit-<version>/; nothing is installed.
@@ -35,14 +38,18 @@ WIFI_FIRMWARE = WIFI / "rtl8821aufw.bin"
 WIFI_LICENCE = WIFI / "rtl8821aufw.bin.licence.txt"
 WIFI_FIRMWARE_SIZE = 27804
 WIFI_FIRMWARE_SHA256 = "3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3"
+# the RTL8812BU's (Linux's rtw88, from linux-firmware), optional
+WIFI_FIRMWARE_8822B = WIFI / "rtw8822b_fw.bin"
+WIFI_FIRMWARE_8822B_SIZE = 161240
+WIFI_FIRMWARE_8822B_SHA256 = "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418"
 
 
-def wifi_firmware_ok():
-    """local/wifi/rtl8821aufw.bin is there, of the expected size and SHA-256, with its licence text."""
-    if not (WIFI_FIRMWARE.is_file() and WIFI_LICENCE.is_file()):
+def wifi_firmware_ok(path=WIFI_FIRMWARE, size=WIFI_FIRMWARE_SIZE, sha256=WIFI_FIRMWARE_SHA256):
+    """local/wifi/<firmware> is there, of the expected size and SHA-256, with its licence text <name>.licence.txt."""
+    if not (path.is_file() and path.with_name(path.name + ".licence.txt").is_file()):
         return False
-    data = WIFI_FIRMWARE.read_bytes()
-    return len(data) == WIFI_FIRMWARE_SIZE and hashlib.sha256(data).hexdigest() == WIFI_FIRMWARE_SHA256
+    data = path.read_bytes()
+    return len(data) == size and hashlib.sha256(data).hexdigest() == sha256
 # MinGit (Git for Windows without the shell and GUI): git for the build on Windows, which has none by default
 MINGIT_VERSION = "2.56.1"
 MINGIT_URL = ("https://github.com/git-for-windows/git/releases/download/v%s.windows.1/MinGit-%s-64-bit.zip"

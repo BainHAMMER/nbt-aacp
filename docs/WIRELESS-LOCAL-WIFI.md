@@ -21,11 +21,20 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 ## What it needs
 
-**The Wi-Fi stick.** Tested with the **TP-Link Archer T2U AC600, USB ID 2357:011e (Realtek RTL8821AU)**; `nbt_wifi`
-looks for that ID only. QNX 6.5 has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part of
-FreeBSD's rtwn(4) driver, ported (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit,
-`scripts/wifi_deps.py`), and Realtek's firmware ([Firmware](#firmware)). Other sticks can be supported by porting
-their driver the same way and adding their USB ID; none is done yet.
+**The Wi-Fi stick.** Tested with the **TP-Link Archer T2U AC600, USB ID 2357:011e (Realtek RTL8821AU)**. QNX 6.5
+has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part of FreeBSD's rtwn(4) driver, ported
+(`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit, `scripts/wifi_deps.py`), and
+Realtek's firmware ([Firmware](#firmware)).
+
+Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not tested in a car yet: Linux's own
+driver for it, rtw88 (GPL-2.0 OR BSD-3-Clause), compiled unchanged; the build downloads its files from the kernel at a
+pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211
+(`kcompat.h`) and drives it the way mac80211 does for an access point (`rtw88_glue.c`). It needs its own firmware
+([Firmware](#firmware)). On a PC it starts the access point, answers probes (acknowledged over the air) and its
+register writes match Linux's for the same stick ([Tests](#tests)); an iPhone joined it there with WPA2 and got its
+DHCP address (protected frames come up from the chip with no keys in it and are decrypted in software, as with the T2U).
+Not tried yet: power save, throughput, a USB 2 port such as the car's.
+`nbt_wifi` looks for these two IDs (`WUSB_IDS` in `nbt_wifi.c`).
 
 **The head unit coding `BTAS_IAP` = `aktiv` (iAP over Bluetooth).** Without it the car never opens the iPhone's iAP
 channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP1 not open`. The order option 6NR
@@ -141,7 +150,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| the stick 2357:011e, nothing above | local wireless |
+| the stick 2357:011e or 2357:012d, nothing above | local wireless |
 | none | waiting |
 
 So a phone on the cable comes first, then the board, then the stick. During a local session native_service looks
@@ -160,7 +169,7 @@ killed service.
 | --- | --- | --- |
 | `ssid` | 1..32 bytes | `NBT-CarPlay` |
 | `passphrase` | 8..63 printable characters; empty: nbt_wifi makes a random one once and keeps it in `wifi.psk` (the iPhone gets it over Bluetooth) | empty |
-| `country` | two capital letters (beacon's country element) | `DE` |
+| `country` | two capital letters (beacon's country element; with the T3U also rtw88's regulatory domain, as Linux's: the Tx power limits) | `DE` |
 | `channel` | `auto` (= 36), `36` (5 GHz), `1`..`13` (2.4 GHz; 12, 13 not with US / CA) | `36` |
 
 A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
@@ -181,6 +190,11 @@ local\wifi\rtl8821aufw.bin
 local\wifi\rtl8821aufw.bin.licence.txt
 ```
 
+For the Archer T3U also Realtek's `rtw8822b_fw.bin` from linux-firmware (`rtw88/rtw8822b_fw.bin`, 161240 bytes, SHA-256
+`a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418`, "30.20.0") with linux-firmware's
+`LICENSES/LICENCE.rtlwifi-firmware.txt` as `rtw8822b_fw.bin.licence.txt`, both in `local\wifi\`: optional, in the
+package when they are there (checked the same way).
+
 `scripts\build_all.py` lists them with the other local files (and stops when they are missing or another file);
 `installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`. nbt_wifi checks
 size and SHA-256 again before loading it. For CI, add `wifi\` to `local.7z` ([DEVELOPMENT.md](DEVELOPMENT.md)).
@@ -197,6 +211,9 @@ netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from t
 ## The radio
 
 Channel 36 (5180 MHz) by default, 20 MHz, 802.11a + HT (MCS 0..7, short GI), WMM. Beacons every 100 TU, DTIM 1.
+With the T3U, rtw88 and its firmware do what Linux does with the same stick: Tx power from the stick's calibration
+within the country's limits, the firmware's rate adaptation for frames to the iPhone, the access point's own EDCA as
+hostapd's defaults; the rest of this section is the T2U's.
 Frames to the iPhone go at MCS 7 (OFDM 54 to a station without HT); management and EAPOL frames at 6 Mbit/s; the chip
 falls back to lower rates after failed tries. Aggregation is declined (ADDBA answered with status 37), so the iPhone
 sends single frames; A-MSDU is taken. Encryption is done by nbt_wifi (CCMP in software, Mbed TLS), not by the chip.
@@ -248,6 +265,13 @@ On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
   in the test (its own PTK and MIC, GTK unwrapped), CCMP data both ways, replay counters per TID, multicast under the
   GTK, power save (TIM, PS-Poll, More Data), ADDBA declined, the silence and handshake timeouts, an association without
   RSN refused.
+- `src/wifi/rtw88/test_kcompat_host.c`: `kcompat.h` against the kernel's definitions where rtw88 depends on their
+  exact result: `bcd2bin` of the low byte (its Tx power by rate table), `bool` as `_Bool`, and
+  `read_poll_timeout_atomic` making as many reads as the kernel's (it counts the delays, not the time a USB read
+  takes: the firmware mailbox wait).
+- The T3U on a PC: the real nbt_wifi with rtw88 in WSL on the stick (usbipd), `src/wifi/wifi_usb_libusb.c` instead of
+  `wifi_usb.c`; its register writes against a usbmon trace of Linux's rtw88 with hostapd on the same stick (channel 36,
+  country LT): the Tx power of every OFDM / HT / VHT rate and the EDCA registers equal.
 - `src/carplay/test_mdns_host.c` (23 checks): mDNS answers (PTR with SRV / TXT / A, legacy answers, other questions),
   the iPhone's compressed response, the connect request, the bdaddr parser.
 - `src/carplay/test_wifi_link_host.c`: nbt_carplay's lwIP behind `cp_wifi.c` and a fake nbt_wifi with its own lwIP

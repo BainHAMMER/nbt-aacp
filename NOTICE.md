@@ -140,12 +140,22 @@ net80211 left out). Copyright (c) 2010 Damien Bergamini, (c) 2014 Kevin Lo, (c) 
 rtl8192c and if_rtwn parts under the ISC license, the others under the BSD 2-Clause license; the full notices are at
 the top of each file.
 
+## Linux rtw88
+
+`nbt_wifi` contains Linux's rtw88 driver (`drivers/net/wireless/realtek/rtw88`, Copyright Realtek Corporation),
+unmodified: the build downloads it from microsoft/WSL2-Linux-Kernel commit `a989171929be` (Linux 6.18,
+`scripts/wifi_deps.py`). It is dual-licensed GPL-2.0 OR BSD-3-Clause and used here under the BSD-3-Clause terms; the
+notices are at the top of each file. `src/wifi/rtw88/` (its kernel compatibility header and glue) is under the same
+dual license.
+
 ## Realtek firmware
 
 The release payload carries Realtek's RTL8821AU firmware `rtl8821aufw.bin`, unmodified, with its licence text
 (`wifi-firmware/rtl8821aufw.bin.licence.txt`: redistribution in binary form without modification, with the copyright
 notice and disclaimer). It is not in this repository; the build takes it from `local/wifi/`
-([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md#firmware)).
+([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md#firmware)). The same holds for the RTL8822B firmware
+`rtw8822b_fw.bin` (TP-Link Archer T3U) from linux-firmware, under the same licence text
+(`wifi-firmware/rtw8822b_fw.bin.licence.txt`), when the build has it.
 
 ## Installer
 
@@ -181,8 +191,9 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
 - the car's position for CarPlay: `src/idrive/vehicle_feed.hpp`, `src/idrive/dr_page.hpp`, `src/android_auto/knob/motion_feed.hpp` and their tests
   (`cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` as all of `src/carplay/`)
-- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` and
-  `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)), `scripts/wifi_deps.py`, and
+- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/`,
+  `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)) and `src/wifi/rtw88/` (see
+  [Linux rtw88](#linux-rtw88)), `scripts/wifi_deps.py`, and
   `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
   `cp_mdns_msg.c` with their tests (as all of `src/carplay/`)
 - `scripts/nbt-gpu-watch.sh` (records iDrive's graphics hang)
