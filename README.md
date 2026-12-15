@@ -343,7 +343,8 @@ If the same error keeps coming back, click **Save diagnostic logs** and attach t
 
 Click **Save diagnostic logs** in the installer and attach the zip to a
 [bug report](../../discussions/new?category=bug-reports) in Discussions; the form asks for the car, the NBT version and
-the phone. How a release works on your car as a whole goes to
+the phone. After the head unit restarted by itself, save them before you switch off: the zip then also has what the
+head unit kept of the restart on its own storage (its watchdog's report, the graphics hang recorder's snapshots). How a release works on your car as a whole goes to
 [Compatibility Reports](../../discussions/new?category=compatibility-reports).
 
 ## Documentation
