@@ -200,7 +200,7 @@ inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string
         case 12: uTurn(o, s, false); break;
         case 13: case 15: case 17: case 19: case 21: case 23: case 25: case 27: turn(o, s, -35); break;   // ramps, fork, merge left
         case 14: case 16: case 18: case 20: case 22: case 24: case 26: case 28: turn(o, s, 35); break;    // ... right
-        case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 43: case 44: case 45: case 46: {
+        case 32: case 33: case 34: case 35: case 43: case 44: case 45: case 46: {   // 29: merge (Rainer, PR #73)
             // counter-clockwise (right-hand traffic): the exit angle is counted counter-clockwise from the way in
             const bool cw = type == 32 || type == 33 || type == 43 || type == 44;
             const double exitDeg = !hasAngle ? 0.0 : cw ? (double)angle - 180.0 : 180.0 - (double)angle;

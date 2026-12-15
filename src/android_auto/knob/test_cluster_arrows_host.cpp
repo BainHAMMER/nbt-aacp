@@ -35,6 +35,16 @@ static bool inside(const std::vector<carrow::Poly>& v, const carrow::Style& s) {
     return true;
 }
 
+static bool same(const carrow::Shapes& a, const carrow::Shapes& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].type != b[i].type || a[i].p.size() != b[i].p.size()) return false;
+        for (size_t k = 0; k < a[i].p.size(); ++k)
+            if (a[i].p[k].x != b[i].p[k].x || a[i].p[k].y != b[i].p[k].y) return false;
+    }
+    return true;
+}
+
 int main() {
     const carrow::Style styles[3] = { carrow::style6wb(), carrow::style6wa(), carrow::styleColourHud() };
     const char* const names[3] = { "6WB", "6WA", "colour HUD" };
@@ -66,7 +76,7 @@ int main() {
                     }
                 }
         // the cases from the car
-        Box b = boxOf(carrow::maneuver(29, true, 180, "", s));              // roundabout, exit straight ahead: the "fork"
+        Box b = boxOf(carrow::maneuver(34, true, 180, "", s));              // roundabout, exit straight ahead: the "fork"
         snprintf(what, sizeof(what), "%s roundabout straight ahead: the head is inside the top edge", names[si]);
         check(what, b.y0 >= s.y0 && b.y1 <= s.y1);
         b = boxOf(carrow::maneuver(10, false, 0, "", s));                   // sharp right: ran out at the bottom
@@ -103,6 +113,16 @@ int main() {
             snprintf(what, sizeof(what), "%s type %d: the head is clear of the way in", names[si], type);
             check(what, clear);
         }
+        // Android's maneuver list (androidx Maneuver.java): 29 is TYPE_MERGE_SIDE_UNSPECIFIED and 30 / 31 are none;
+        // the roundabouts are 32..35 and 43..46. 29..31 draw the straight arrow, not a ring (Rainer, PR #73)
+        for (int type = 29; type <= 31; ++type) {
+            snprintf(what, sizeof(what), "%s type %d: the straight arrow, no roundabout", names[si], type);
+            check(what, same(carrow::shapes(type, true, 90, "90,180", s), carrow::shapes(36, false, 0, "", s)));
+        }
+        for (int type = 32; type <= 46; type += type == 35 ? 8 : 1) {
+            snprintf(what, sizeof(what), "%s type %d: a roundabout", names[si], type);
+            check(what, carrow::shapes(type, true, 90, "", s).size() > 1);
+        }
         const Box st = boxOf(carrow::maneuver(0, false, 0, "", s));
         snprintf(what, sizeof(what), "%s straight: at least 85 %% of the box high, and on its centre line", names[si]);
         check(what, (st.y1 - st.y0) * 100 >= (int)(s.y1 - s.y0) * 85 && abs(st.x0 + st.x1 - (int)(s.x0 + s.x1)) <= 1);
@@ -110,7 +130,7 @@ int main() {
         // shape) comes nearer to the car's line than the way in is wide, plus a line's width
         for (int a = 0; a < 360; a += 5)
             for (int cw = 0; cw < 2; ++cw) {
-                const carrow::Shapes sh = carrow::shapes(cw ? 32 : 29, true, a, "", s);
+                const carrow::Shapes sh = carrow::shapes(cw ? 32 : 34, true, a, "", s);
                 const carrow::Shape& ex = sh.back();
                 bool clear = true;
                 for (size_t k = 0; k < ex.p.size(); ++k)
@@ -119,7 +139,7 @@ int main() {
                 check(what, clear);
             }
         // straight back: on the left when the traffic runs counter-clockwise, on the right when clockwise
-        const carrow::Shapes ccw = carrow::shapes(29, true, 0, "", s), cwS = carrow::shapes(32, true, 0, "", s);
+        const carrow::Shapes ccw = carrow::shapes(34, true, 0, "", s), cwS = carrow::shapes(32, true, 0, "", s);
         snprintf(what, sizeof(what), "%s roundabout, back: left of the way in (counter-clockwise), right (clockwise)", names[si]);
         check(what, ccw.back().p[ccw.back().p.size() / 2].x < 0 && cwS.back().p[cwS.back().p.size() / 2].x > 0);
     }
