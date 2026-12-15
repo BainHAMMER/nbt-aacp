@@ -122,6 +122,24 @@ The second set of digit templates in `src/android_auto/decoder/nbt_sli.h` (`kSli
 drawn from Roboto Bold (<https://github.com/googlefonts/roboto>), Copyright 2011 Google Inc., licensed under the
 Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>).
 
+## FreeBSD rtwn
+
+`src/wifi/rtwn/` (in `nbt_wifi`) is the RTL8821AU part of FreeBSD's rtwn(4) driver (`sys/dev/rtwn`, freebsd-src
+commit `c87fbaa7`, 2026-12-14), ported to a user program: functions extracted unchanged apart from marked lines, a
+compatibility header and glue of our own under the same terms. The register, descriptor, firmware and ROM headers it
+includes are not in this repository: the build downloads them from that commit (`scripts/wifi_deps.py`) and applies
+`patches/freebsd-rtwn-headers.patch` (includes for one folder; in four headers the parts that need FreeBSD's kernel and
+net80211 left out). Copyright (c) 2010 Damien Bergamini, (c) 2014 Kevin Lo, (c) 2015-2016 Andriy Voskoboinyk; the
+rtl8192c and if_rtwn parts under the ISC license, the others under the BSD 2-Clause license; the full notices are at
+the top of each file.
+
+## Realtek firmware
+
+The release payload carries Realtek's RTL8821AU firmware `rtl8821aufw.bin`, unmodified, with its licence text
+(`wifi-firmware/rtl8821aufw.bin.licence.txt`: redistribution in binary form without modification, with the copyright
+notice and disclaimer). It is not in this repository; the build takes it from `local/wifi/`
+([docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md#firmware)).
+
 ## Installer
 
 The installer app bundles Python, Tcl/Tk and paramiko (LGPL-2.1, <https://www.paramiko.org/>) with its dependencies
@@ -130,7 +148,8 @@ exception). Their licenses ship inside the packaged app; the Python version uses
 
 ## Not included
 
-No BMW, Harman, NVIDIA, Cinemo or QNX software is included in this repository or its releases. The programs use the
+No BMW, Harman, NVIDIA, Cinemo or QNX software is included in this repository or its releases (Realtek's Wi-Fi
+firmware, above, only in the releases). The programs use the
 libraries that are already installed on the head unit at run time. Building requires the QNX Software Development
 Platform 6.5, which you have to obtain under its own license.
 
@@ -153,6 +172,10 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - its speed limit sign reader `src/android_auto/decoder/nbt_sli.h`, Copyright (C) 2026 Rainer Tok, who also offers it
   under the MIT license (`GPL-3.0-only OR MIT`); its Roboto digit templates, see [Roboto](#roboto)
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
+- local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` and
+  `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)), `scripts/wifi_deps.py`, and
+  `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
+  `cp_mdns_msg.c` with their tests (as all of `src/carplay/`)
 - `scripts/nbt-gpu-watch.sh` (records iDrive's graphics hang)
 - the CarPlay work: everything in `src/carplay/` (`nbt_carplay`, its parts and host tests, `lwip_port/`, the probe),
   `docs/CARPLAY.md`, `scripts/mbedtls_empty_name.py`, `scripts/carplay_deps.py`, `scripts/carplay_test.py`,

@@ -7,6 +7,8 @@
   hmi-libs/libCoreFramework.A.so
   pem/cert.pem, pem/key.pem, pem/ca.pem   Android Auto TLS identity for the payload
   password.txt                   the car's SSH password (first line, usually ts&SK412), for --install
+  wifi/rtl8821aufw.bin           Realtek's RTL8821AU firmware for nbt_wifi (local wireless mode), unmodified, with
+  wifi/rtl8821aufw.bin.licence.txt  its licence text next to it (docs/WIRELESS-LOCAL-WIFI.md); checked: size and SHA-256
 
 Fetched by the build itself: NBT-AAD, Mbed TLS, FFmpeg, the CarPlay libraries (build_all.py), and on Windows MinGit
 (Git for Windows' portable build, for every git call of the build), pinned and SHA-256 checked, into
@@ -27,6 +29,20 @@ LOCAL = ROOT / "local"
 HMI_LIBS = LOCAL / "hmi-libs"
 AA_PEM = LOCAL / "pem"
 PASSWORD = LOCAL / "password.txt"   # optional: the head unit's root password for build_all.py --install
+# nbt_wifi's firmware (Realtek's binary, redistributable unmodified with its licence; never committed)
+WIFI = LOCAL / "wifi"
+WIFI_FIRMWARE = WIFI / "rtl8821aufw.bin"
+WIFI_LICENCE = WIFI / "rtl8821aufw.bin.licence.txt"
+WIFI_FIRMWARE_SIZE = 27804
+WIFI_FIRMWARE_SHA256 = "3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3"
+
+
+def wifi_firmware_ok():
+    """local/wifi/rtl8821aufw.bin is there, of the expected size and SHA-256, with its licence text."""
+    if not (WIFI_FIRMWARE.is_file() and WIFI_LICENCE.is_file()):
+        return False
+    data = WIFI_FIRMWARE.read_bytes()
+    return len(data) == WIFI_FIRMWARE_SIZE and hashlib.sha256(data).hexdigest() == WIFI_FIRMWARE_SHA256
 # MinGit (Git for Windows without the shell and GUI): git for the build on Windows, which has none by default
 MINGIT_VERSION = "2.56.1"
 MINGIT_URL = ("https://github.com/git-for-windows/git/releases/download/v%s.windows.1/MinGit-%s-64-bit.zip"
@@ -100,6 +116,12 @@ def checklist():
         ((AA_PEM / "key.pem").is_file(), "local/pem/key.pem"),
         ((AA_PEM / "ca.pem").is_file(), "local/pem/ca.pem"),
         (PASSWORD.is_file(), "local/password.txt  (the car's SSH password)"),
+        (wifi_firmware_ok(),
+         "local/wifi/rtl8821aufw.bin  (%d bytes, SHA-256 %s...) and rtl8821aufw.bin.licence.txt"
+         % (WIFI_FIRMWARE_SIZE, WIFI_FIRMWARE_SHA256[:16])
+         if not WIFI_FIRMWARE.is_file() or wifi_firmware_ok() else
+         "local/wifi/rtl8821aufw.bin: not the expected file (%d bytes, SHA-256 %s) or its licence text missing"
+         % (WIFI_FIRMWARE_SIZE, WIFI_FIRMWARE_SHA256)),
     ]
     if not windows:
         items.append((shutil.which("git") is not None, "git on PATH"))

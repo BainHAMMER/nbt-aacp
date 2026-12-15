@@ -72,7 +72,8 @@ if test -e $R/service.lock; then
   esac
   if kill -0 $pid 2>/dev/null; then echo "service already running (lock, pid $pid)"; exit 0; fi
   echo "service.lock left by native_service pid $pid, which is gone: its programs stopped, the lock removed"
-  slay -f -Q oneplus_native nbt_carplay nbt_knob nbt_hwvideo decode_runner fifo_http accessory_window 2>/dev/null
+  slay -f -Q oneplus_native nbt_carplay nbt_knob nbt_hwvideo decode_runner fifo_http accessory_window nbt_wifi \
+    nbt_iapgate 2>/dev/null
   sleep 1
   rm -f $R/service.lock
 fi
@@ -124,6 +125,16 @@ fi
 rm -f $R/nbt_carplay
 if test -f $S/nbt_carplay -a ! -e $P/carplay.off -a -e $R/decoder.mode; then
   cp $S/nbt_carplay $R/nbt_carplay && chmod 700 $R/nbt_carplay && echo "CarPlay: nbt_carplay"
+fi
+# Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): with CarPlay on, a USB Wi-Fi stick 2357:011e makes the
+# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel). touch
+# $P/wifi.off = sticks left alone. An nbt_wifi or nbt_iapgate left by a native_service that was killed (restart.sh) is
+# ended first: one of each, the new service starts them again.
+slay -f -Q nbt_wifi nbt_iapgate 2>/dev/null
+rm -f $R/nbt_wifi $R/nbt_iapgate $R/wifi.sock
+if test -f $R/nbt_carplay -a -f $S/nbt_wifi -a -f $S/nbt_iapgate -a ! -e $P/wifi.off; then
+  cp $S/nbt_wifi $R/nbt_wifi && chmod 700 $R/nbt_wifi && cp $S/nbt_iapgate $R/nbt_iapgate && chmod 700 $R/nbt_iapgate &&
+    echo "local wireless: nbt_wifi (USB Wi-Fi stick 2357:011e)"
 fi
 DPI=140
 if test -f $P/vid.dpi; then DPI=`sed 1q $P/vid.dpi`; fi

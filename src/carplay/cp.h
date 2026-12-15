@@ -72,6 +72,8 @@ struct cp_options {
     unsigned aux_source;               /* the car's main source of our media input (f6) */
     int knob_invert;
     int wireless;                      /* --wireless: the iPhone over the bridge board (docs/WIRELESS-BRIDGE.md) */
+    int wireless_local;                /* --wireless-local: the USB Wi-Fi stick (nbt_wifi) and the car's Bluetooth
+                                          (docs/WIRELESS-LOCAL-WIFI.md); wireless is set too */
     int pause_hidden;                  /* NBT_AA_BG_FOCUS=1: no frames to the decoder while the page is not on screen */
     char device_id[18], bt_id[18];     /* AirPlay deviceID and bluetoothIDs (wireless: the board's Wi-Fi / BT) */
     int right_hand_drive;              /* /info rightHandDrive: NBT_DRIVE_SIDE=right (native_service, the car's side) */
@@ -108,6 +110,11 @@ int net_sendto(int s, const void* b, int n, const struct net_addr* to);
 int net_peer(int s, struct net_addr* a);
 void net_close(int s);
 const char* net_text(const struct net_addr* a, char* buf, unsigned size);
+/* local wireless mode (cp_mdns.c): IPv4 addresses in a net_addr, the TTL of a socket's datagrams, a TCP connection */
+void net_addr_v4(struct net_addr* a, const unsigned char ip[4], unsigned short port);
+int net_addr_get_v4(const struct net_addr* a, unsigned char ip[4]);   /* 0 if a is an IPv4 (or IPv4-mapped) address */
+void net_set_ttl(int s, int ttl);
+int net_tcp_connect(const struct net_addr* to, int timeout_ms);       /* socket, -1 */
 
 /* ---- cp_ncm.c: the CDC NCM link (NTB16) and its lwIP interface ---- */
 
@@ -132,6 +139,11 @@ struct iap2_carplay {
     unsigned char bt_mac[6];         /* the board's Bluetooth address (Bluetooth transport component) */
     const char *ssid, *passphrase;   /* the board's access point */
     unsigned channel, security;      /* security as in 5703: 2 = WPA/WPA2 */
+    /* wired, with the USB Wi-Fi stick's access point up (docs/WIRELESS-LOCAL-WIFI.md, "set up over the cable"): the
+     * identification also offers wireless CarPlay (and the car's Bluetooth when bt_known), 5702 is answered with the
+     * stick's network (ssid, passphrase, channel, security above); the session itself stays wired */
+    int wireless_offer;
+    int bt_known;
 };
 
 /* the bytes of one link: write 0 / -1; read: bytes, 0 = nothing within ms, -1 = ended */
@@ -160,6 +172,7 @@ void airplay_key_frame(void);
 int airplay_connected(void);            /* the event channel is up */
 int airplay_sessions(void);             /* sessions (control connections) so far */
 int airplay_open(void);                 /* control connections currently open */
+void airplay_tunnel_ready(void);        /* iAP2 over AirPlay is authenticated (logged) */
 int airplay_active(void);               /* a verified session is open */
 const char* airplay_pairing_id(void);
 unsigned long long airplay_features(void);
@@ -217,6 +230,26 @@ void mic_start(const struct net_addr* to, const unsigned char key[32], int codec
                int payload_type, int frames_per_packet, int call);   /* call: audioType telephony */
 void mic_stop(void);
 int mic_capture_open(void);   /* our own capture is open (cp_tel.c: the microphone is not down yet) */
+
+/* ---- local wireless mode (--wireless-local, docs/WIRELESS-LOCAL-WIFI.md) ---- */
+
+/* cp_wifi.c: the lwIP interface over nbt_wifi's socket (src/wifi/wifi_link.h) */
+struct wl_up;
+int wifi_link_start(void);
+int wifi_link_wait(struct wl_up* up, int timeout_ms);   /* the access point is up: 0 (*up filled), -1 */
+int wifi_link_is_up(void);
+unsigned wifi_link_downs(void);                          /* times the access point went down so far */
+const char* wifi_link_address(void);                     /* our IPv4 address, "192.168.105.1" */
+int wifi_link_station(unsigned char mac[6]);             /* 1: the iPhone is on our Wi-Fi (WPA2 done) */
+void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
+/* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
+int bt_open(void);                                       /* 0 = open (a reader thread runs), -1 */
+int bt_write(void* ctx, const unsigned char* b, unsigned n);
+int bt_read(void* ctx, unsigned char* b, unsigned n, unsigned ms);
+void bt_close(void);
+int bt_ended(void);
+int bt_head_unit_address(unsigned char m[6]);            /* BMW's bdaddr.txt (or NBT_BT_ADDRESS): 0, -1 */
+int hex12(const char* s, unsigned char m[6]);            /* the first 12-hex-digit run in s as a MAC address */
 
 /* ---- cp_input.c: nbt_knob's key lines ---- */
 

@@ -145,6 +145,26 @@ def main():
     if icon.is_file():
         files = list(files) + [(icon, 'rt/carplay.oem-icon.png', RT + '/carplay.oem-icon.png', '644')]
         print('including', icon, "(CarPlay's car icon)")
+    # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md): nbt_wifi, nbt_iapgate, the example settings and Realtek's
+    # firmware with its licence text, from local/wifi/ (not committed; checked as scripts/local_setup.py lists it),
+    # shared by both slots like the settings
+    wifi = args.built.resolve() / 'programs' / 'nbt_wifi' if args.built else None
+    if wifi and wifi.is_file():
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import local_setup
+        if not local_setup.wifi_firmware_ok():
+            sys.exit('nbt_wifi needs %s (%d bytes, SHA-256 %s) and %s next to it: see docs/WIRELESS-LOCAL-WIFI.md'
+                     % (local_setup.WIFI_FIRMWARE, local_setup.WIFI_FIRMWARE_SIZE, local_setup.WIFI_FIRMWARE_SHA256,
+                        local_setup.WIFI_LICENCE.name))
+        files = list(files) + [
+            (wifi, 'slot/nbt_wifi', SLOT + '/nbt_wifi', '700'),
+            (args.built.resolve() / 'programs' / 'nbt_iapgate', 'slot/nbt_iapgate', SLOT + '/nbt_iapgate', '700'),
+            (REPO / 'src' / 'wifi' / 'wifi.conf.default', 'rt/wifi.conf.default', RT + '/wifi.conf.default', '644'),
+            (local_setup.WIFI_FIRMWARE, 'rt/wifi-firmware/rtl8821aufw.bin',
+             RT + '/wifi-firmware/rtl8821aufw.bin', '644'),
+            (local_setup.WIFI_LICENCE, 'rt/wifi-firmware/rtl8821aufw.bin.licence.txt',
+             RT + '/wifi-firmware/rtl8821aufw.bin.licence.txt', '644')]
+        print('including', wifi, '(local wireless mode, with the firmware from local/wifi/)')
     shim = args.built.resolve() / 'programs' / 'libnbt_a2i_shim.so' if args.built else None
     if shim and shim.is_file():
         files = list(files) + [(shim, 'slot/libnbt_a2i_shim.so', SLOT + '/libnbt_a2i_shim.so', '755')]

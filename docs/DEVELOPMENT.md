@@ -27,6 +27,7 @@ check: there, red cross: missing) and stops. CI takes the same files from `local
 | `hmi-libs\libAppFramework.A.so`, `hmi-libs\libCoreFramework.A.so` | the two HMI libraries from your car |
 | `pem\cert.pem`, `pem\key.pem`, `pem\ca.pem` | the Android Auto TLS identity, for the installer payload |
 | `password.txt` | the car's SSH password, for `--install` |
+| `wifi\rtl8821aufw.bin`, `wifi\rtl8821aufw.bin.licence.txt` | Realtek's RTL8821AU firmware and its licence text for `nbt_wifi` (local wireless mode), unmodified; the build checks size and SHA-256 ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md#firmware)) |
 
 Set the SSH shortcut of [WORKFLOW.md](WORKFLOW.md#ssh-shortcut) (`%CAR%`) for the commands below, and run them in
 `cmd` in the repository folder.
@@ -101,7 +102,9 @@ echo ts^&SK412>local\password.txt
 
 Once, into `local\`: NBT-AAD at commit 41975f2 (`reference-nbt-aad\`; keep it unmodified, the build applies our
 changes to a copy), Mbed TLS, FFmpeg (its compiled libraries are kept in `ffmpeg-lib-<key>\` and reused), yasm, the
-CarPlay libraries, and MinGit 2.56.1 (`mingit-2.56.1\`: Git for Windows' portable build, used for every git call of
+CarPlay libraries, FreeBSD's `sys/dev/rtwn` at commit c87fbaa73f68 for `nbt_wifi`'s headers
+(`freebsd-src-c87fbaa73f68\`: only that folder; `scripts/wifi_deps.py` applies `patches/freebsd-rtwn-headers.patch` to a
+copy), and MinGit 2.56.1 (`mingit-2.56.1\`: Git for Windows' portable build, used for every git call of
 the build). All are pinned and checked (commit, SHA-256); nothing is installed. yasm (`yasm-1.3.0-win64.exe`) needs the
 Visual C++ 2010 x64 runtime (`MSVCR100.dll`); without it the build stops with that message instead of building
 `nbt_decoder` (the GitHub workflow installs it with `choco install vcredist2010`).
@@ -132,7 +135,7 @@ programs, the plugin resources and the build log as an artifact (the run's page,
 `local/` from one encrypted archive, `local.7z`, and runs `scripts/build_all.py`, as on a PC.
 
 `local.7z` holds the files of [The local folder](#the-local-folder) (not in the repository; at the top of the
-archive or in one folder): `QNX650\`, `qnxconfig\`, `hmi-libs\`, `pem\` and `password.txt`. An installed toolchain and license are copied into `local\` first (the `robocopy` lines
+archive or in one folder): `QNX650\`, `qnxconfig\`, `hmi-libs\`, `pem\`, `wifi\` and `password.txt`. An installed toolchain and license are copied into `local\` first (the `robocopy` lines
 above). Packed in `local\` with 7-Zip into `local.7z` next to it (ignored by git), AES-encrypted, file names hidden too
 (`-mhe=on`; `-p` asks for the password):
 
@@ -140,7 +143,7 @@ above). Packed in `local\` with 7-Zip into `local.7z` next to it (ignored by git
 cd local
 ```
 ```
-"C:\Program Files\7-Zip\7z.exe" a -mhe=on -p ..\local.7z QNX650 qnxconfig hmi-libs pem password.txt
+"C:\Program Files\7-Zip\7z.exe" a -mhe=on -p ..\local.7z QNX650 qnxconfig hmi-libs pem wifi password.txt
 ```
 
 Upload it where the runner can download it, e.g. as an asset of a release. To use it on a PC: extract it into
@@ -298,6 +301,8 @@ What `build_all.py` puts together and `scripts/build_qnx.py` compiles:
 | `native_service`, `decode_runner` | C, `-O2` |
 | `fifo_http`, `accessory_window` | C, no optimisation (as shipped) |
 | `nbt_knob`, `nbt_hwvideo`, `nbt_cluster` | C++ `-O1`, with the MOST/DSI client from `knob/ref/` |
+| `nbt_wifi` | `src/wifi/` (`-Wall -Wextra`) and the FreeBSD port `src/wifi/rtwn/rtwn_r21au.c` (`-Wall`) + Mbed TLS's crypto, `-lusbdi -lsocket` |
+| `nbt_iapgate` | C, `-O2` |
 | `libNbtAndroidAutoMain.so` | the iDrive plugin (in a slot): C++ shared library without exceptions/RTTI, linked against the two HMI libraries |
 | `libNbtAndroidAuto.so` | the loader iDrive loads (`src/idrive/aa_loader.c`): C, `-nostdlib`, no library named; `build_qnx.py` stops if it names one or imports more than `LOADER_IMPORTS` from the libc iDrive runs on |
 

@@ -333,10 +333,16 @@ LWIP = ["core/init.c", "core/def.c", "core/inet_chksum.c", "core/ip.c", "core/me
         "core/pbuf.c", "core/sys.c", "core/tcp.c", "core/tcp_in.c", "core/tcp_out.c", "core/timeouts.c", "core/udp.c",
         "core/ipv6/ethip6.c", "core/ipv6/icmp6.c", "core/ipv6/inet6.c", "core/ipv6/ip6.c", "core/ipv6/ip6_addr.c",
         "core/ipv6/ip6_frag.c", "core/ipv6/mld6.c", "core/ipv6/nd6.c", "api/api_lib.c", "api/api_msg.c", "api/err.c",
-        "api/netbuf.c", "api/sockets.c", "api/tcpip.c", "netif/ethernet.c"]
+        "api/netbuf.c", "api/sockets.c", "api/tcpip.c", "netif/ethernet.c",
+        # IPv4 (2026-12-14, local wireless mode: 192.168.105.1 on the USB Wi-Fi stick's network)
+        "core/ipv4/etharp.c", "core/ipv4/icmp.c", "core/ipv4/ip4.c", "core/ipv4/ip4_addr.c", "core/ipv4/ip4_frag.c"]
 CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2", "cp_ncm", "cp_net_lwip", "cp_bplist",
            "cp_crypto", "cp_airplay", "cp_screen", "cp_audio", "cp_codec", "cp_mic", "cp_input", "cp_tel",
-           "cp_callplan", "lwip_port/sys_arch"]
+           "cp_callplan", "lwip_port/sys_arch",
+           # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md)
+           "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "../wifi/wifi_link"]
+# nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD
+WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf"]
 
 
 def carplay(b, tlsinc, tlslibs):
@@ -377,8 +383,27 @@ def carplay(b, tlsinc, tlslibs):
     ok = all(b.run_all(jobs))
     # relative object names: one command line for a few hundred objects stays short
     link = sorted("carplay-obj/" + p.name for p in objects.glob("*.o"))
-    if not (ok and b.run(b.cc(*link, *tlslibs, "-lusbdi", "-lm", "-o", (b.out / "nbt_carplay").as_posix()), w)):
+    # -lsocket: the AF_UNIX socket to nbt_wifi (cp_wifi.c)
+    if not (ok and b.run(b.cc(*link, *tlslibs, "-lusbdi", "-lsocket", "-lm", "-o", (b.out / "nbt_carplay").as_posix()),
+                         w)):
         b.say("SKIPPED: nbt_carplay did not compile (see build.log)")
+
+
+def wifi(b, tlsinc, tlslibs):
+    """nbt_wifi: our code with all warnings; the FreeBSD port (rtwn/rtwn_r21au.c) with -Wall (it keeps FreeBSD's
+    signed / unsigned comparisons as they are)."""
+    w = b.work
+    objects = w / "wifi-obj"
+    objects.mkdir(exist_ok=True)
+    src = w / "src" / "wifi"
+    jobs = [(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I.", *tlsinc, "-c", c + ".c",
+                  "-o", (objects / (c + ".o")).as_posix()), src) for c in WIFI]
+    jobs.append((b.cc("-O2", "-Wall", "-Wc,-std=gnu99", "-I.", "-c", "rtwn/rtwn_r21au.c",
+                      "-o", (objects / "rtwn_r21au.o").as_posix()), src))
+    ok = all(b.run_all(jobs))
+    link = sorted("wifi-obj/" + p.name for p in objects.glob("*.o"))
+    if not (ok and b.run(b.cc(*link, tlslibs[-1], "-lusbdi", "-lsocket", "-o", (b.out / "nbt_wifi").as_posix()), w)):
+        b.say("SKIPPED: nbt_wifi did not compile (see build.log)")
 
 
 def build(work, out, hmi_libs, log_path, jobs=None):
@@ -480,6 +505,14 @@ def compile_all(b, work, out, hmi_libs):
     if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *tlsinc, "nbt_carplay_probe.c", *tlslibs,
                       "-lusbdi", "-o", o("nbt_carplay_probe")), w / "src/carplay"):
         b.say("SKIPPED: nbt_carplay_probe did not compile (see above)")
+
+    b.section("nbt_wifi (the access point on a USB Wi-Fi stick; docs/WIRELESS-LOCAL-WIFI.md)")
+    wifi(b, tlsinc, tlslibs)
+
+    b.section("nbt_iapgate (keeps iDrive's iPod handler off /dev/IAP1 in local wireless mode)")
+    if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "nbt_iapgate.c", "-o", o("nbt_iapgate")),
+                 w / "src/carplay"):
+        b.say("SKIPPED: nbt_iapgate did not compile (see above)")
 
     b.section("nbt_carplay (CarPlay: lwIP, Monocypher, Mbed TLS, libopus, FAAD2; docs/CARPLAY.md)")
     if not all((w / d).is_dir() for d in ("lwip/src", "monocypher/src", "opus/celt", "faad2/libfaad")):
