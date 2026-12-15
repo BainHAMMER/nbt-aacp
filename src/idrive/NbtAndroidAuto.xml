@@ -108,9 +108,11 @@
       <raAction id="1134"/>
       <!-- "Charge iPhone with 500 mA" (user 2026-12-14): carplay.500ma, the ae03's offer (cp_iap2.c) -->
       <raAction id="2601"/>
-      <!-- "Use F11 / F15 colour Head-Up Display layout" (Advanced, 2026-12-14): off by default, flag cluster-f15-hud
-           when ticked; boot.sh tells nbt_cluster (f15-hud), which draws into the colour HUD's areas when the cluster is a
-           6WA (SFGtoha's F15 layout, PR 10, with Rainer Tok's F11 findings, discussion 56); after a reboot -->
+      <!-- "6WA: layout with distance and street" (Features; "Use F11 / F15 colour Head-Up Display layout" until
+           2026-12-15): off by default, flag cluster-f15-hud when ticked; boot.sh tells nbt_cluster (f15-hud),
+           which on a 6WA draws where BMW's own navigation does on some 6WA cars: SFGtoha's F15 (PR 10), Rainer
+           Tok's F11 (its colour HUD, discussion 56), bartekbilin's F10 2012 (its cluster, BMW's trace, discussion
+           40); after a reboot -->
       <raAction id="2001"/>
       <!-- "Show lane arrows in 6WA cluster / Head-Up Display" (Advanced, 2026-12-14): off by default, flag hud-lanes
            when ticked; nbt_cluster draws the lane row under a 6WA's arrow (its HUD and the colour HUD too), Rainer
@@ -410,8 +412,8 @@
           <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
           <!-- the 6WB's HUD (82/02); greyed out while the arrows are off (plugin) -->
           <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
-          <!-- a 6WA's colour windscreen HUD (F11 / F15 generation); greyed out while the arrows are off (plugin) -->
-          <checkbox id="2000" action="2001" model="2002" text="Use F11 / F15 colour Head-Up Display layout *"/>
+          <!-- a 6WA whose BMW navigation uses 0x04/0x05, 0x0C, 0x10, 0x0D; greyed out while the arrows are off -->
+          <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
           <!-- a 6WA's lane row; greyed out while the arrows are off (plugin) -->
           <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
           <!-- the street line's text; greyed out while the arrows are off (plugin) -->

@@ -200,8 +200,8 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
     HA=--6wa-hud
     read HG < $P/hud-6wa
   fi
-  # a 6WA with the colour windscreen HUD (F11 / F15 generation): its layout (Advanced, file cluster-f15-hud); on a 6WB
-  # nbt_cluster leaves it unused
+  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Features, file cluster-f15-hud);
+  # on a 6WB nbt_cluster leaves it unused
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
   if test -n "$HG"; then

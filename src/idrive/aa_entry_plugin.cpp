@@ -177,9 +177,9 @@ unsigned holdText(unsigned text) {
 //       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Show navigation arrows in cluster / Head-Up Display
 //       (no cluster-nav-off: nbt_cluster draws nothing while it is there, and the Waze reader stops; user 2026-12-14),
 //       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_decoder reads Waze's turn card off the CarPlay
-//       picture for the cluster; greyed out while the arrows are off; user 2026-12-14), [ ] Use F11 / F15 colour
-//       Head-Up Display layout * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws into
-//       the colour HUD's areas, SFGtoha's PR 10 with Rainer Tok's F11 findings; greyed out while the arrows are off;
+//       picture for the cluster; greyed out while the arrows are off; user 2026-12-14), [ ] 6WA: layout with distance
+//       and street * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws where BMW's own
+//       navigation does on some F10 / F11 / F15 6WAs, PR 10, discussions 40 / 56; greyed out while the arrows are off;
 //       2026-12-14), [ ] Show lane arrows in 6WA cluster / Head-Up Display (hud-lanes: nbt_cluster, live, draws the
 //       lane row under a 6WA's arrow, Rainer Tok's; greyed out while the arrows are off; 2026-12-14), [ ] Prefer street
 //       names to road numbers (nav-street-name: the Android Auto session appends a step's cue to its road and

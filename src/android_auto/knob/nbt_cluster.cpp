@@ -60,7 +60,8 @@ struct ClusterLayout {
     unsigned area, dist, unit, drawA, drawB, street, bar;
 };
 const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0 };
-// A 6WA with the colour windscreen HUD (F11 / F15 generation): the arrow in 0x04/0x05 (filled polygons only), street
+// A 6WA whose BMW navigation uses other areas (F11 / F15 with the colour windscreen HUD; also an F10 2012's cluster,
+// BMW's own trace, bartekbilin, discussion 40, 2026-12-15): the arrow in 0x04/0x05 (filled polygons only), street
 // 0x0C, distance 0x10, unit 0x0D, bar 0x13 (SFGtoha's F15, captured with an iDrive route active, PR 10). Distance, unit
 // and bar show only while the sub-containers kHudSubs are visible (Rainer's F11, discussion 56, 2026-12-14). Both cars
 // answer C04 on 0x15 / 0x16 with 286 x 150; nothing asks it here: --f15-hud (cluster-f15-hud) is the switch, on a 6WA.
