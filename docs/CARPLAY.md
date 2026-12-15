@@ -167,8 +167,9 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
   instead of `01`, so the car builds no Bluetooth call for it; afterwards the phone's own selection comes back as above
   (`[BT] ... Audio off, telephone off (selection 00 ...)` in knob.log). Car 2026-12-03: the iPhone stayed connected
   with `00` alone, so it is also disconnected the way iDrive's device menu does it (`BTDDisconnectAs 03`, 54/00 fkt
-  C12, read from HmiMain3D) and connected again after the session (`BTDConnectAs`, C11, with its telephone / audio
-  bits): [CAR_INPUTS.md](CAR_INPUTS.md#bt-sel-00-reconnect). Car 2026-12-03 again: still connected. Also, `/info`
+  C12, read from HmiMain3D) and connected again after the session (`BTDConnectAs`, C11: profile 3 for its audio, as
+  iDrive's own reconnect sends, then its telephone, 1 or 2 for telephone 2; one value, not the selection's bits, car 2026-12-15):
+  [CAR_INPUTS.md](CAR_INPUTS.md#bt-sel-00-reconnect). Car 2026-12-03 again: still connected. Also, `/info`
   lists the car's own Bluetooth address in `bluetoothIDs` (after the bridge board's / ours; nbt_knob reads it from 204C,
   54/00 fkt 201 BD_Address, into `/fs/ram3/nbt-bt-own-addr`), so the iPhone takes the car's Bluetooth for this CarPlay
   car, as with built-in CarPlay; the package file `carplay.no-car-btid` leaves it out

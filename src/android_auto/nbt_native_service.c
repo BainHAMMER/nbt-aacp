@@ -1277,6 +1277,7 @@ int main(int argc, char** argv)
      * nbt_knob needs /opt/sys/lib (libsys_dsi_colibry.so.3 and its dependencies; car 2026-11-07: "Library cannot be found"
      * with the Cinemo library path), so it gets its own library path for the fork. */
     unlink("/fs/ram3/nbt-aa-bt-off");   /* no CarPlay session yet (see nbt_knob's Bluetooth audio) */
+    unlink("/fs/ram3/nbt-cp-bt-wait");   /* nbt_carplay waits for no iPhone yet (nbt_knob connects it) */
     unlink("/fs/ram3/nbt-aa-phonecall");   /* no call on the iPhone yet (cp_iap2.c, nbt_knob) */
     if (!access("nbt_knob", X_OK) && (!mkfifo("input.fifo", 0600) || errno == EEXIST)) {
         char* args[] = {"./nbt_knob", 0};
@@ -1414,6 +1415,7 @@ int main(int argc, char** argv)
             report("draining", session);
             end(&carplay);
             unlink("/fs/ram3/nbt-aa-bt-off");
+            unlink("/fs/ram3/nbt-cp-bt-wait");
             unlink("/fs/ram3/nbt-aa-phonecall");
             if (!stopping)
                 sleep(2);
@@ -1479,6 +1481,7 @@ int main(int argc, char** argv)
             report("draining", session);
             end(&carplay);
             unlink("/fs/ram3/nbt-aa-bt-off");   /* nbt_knob: the NBT's Bluetooth audio for this iPhone back on */
+            unlink("/fs/ram3/nbt-cp-bt-wait");
             unlink("/fs/ram3/nbt-aa-phonecall");
             if (type == PHONE_BRIDGE) {
                 if (!stopping)

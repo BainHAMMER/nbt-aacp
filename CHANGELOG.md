@@ -18,6 +18,15 @@ Settings > About shows it for each slot.
   (Realtek's, not in the repository) comes from `local\wifi\` into the package. Host-tested
   (`src/wifi/test_wifi_host.c`, `src/carplay/test_mdns_host.c`, `src/carplay/test_wifi_link_host.c`);
   [docs/WIRELESS-LOCAL-WIFI.md](docs/WIRELESS-LOCAL-WIFI.md).
+- **Local wireless: CarPlay back when the iPhone returns after going out of range (car-tested 2026-12-15).** Before,
+  the car connected the iPhone once after the session, while it was still away, and the screen stayed at "Wireless:
+  waiting for the iPhone over Bluetooth". Now nbt_knob asks the car to connect it while nbt_carplay waits (15 s after a
+  session, then every 15 s). The connect asks for the right thing: BTDConnectAs takes one profile value (3 audio, as
+  iDrive's own reconnect sends; 1 telephone; 2 telephone 2), not the selection's bits, so audio only (selection 02)
+  had connected the iPhone as "telephone 2" without audio and the car opened no iAP for it. A connected telephone no
+  longer stops the audio request while nbt_carplay waits, and when the telephone comes back first the audio is asked
+  for 5 s later. When the audio comes back first and the iPhone does not start CarPlay, its telephone is connected
+  30 s later (not car-tested). Car 2026-12-15: back about 5 s after the iPhone returned.
 - **Log:** the iPhone's power update (`ae01`) is logged when it changes, for the sessions where the iPhone leaves USB
   right after authentication (JayJay #157). No change in behaviour.
 - **Coming back to the phone's picture after more than 5 s** (from a menu, the radio, the camera): the picture is there

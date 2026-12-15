@@ -72,6 +72,33 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
 7. The session ends as with the board (the AirPlay session over, 10 s without the screen stream), or when the access
    point goes down (stick unplugged). native_service starts the next nbt_carplay; nbt_wifi keeps the access point up
    in between.
+8. While nbt_carplay waits for the iPhone on the car's Bluetooth it writes `/fs/ram3/nbt-cp-bt-wait`, and nbt_knob
+   asks the car to connect the driver's phone (BTDConnectAs, as after every session): 60 s after it appeared at a
+   start (the car connects the phone itself first), 15 s after it once a session has ended, then every 15 s, unless
+   another phone is the car's telephone. knob.log: `[BT] nbt_carplay still waits for the iPhone on
+   the car's Bluetooth: connect it again`. Car 2026-12-15, before this: the iPhone went out of range during a session
+   (Maintain Bluetooth off, so it was disconnected from the car's Bluetooth); the one connect after the session went
+   out while it was still away, and when it came back nothing connected it: the screen stayed at "Wireless: waiting
+   for the iPhone over Bluetooth". With that build the repeated connect reached the iPhone, but as "telephone 2" and
+   without audio, so no iAP: BTDConnectAs takes one profile value, not the selection's bits (3 audio, as iDrive's own
+   reconnect in HmiMain3D sends; 2 telephone 2, seen in the car), and the iPhone's selection 02 (audio only) had been
+   sent as 02. Now audio (3) first, then the telephone the selection has (1, or 2 for telephone 2).
+   Then (selection 03) the iPhone came back and connected its telephone by itself, and each retry stopped at "a phone
+   is the car's telephone": no audio, no iAP. While nbt_carplay waits, a connected telephone no longer stops it: the
+   iPhone's audio (3) is connected, the telephone is left alone (the car's telephone status names no phone, so
+   whether it is the iPhone is not known). knob.log: `[BT] a phone is the car's telephone, but nbt_carplay waits for
+   ...: its audio connected (profile 3)`. A telephone that connects while nbt_carplay waits (the car's telephone status
+   comes as a notification) brings that 5 s later instead of at the next round: `[BT] a telephone connected while
+   nbt_carplay waits for the iPhone: its audio asked for in 5 s`. The other way round, the audio back first and the
+   iPhone not starting CarPlay: when `/dev/IAP1` opens, the telephone of the selection is connected 30 s later if no
+   phone is the car's telephone then and no CarPlay session holds the Bluetooth (`[BT] the iPhone's iAP channel
+   opened (its audio is up): its telephone looked at in 30 s`).
+   Car 2026-12-15 with all of this (selection 03): the requests while the iPhone was away were answered `05` / `ff`;
+   when it came back the round's audio request connected it (161.8 s), `/dev/IAP1` opened 0.7 s later, the telephone
+   request after it connected the telephone, and CarPlay ran again. Seen in the same logs, not proven: the byte before
+   the last of the phone's entry in the car's device list (54/00 fkt C10, knob.log `[BT] device list`) follows what is
+   connected: `99` nothing, `f9` audio, `9f` telephone, `ff` both (selection 03; `11` with the selection 00, `91` with
+   02 and nothing connected).
 
 ## Set up over the cable (no Bluetooth needed)
 
@@ -266,6 +293,10 @@ Not known yet:
 - Whether an iPhone that offers `iAPChannel` (newer iOS) sets up stream 130 here, and whether route guidance and
   calls work over either carrier in the car (not tried yet).
 - Whether a read of `/dev/IAP1` gives 0 when the iPhone's Bluetooth connection goes.
+- The repeated connect (step 8 of "How a session goes"): what the car does with a connect for a phone that is
+  connected already, how long it keeps looking for the phone after one request, what the answers `05` / `ff` mean,
+  whether searching every 15 s disturbs another phone's Bluetooth in the car, and the audio-first return without
+  CarPlay (the telephone 30 s later): not seen yet.
 - Whether refusing `/dev/IAP1` to BMW's iPod driver affects anything else of the car's Bluetooth (phone, audio): not
   checked.
 - Throughput: single frames at MCS 7 without aggregation (about 30 Mbit/s of air time; the screen stream needs up to

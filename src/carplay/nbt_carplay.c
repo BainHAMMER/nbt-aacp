@@ -374,6 +374,8 @@ static int wireless(struct iap2_carplay* cp)
 
 /* ---- local wireless: the USB Wi-Fi stick (nbt_wifi) and the car's Bluetooth ---- */
 
+#define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* nbt_knob: connect the driver's phone until we have it */
+
 /* the access point (nbt_wifi), mDNS, iAP2 over /dev/IAP1, then (the iPhone moved to Wi-Fi) until the AirPlay session
  * is over. 0 = an AirPlay session was. */
 static int wireless_local(struct iap2_carplay* cp)
@@ -433,12 +435,19 @@ static int wireless_local(struct iap2_carplay* cp)
     say("wireless: Wi-Fi \"%s\" (%s), channel %u, our address %s; head unit Bluetooth %s", up.ssid, devid,
         cp->channel, cp->address, g_opt.bt_id);
     /* the iPhone over the car's Bluetooth (iAP2 there first), or straight over Wi-Fi: an iPhone set up over the cable
-     * joins our network by itself and answers the connect request (cp_mdns.c); whichever comes first */
+     * joins our network by itself and answers the connect request (cp_mdns.c); whichever comes first.
+     * BT_WAIT_FLAG while we wait: nbt_knob asks the car to connect the iPhone again and again (car 2026-12-15: after
+     * the iPhone went out of range, the car's one connect after the session was answered while it was still away,
+     * and nothing connected it when it came back) */
+    flag_set(BT_WAIT_FLAG, 0);
     while (!g_stop && !airplay_sessions() && bt_open()) {
-        if (wifi_link_downs() != g_local_downs)
+        if (wifi_link_downs() != g_local_downs) {
+            flag_clear(BT_WAIT_FLAG);
             return 1;
+        }
         sleep_ms(1000);
     }
+    flag_clear(BT_WAIT_FLAG);
     if (g_stop)
         return 1;
     g_relay_up = 1;   /* watch(): the wireless session end */
