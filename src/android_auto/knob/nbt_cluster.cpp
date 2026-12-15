@@ -113,6 +113,13 @@ const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // hud-6wa-05 (set by hand, for HUD navigation kept on) maps ours as the HUD mirror's (g_xf), its line S,CX,CY if any.
 const char* const k6waHud05Flag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05";
 bool g_hud05 = false;
+// guidance-active (set by hand; BainHAMMER's F34 6WA + HUD with BMW's navigation off, discussion 69): the cluster
+// opens its guidance area, and the HUD's, only on NavStd's RG_GuidanceActive, 52/00 fkt 276 Status 01 to the cluster,
+// and closes them on 00. BMW's navigation sends it once at each change (01 at a route's start, 00 at its end); in his
+// car one 01 held across demo runs and iDrive's HUD setting till the 00. So 01 at our show, 00 at our hide unless
+// iDrive's navigation took over.
+const char* const kGuidanceFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/guidance-active";
+bool g_guidanceSent = false;
 
 nbt::most::Client g_most;
 
@@ -268,6 +275,16 @@ void hudGet(uint16_t fkt) {
     m.dst = g_hudDev; m.src = 0; m.fblock = kFb; m.inst = g_hudInst; m.fkt = fkt; m.opType = 1; m.hdrTag = 0xFFFFu;
     g_most.send(m);
     usleep(15000);
+}
+// RG_GuidanceActive as BainHAMMER sent it in his car (nbt_knob --send 0101,52,00,276,C,0,2,0,ffff,01, discussion 69)
+void guidanceActive(bool on) {
+    nbt::most::Msg m;
+    m.txType = 0; m.varTag = 2; m.varVal = 0;
+    m.dst = kKombi; m.src = 0; m.fblock = 0x52; m.inst = 0; m.fkt = 0x276; m.opType = 0xC; m.hdrTag = 0xFFFFu;
+    m.data.push_back(on ? 1 : 0);
+    g_most.send(m);
+    g_guidanceSent = on;
+    printf("[cluster] RG_GuidanceActive %d to the cluster (guidance-active)\n", on ? 1 : 0);
 }
 // track = remember the command so that its answer is not taken for the iDrive navigation drawing (onMsg only looks at
 // answers from the cluster's device, so a HUD copy on another device is not tracked: it would only hide iDrive answers)
@@ -1309,6 +1326,7 @@ int main(int argc, char** argv) {
         if (want && !shown) {
             printf("%9.3f [cluster] show (%s navigation active)\n", nowMs() / 1000.0, g_6wa ? "6WA" : "6WB");
             if (g_6wa) {
+                if (access(kGuidanceFlag, F_OK) == 0) guidanceActive(true);
                 clearInst(layout.drawA); clearInst(layout.drawB);
                 if (g_hud) {
                     clearInst(k6waHudA); clearInst(k6waHudB);
@@ -1529,12 +1547,13 @@ int main(int argc, char** argv) {
                     hide6wa(layout);
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
                     visible(layout.area, false);
+                    if (g_guidanceSent) guidanceActive(false);
                 } else {
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     visible(kBar, false); visible(kArea, false);
                 }
-            } else printf("[cluster] handing the cluster to the iDrive navigation\n");
+            } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
             shown = false;
         }
         usleep(250000);
@@ -1544,6 +1563,7 @@ int main(int argc, char** argv) {
             hide6wa(layout);
             if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
             visible(layout.area, false);
+            if (g_guidanceSent) guidanceActive(false);
         } else {
             clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);
             clearInst(kLanes); visible(kLanes, false); visible(kBar, false); visible(kArea, false);

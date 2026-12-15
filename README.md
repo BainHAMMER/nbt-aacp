@@ -290,6 +290,10 @@ moves and sizes it.
 the HUD shows the cluster's own arrow. With iDrive's HUD navigation kept on, `echo 0.66,58,45 > /var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-6wa-05`
 and a restart draw it at the HUD's size ([CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)).
 
+**6WA or its HUD shows nothing of ours, BMW's navigation off (test).** On an F34 ([discussion 69](../../discussions/69)) the
+cluster opens its guidance area only when BMW's navigation says a route is active. `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/guidance-active`
+makes the plug-in say so while it shows a route, and the opposite when it hides it ([CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)).
+
 **No music, but calls and navigation prompts work.** Some cars play nothing on the F3 source. Set **Audio source** to
 **F6** in the advanced settings and restart the head unit. F6 is a workaround: the sound may not come back after the
 parking display, and rear-seat entertainment does not get it. Seen so far on NBT\_B13322A; we are working on making F3
