@@ -336,13 +336,13 @@ RMC. Satellites, HDOP and the age are not in the car's data
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
 steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the GPS course) and its zero (while standing).
 It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
-`updates=`. That file is written when it was learned and when it changed (more than 1 % from what is kept, after 20 new
-stretches), never for a date alone; every drive measures it again, and the last confirmation is only in
+`updates=`. That file is written when it was learned and when it changed (more than 2 % from what is kept, after 20 new
+stretches more than 1 %), never for a date alone; every drive measures it again, and the last confirmation is only in
 `/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Advanced >
 Dead reckoning; "Reset dead reckoning learning" there makes it forget everything (`/fs/ram3/nbt-aa-dr-reset`). Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
 constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,
-then compared with the GPS (`dr accuracy:` in the status, the median of the last 16; the GPS's own few metres are in it;
+then compared with the GPS (`dr accuracy:` in the status, the median of the last 16 with the same calibration; the GPS's own few metres are in it;
 nothing of it goes to the iPhone). When the GPS was really gone, the log and the status say how far off the estimate was
 when it came back. A simulated good car: about 4 m after 500 m, 13 m after a tunnel of 1.2 km with a bend.
 

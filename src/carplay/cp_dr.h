@@ -71,7 +71,8 @@ struct dr {
      * the metres between it and the GPS (the GPS's own error is in them) */
     struct { int on; double lat, lon, heading, m; } shadow;
     double off[DR_CHECKS];                                    /* the last ones */
-    unsigned off_n;                                           /* so far */
+    unsigned off_n;                                           /* so far, with about this scale: */
+    double off_scale;
     double gone_off, gone_m;                                  /* the last time the GPS was really gone: m off, after m */
     unsigned gone_n;
 };
@@ -82,7 +83,8 @@ struct dr_out {
 
 void dr_init(struct dr* d, const struct dr_config* cfg);
 void dr_restore(struct dr* d, double scale, int sign);        /* learned on an earlier drive */
-/* worth keeping: learned for the first time, or after 20 paths more than 1 % from what is kept, or the sign changed. The
+/* worth keeping: learned for the first time, more than 2 % from what is kept, after 20 paths more than 1 %, or the sign
+ * changed (car 2026-12-15: learned in slow traffic 2.8 % too long, the next drive had only 10 to 19 paths). The
  * keeping is a write to the car's storage, so not for what is only the measurement's noise */
 int dr_save_due(const struct dr* d);
 void dr_saved(struct dr* d);                                  /* kept now */

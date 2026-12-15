@@ -122,8 +122,10 @@ static void scale_load(void)
     {
         struct dr* d = &g_loc.dr;
         const char* p = strstr(b, "\noffs=");
+        const char* s = strstr(b, "\nscale=");
         g_cal.confirmed = value(b, "confirmed");
-        p = p ? p + 6 : "";
+        d->off_scale = s ? atof(s + 7) : 0;
+        p = p && d->off_scale > 0 && fabs(d->off_scale - d->scale) <= 0.01 * d->scale ? p + 6 : "";
         while (d->off_n < DR_CHECKS && sscanf(p, "%lf", &d->off[d->off_n]) == 1) {
             ++d->off_n;
             p += strcspn(p, ",\n");

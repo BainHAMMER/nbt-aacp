@@ -46,7 +46,7 @@ int dr_save_due(const struct dr* d)
     if (!(d->scale > 0) || !d->sign)
         return 0;
     return !(d->saved_scale > 0) || d->sign != d->saved_sign ||
-           (d->measured && d->ratio_n >= SAVE_PATHS && fabs(d->scale - d->saved_scale) > 0.01 * d->saved_scale);
+           (d->measured && fabs(d->scale - d->saved_scale) > (d->ratio_n >= SAVE_PATHS ? 0.01 : 0.02) * d->saved_scale);
 }
 
 void dr_saved(struct dr* d)
@@ -229,6 +229,8 @@ static void add_ratio(struct dr* d, double v)
         return;
     d->scale = median;
     ++d->measured;
+    if (d->off_n && fabs(d->scale - d->off_scale) > 0.01 * d->off_scale)
+        d->off_n = d->shadow.on = 0;   /* the checks so far say how good another scale was */
 }
 
 /* the path from fix to fix against the ticks: the same speed at both ends, so a late fix is late at both */
@@ -319,6 +321,8 @@ static void compare(struct dr* d, long long at, double lat, double lon, double a
         a = d->shadow.lat;
         o = d->shadow.lon;
         move(&a, &o, d->shadow.heading, -ahead);
+        if (!d->off_n)
+            d->off_scale = d->scale;
         d->off[d->off_n++ % DR_CHECKS] = distance(a, o, lat, lon) * d->cfg.check_m / d->shadow.m;
         d->shadow.on = 0;
     }

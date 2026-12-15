@@ -550,8 +550,11 @@ static void accuracy(void)
     L.dr.scale = s.scale * 1.05;   /* 5 % too far: 25 m after 500 */
     L.dr.ratio_n = 0;
     L.dr.off_n = 0;
-    drive(&s, 60000, 20, 0, &k, &sent);
+    L.dr.shadow.on = 0;
+    drive(&s, 35000, 20, 0, &k, &sent);
     check("5 percent too far: 25 m", L.dr.off_n >= 1 && dr_off(&L.dr) > 18 && dr_off(&L.dr) < 35 && good < 12);
+    drive(&s, 60000, 20, 0, &k, &sent);
+    check("measured right again: its checks only", fabs(L.dr.scale / s.scale - 1) < 0.01 && L.dr.off_n >= 1 && dr_off(&L.dr) < 12);
 }
 
 static void missing_inputs(void)
@@ -679,10 +682,22 @@ static void keeping(void)
         check("4 percent in small steps: kept, a few times only", writes >= 2 && writes <= 4 && fabs(e.saved_scale / e.scale - 1) <= 0.0101);
         dr_init(&e, 0);
         dr_restore(&e, 0.0200, 1);
-        paths(&e, &t, &ticks, &lat, 0.0206, 15);
-        check("other tyres, 15 paths: in use, not kept yet", e.scale > 0.0204 && !dr_save_due(&e));
-        paths(&e, &t, &ticks, &lat, 0.0206, 8);
+        paths(&e, &t, &ticks, &lat, 0.0203, 15);
+        check("1.5 percent, 15 paths: in use, not kept yet", e.scale > 0.0202 && e.measured && !dr_save_due(&e));
+        paths(&e, &t, &ticks, &lat, 0.0203, 8);
         check("after 20: kept", dr_save_due(&e));
+        dr_init(&e, 0);
+        dr_restore(&e, 0.0101283, 1);   /* the car's, 2026-12-15: its next drive had 10 to 19 paths */
+        paths(&e, &t, &ticks, &lat, 0.0098530, 12);
+        check("2.8 percent too long: kept after the first 10", e.measured && dr_save_due(&e) && fabs(e.scale / 0.0098530 - 1) < 0.005);
+        e.off_n = 5;
+        e.off_scale = 0.0101283;
+        paths(&e, &t, &ticks, &lat, 0.0098530, 1);
+        check("another scale: the accuracy checks start again", e.off_n == 0);
+        e.off_n = 5;
+        e.off_scale = e.scale;
+        paths(&e, &t, &ticks, &lat, 0.0098530, 1);
+        check("the same scale: they stay", e.off_n == 5);
         dr_direction(&e, 1);
         dr_forget(&e);
         check("forgotten: from the start, the direction stays", e.scale == 0 && !e.sign && !e.saved_scale && dr_percent(&e) == 0 &&

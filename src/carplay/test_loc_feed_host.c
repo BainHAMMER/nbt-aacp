@@ -218,6 +218,24 @@ static void after_restart(void)   /* RAM empty, and the first version's file: no
     location_end();
 }
 
+static void slow_first(void)   /* the car's two drives of 2026-12-15: learned too long, then a drive with few paths */
+{
+    state_write("wheel-scale", "0.0101283 1\nlearned=1797353563\nchanged=0\nupdates=0\n", 50);
+    text_file("nbt-aa-dr", "state=ready\nscale=0.0101283\nconfirmed=0\noff=18.3\nchecks=3\noffs=20.3,18.3,19.5\n");
+    g_writes = 0;
+    g_car.scale = 0.0098530;
+    location_start();
+    drive(5, 0, 0, 1);
+    check("the checks from before are there", field(page(), "\nchecks=") == 3);
+    drive(150, 10, 0, 1);
+    check("12 to 15 paths: the better scale is kept", g_writes == 1 && fabs(atof(kept()) / 0.0098530 - 1) < 0.005 &&
+                                                         field(kept(), "\nupdates=") == 1 && field(kept(), "\nlearned=") == 1797353563);
+    drive(250, 10, 0, 1);
+    check("the accuracy is the better scale's", g_writes == 1 && field(page(), "\nchecks=") >= 2 && atof(strstr(page(), "\noff=") + 5) < 5);
+    location_end();
+    g_car.scale = 0.0101283;
+}
+
 static void reset_drive(void)
 {
     location_start();
@@ -270,7 +288,7 @@ static void rubbish(void)
 
 int main(int argc, char** argv)
 {
-    static void (*const runs[])(void) = {first_drive, later_drive, after_restart, reset_drive, reset_before, no_wheels, rubbish};
+    static void (*const runs[])(void) = {first_drive, later_drive, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish};
     const unsigned n = sizeof(runs) / sizeof(runs[0]);
     g_opt.state_dir = LOC_RAM "/kept";
     setenv("NBT_CAR_GPS", "1", 1);
