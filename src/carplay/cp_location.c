@@ -115,8 +115,10 @@ int loc_rmc(char* out, unsigned size, const struct loc_fix* f, int valid, long l
     coordinate(lo, sizeof(lo), f->lon_e7, 0);
     if (f->speed >= 0)
         snprintf(speed, sizeof(speed), "%.2f", f->speed * 1.94384449);
-    if (f->course >= 0)
-        snprintf(course, sizeof(course), "%.2f", f->course);
+    if (f->course >= 0) {   /* rounded in whole hundredths: 359.996 is 0.00, not 360.00 */
+        const unsigned c = (unsigned)(f->course * 100.0 + 0.5) % 36000u;
+        snprintf(course, sizeof(course), "%u.%02u", c / 100, c % 100);
+    }
     if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%s,%s,%s,,,", t, valid ? 'A' : 'V', la, lo, speed, course, d))
         return -1;
     return finish(out, size, at);

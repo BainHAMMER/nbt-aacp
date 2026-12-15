@@ -83,6 +83,16 @@ static void sentences(void)
     f.speed = f.course = 0;
     loc_rmc(b, sizeof(b), &f, 1, UTC);
     check("RMC: standing, facing north: known", strstr(b, ",W,0.00,0.00,151226,,,*") && checksum_ok(b));
+    {
+        static const struct { double course; const char* text; } c[] = {{359.994, ",0.00,359.99,"}, {359.995, ",0.00,0.00,"},
+            {359.9999, ",0.00,0.00,"}, {360, ",0.00,0.00,"}, {0.004, ",0.00,0.00,"}, {7.05, ",0.00,7.05,"}, {84.4, ",0.00,84.40,"}};
+        unsigned i;
+        for (i = 0; i < sizeof(c) / sizeof(c[0]); ++i) {
+            f.course = c[i].course;
+            loc_rmc(b, sizeof(b), &f, 1, UTC);
+            check("RMC: the course below 360", strstr(b, c[i].text) && !strstr(b, "360.00") && checksum_ok(b));
+        }
+    }
     f.lat_e7 = 479999999;   /* 59.999994 minutes */
     f.lon_e7 = 99999999;
     loc_gga(b, sizeof(b), &f, 1, UTC);
