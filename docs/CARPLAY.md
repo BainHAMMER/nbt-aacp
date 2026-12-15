@@ -338,7 +338,10 @@ stretches), never for a date alone; every drive measures it again, and the last 
 `/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. `/fs/ram3/nbt-aa-dr-reset` makes it
 forget everything. Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
-constants are `DR_DEFAULTS`. In a simulated tunnel of 1.2 km with a bend it ended 18 m off; a real car decides.
+constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,
+then compared with the GPS (`dr accuracy:` in the status, the median of the last 16; the GPS's own few metres are in it;
+nothing of it goes to the iPhone). When the GPS was really gone, the log and the status say how far off the estimate was
+when it came back. A simulated good car: about 4 m after 500 m, 13 m after a tunnel of 1.2 km with a bend.
 
 **On the car:** `cat /fs/ram3/nbt-aa-location-status`; in nbt_carplay's log `location:` lines (offered, asked with which
 components, the first sentence of each kind, stale and valid again), in nbt_knob's `[Motion]`. `NBT_LOCATION_TRACE=1` in

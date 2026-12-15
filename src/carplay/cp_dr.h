@@ -16,7 +16,7 @@
 enum { DR_RMC, DR_GGA_RMC, DR_ALL };            /* sentences between the whole seconds: RMC, GGA + RMC, all kinds */
 enum { DR_SPEED_WHEELS, DR_SPEED_GPS };         /* the speed in the RMC */
 enum { DR_FRONT, DR_REAR };                     /* axles; the rear one is used when both report */
-enum { DR_RATIOS = 32, DR_HISTORY = 128, DR_TURNS = 3 };
+enum { DR_RATIOS = 32, DR_HISTORY = 128, DR_TURNS = 3, DR_CHECKS = 16 };
 
 struct dr_config {
     int rate_hz;             /* positions a second while active: 2, 4 or 5 */
@@ -28,6 +28,7 @@ struct dr_config {
     double min_mps;          /* calibration and the GPS course only from this speed on */
     double steady_mps;       /* the speed at both ends of a measured path within this */
     double cal_path_m;
+    double check_m;          /* the accuracy check: followed this far by wheels and yaw alone, then compared */
     double max_m;            /* no further than this from the last fix ... */
     int max_ms;              /* ... and no longer than this */
 };
@@ -66,6 +67,13 @@ struct dr {
     long long fix_at;
     double fix_lat, fix_lon, fix_speed;
     double lat, lon, heading, since_m;
+    /* how good it is: while the GPS works, the same from one fix on without looking at the next ones; after check_m
+     * the metres between it and the GPS (the GPS's own error is in them) */
+    struct { int on; double lat, lon, heading, m; } shadow;
+    double off[DR_CHECKS];                                    /* the last ones */
+    unsigned off_n;                                           /* so far */
+    double gone_off, gone_m;                                  /* the last time the GPS was really gone: m off, after m */
+    unsigned gone_n;
 };
 
 struct dr_out {
@@ -88,6 +96,7 @@ void dr_yaw(struct dr* d, long long at, double deg_per_s);
 /* a new GPS fix: speed in m/s, course in degrees; both < 0 when not known. Best given once the wheels' telegrams up to
  * its time are in (they come through another file); the way driven since is added */
 void dr_fix(struct dr* d, long long at, double lat, double lon, double speed, double course);
+double dr_off(const struct dr* d);                            /* the median of the last checks, m; < 0 = none yet */
 int dr_percent(const struct dr* d);                           /* of the calibration; 100 = converged */
 int dr_ready(const struct dr* d, long long now, const char** why);
 void dr_position(const struct dr* d, long long now, struct dr_out* out);

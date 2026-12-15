@@ -439,15 +439,28 @@ static void dead_reckoning(void)
     if (fabs(L.dr.scale / s.scale - 1) > 0.01)
         printf("  scale %.7f, true %.7f\n", L.dr.scale, s.scale);
     check("the scale within 1 %", fabs(L.dr.scale / s.scale - 1) <= 0.01);
+    {
+        const unsigned n = L.dr.off_n;
+        int i;
+        for (i = 0; i < 10; ++i) {
+            drive(&s, 40000, 20, 0, &k, &sent);
+            drive(&s, 9000, 15, i & 1 ? -8 : 8, &k, &sent);
+        }
+        printf("  %u checks with the GPS: %.1f m off after 500 m\n", L.dr.off_n - n, dr_off(&L.dr));
+        check("the accuracy check: one every 500 m", L.dr.off_n - n >= 12 && L.dr.off_n - n <= 20);
+        check("a good car: a few metres", dr_off(&L.dr) > 0 && dr_off(&L.dr) < 12);
+        loc_report(&L, b, sizeof(b), s.t);
+        check("in the report", strstr(b, "dr accuracy: ") && strstr(b, " m off after 500 m, the median of the last 16 ("));
+    }
     check("with GPS: never dead reckoning", sent == 0 && dr_ready(&L.dr, s.t, 0) && L.state == LOC_FIX);
     loc_report(&L, b, sizeof(b), s.t);
     check("report: ready, no position in it", strstr(b, "dr: off (ready") && !strstr(b, "4811") && !strstr(b, "48.1"));
     s.no_gps = 1;   /* a tunnel with a bend */
-    drive(&s, 5000, 20, 0, &k, &sent);
+    drive(&s, 4800, 20, 0, &k, &sent);
     check("the first 5 s: still the GPS", sent == 0);
     before = sent;
-    drive(&s, 10000, 20, 3, &k, &sent);
-    check("then 2 a second, GGA on the whole ones", sent - before >= 28 && sent - before <= 31 && L.state == LOC_DR);
+    drive(&s, 10200, 20, 3, &k, &sent);
+    check("then 2 a second, GGA on the whole ones", sent - before >= 28 && sent - before <= 33 && L.state == LOC_DR);
     drive(&s, 45000, 20, 0, &k, &sent);
     from = off_m(&s);
     printf("  tunnel: %.0f m since the last fix, %.1f m off\n", L.dr.since_m, from);
@@ -461,6 +474,15 @@ static void dead_reckoning(void)
     s.no_yaw = s.no_gps = 0;
     drive(&s, 3000, 20, 0, &k, &sent);
     check("the GPS again", L.state == LOC_FIX);
+    check("the yaw was gone for a while: no comparison", L.dr.gone_n == 0);
+    drive(&s, 60000, 20, 0, &k, &sent);
+    s.no_gps = 1;
+    drive(&s, 40000, 20, 2, &k, &sent);
+    from = off_m(&s);
+    s.no_gps = 0;
+    drive(&s, 2000, 20, 0, &k, &sent);
+    printf("  another: %.1f m off, measured %.1f after %.0f m\n", from, L.dr.gone_off, L.dr.gone_m);
+    check("the GPS back: how far off it was", L.dr.gone_n == 1 && fabs(L.dr.gone_off - from) < 3 && L.dr.gone_m > 750 && L.dr.gone_m < 860);
     s.no_gps = 1;
     drive(&s, 650000, 20, 0, &k, &sent);
     check("10 km / 10 min at most", L.state == LOC_LOST && !dr_ready(&L.dr, s.t, &why) && !strcmp(why, "too far from the last fix"));
@@ -471,6 +493,26 @@ static void dead_reckoning(void)
     before = sent;
     drive(&s, 8000, 20, 0, &k, &sent);
     check("nobody asked: not sent", L.state == LOC_DR && sent == before);
+}
+
+/* a sensor that is wrong is seen by the check */
+static void accuracy(void)
+{
+    struct loc_link k;
+    struct sim s = car();
+    unsigned sent = 0;
+    double good;
+    loc_init(&L, 0);
+    memset(&k, 0, sizeof(k));
+    check("no check yet", dr_off(&L.dr) < 0);
+    learn(&s, &k, &sent);
+    drive(&s, 200000, 20, 0, &k, &sent);
+    good = dr_off(&L.dr);
+    L.dr.scale = s.scale * 1.05;   /* 5 % too far: 25 m after 500 */
+    L.dr.ratio_n = 0;
+    L.dr.off_n = 0;
+    drive(&s, 60000, 20, 0, &k, &sent);
+    check("5 percent too far: 25 m", L.dr.off_n >= 1 && dr_off(&L.dr) > 18 && dr_off(&L.dr) < 35 && good < 12);
 }
 
 static void missing_inputs(void)
@@ -641,6 +683,7 @@ int main(void)
     keeping();
     reverse();
     dead_reckoning();
+    accuracy();
     missing_inputs();
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;

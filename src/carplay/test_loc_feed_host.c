@@ -174,6 +174,8 @@ static void first_drive(void)
                                                             fabs(x / 0.0101283 - 1) < 0.01);
     check("its dates", RECENT(field(kept(), "\nlearned=")) && field(kept(), "\nchanged=") == 0 && field(kept(), "\nupdates=") == 0);
     drive(1500, 10, 0, 1);
+    printf("  off %.1f m after 500 m, %lld checks\n", atof(strstr(page(), "\noff=") ? strstr(page(), "\noff=") + 5 : "-1"), field(page(), "\nchecks="));
+    check("the accuracy check", field(page(), "\nchecks=") >= 20 && field(page(), "\noff_after=") == 500 && field(page(), "\noff=") >= 0);
     check("15 km more: confirmed, in RAM only", g_writes == 1 && RECENT(field(page(), "\nconfirmed=")) && !strstr(kept(), "confirmed"));
     location_end();
 }
@@ -182,17 +184,20 @@ static void later_drive(void)   /* the same car: nothing to write at all */
 {
     char b[1000];
     const long long c = field(page(), "\nconfirmed=");
+    const long long checks = field(page(), "\nchecks=");
     strcpy(b, kept());
     location_start();
     drive(5, 0, 0, 1);
     check("the next session: ready at once, the last confirmation still there", strstr(page(), "state=ready\n") && c > 0 &&
                                                                                      field(page(), "\nconfirmed=") == c);
+    check("the checks of the session before too", checks > 16 && field(page(), "\nchecks=") >= 16 && field(page(), "\nchecks=") <= checks);
     drive(600, 10, 0, 1);
     check("no write in a whole drive", g_writes == 0 && !strcmp(b, kept()));
     drive(20, 10, 0, 0);
     check("in a tunnel", strstr(page(), "state=active\n") != 0);
     drive(5, 10, 0, 1);
-    check("and out", strstr(page(), "state=ready\n") != 0);
+    check("and out: how far off, in the log too", strstr(page(), "state=ready\n") && field(page(), "\ngone_m=") > 150 && field(page(), "\ngone_off=") >= 0 &&
+                                                       strstr(g_said, "the GPS is back: dead reckoning was "));
     location_end();
 }
 

@@ -564,6 +564,11 @@ int loc_report(struct loc* l, char* out, unsigned size, long long now)
         put(out, size, &at, "dr: calibrating %d%%\n", dr_percent(&l->dr));
     else
         put(out, size, &at, "dr: off (%s)\n", why);
+    if (l->dr.off_n)
+        put(out, size, &at, "dr accuracy: %.1f m off after %.0f m, the median of the last %u (of %u checks with the GPS)\n",
+            dr_off(&l->dr), l->dr.cfg.check_m, l->dr.off_n < DR_CHECKS ? l->dr.off_n : (unsigned)DR_CHECKS, l->dr.off_n);
+    if (l->dr.gone_n)
+        put(out, size, &at, "dr without GPS: %.0f m off after %.0f m, the last time\n", l->dr.gone_off, l->dr.gone_m);
     l->win_at = now;
     l->win_fix = l->win_dr = l->win_wheels = l->speed.win = l->yaw.win = 0;
     memset(l->win_sent, 0, sizeof(l->win_sent));

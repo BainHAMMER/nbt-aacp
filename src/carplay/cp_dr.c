@@ -18,12 +18,14 @@ enum {
     INPUT_FRESH_MS = 1000,
     STILL_MS = 2000,          /* standing this long: the yaw rate is its zero */
     FIX_GAP_MS = 3000,        /* calibration: fixes further apart start again */
+    GONE_MS = 5000,           /* no fix for longer: the GPS was gone (cp_location.c, FRESH_MS) */
+    GONE_M = 50,
     BEND_MS = 20000,
     SAVE_PATHS = 20,
     TURNS = DR_TURNS
 };
 
-const struct dr_config DR_DEFAULTS = {2, 0, 1, DR_RMC, DR_SPEED_WHEELS, 5.0, 10, 5.0, 0.3, 100.0, 10000.0, 600000};
+const struct dr_config DR_DEFAULTS = {2, 0, 1, DR_RMC, DR_SPEED_WHEELS, 5.0, 10, 5.0, 0.3, 100.0, 500.0, 10000.0, 600000};
 
 void dr_init(struct dr* d, const struct dr_config* cfg)
 {
@@ -99,16 +101,20 @@ static int step(unsigned from, unsigned to)
     return s <= MAX_STEP ? (int)s : -1;
 }
 
-/* the position along the heading, without more than a step's distance */
+static void move(double* lat, double* lon, double heading, double m)
+{
+    *lat += m * cos(heading * RAD) / M_PER_DEG;
+    *lon += m * sin(heading * RAD) / (M_PER_DEG * cos(*lat * RAD));
+    if (*lon > 180.0)
+        *lon -= 360.0;
+    else if (*lon < -180.0)
+        *lon += 360.0;
+}
+
+/* the position along the heading */
 static void drive(struct dr* d, double m)
 {
-    const double h = d->heading * RAD;
-    d->lat += m * cos(h) / M_PER_DEG;
-    d->lon += m * sin(h) / (M_PER_DEG * cos(d->lat * RAD));
-    if (d->lon > 180.0)
-        d->lon -= 360.0;
-    else if (d->lon < -180.0)
-        d->lon += 360.0;
+    move(&d->lat, &d->lon, d->heading, m);
     d->since_m += fabs(m);
 }
 
@@ -139,7 +145,7 @@ void dr_wheels(struct dr* d, long long at, int axle, unsigned left, unsigned rig
     l = was.known ? step(was.left, left) : -1;
     r = was.known ? step(was.right, right) : -1;
     if (l < 0 || r < 0 || at - was.at > WHEEL_GAP_MS) {
-        d->pos_ok = d->seg.on = 0;   /* the distance since the last telegram is not known */
+        d->pos_ok = d->seg.on = d->shadow.on = 0;   /* the distance since the last telegram is not known */
         if (was.at)
             d->ticked_at = at;       /* it may have moved */
         l = r = 0;
@@ -153,6 +159,10 @@ void dr_wheels(struct dr* d, long long at, int axle, unsigned left, unsigned rig
     d->hist[d->hist_n++ % DR_HISTORY].ticks = d->ticks;
     if (d->pos_ok && d->scale > 0 && n > 0)
         drive(d, n * d->scale * (d->reverse ? -1 : 1));
+    if (d->shadow.on && d->scale > 0 && n > 0) {
+        move(&d->shadow.lat, &d->shadow.lon, d->shadow.heading, n * d->scale * (d->reverse ? -1 : 1));
+        d->shadow.m += n * d->scale;
+    }
 }
 
 /* the ticks and the turn at a time, between the telegrams around it; ticks -1 = before or after what is known */
@@ -184,8 +194,9 @@ void dr_yaw(struct dr* d, long long at, double deg_per_s)
         d->turn += t;
         if (d->sign)
             d->heading = wrap360(d->heading - t * d->sign);
+        d->shadow.heading -= t * d->sign;
     } else {
-        d->heading_ok = 0;
+        d->heading_ok = d->shadow.on = 0;
         d->bend.on = 0;
     }
     if (d->wheel_at && at - d->wheel_at < INPUT_FRESH_MS && at - d->moved_at > STILL_MS) {
@@ -276,9 +287,50 @@ static void check_yaw(struct dr* d, long long at, double turn, double speed, dou
     d->bend.turn = turn;
 }
 
+double dr_off(const struct dr* d)
+{
+    const unsigned n = d->off_n < DR_CHECKS ? d->off_n : DR_CHECKS;
+    double s[DR_CHECKS];
+    if (!n)
+        return -1;
+    memcpy(s, d->off, n * sizeof(s[0]));
+    qsort(s, n, sizeof(s[0]), by_value);
+    return s[n / 2];
+}
+
+/* a fix against what the wheels and the yaw say, ahead metres driven since it */
+static void compare(struct dr* d, long long at, double lat, double lon, double ahead)
+{
+    double a, o;
+    if (d->fix_known && at - d->fix_at > GONE_MS && d->since_m > GONE_M && d->pos_ok && d->heading_ok && d->scale > 0 &&
+        d->sign) {
+        a = d->lat;
+        o = d->lon;
+        move(&a, &o, d->heading, -ahead);
+        d->gone_off = distance(a, o, lat, lon);
+        d->gone_m = d->since_m;
+        ++d->gone_n;
+    }
+    if (!d->shadow.on)
+        return;
+    if (at - d->fix_at > FIX_GAP_MS || d->reverse)
+        d->shadow.on = 0;
+    else if (d->shadow.m >= d->cfg.check_m) {
+        a = d->shadow.lat;
+        o = d->shadow.lon;
+        move(&a, &o, d->shadow.heading, -ahead);
+        d->off[d->off_n++ % DR_CHECKS] = distance(a, o, lat, lon) * d->cfg.check_m / d->shadow.m;
+        d->shadow.on = 0;
+    }
+}
+
 void dr_fix(struct dr* d, long long at, double lat, double lon, double speed, double course)
 {
     double turn, ticks = ticks_at(d, at, &turn);
+    if (ticks >= 0)
+        compare(d, at, lat, lon, (d->ticks - ticks) * d->scale * (d->reverse ? -1 : 1));
+    else
+        d->shadow.on = 0;
     calibrate_wheels(d, at, ticks, lat, lon, speed);
     check_yaw(d, at, turn, speed, course);
     d->fix_known = 1;
@@ -298,6 +350,13 @@ void dr_fix(struct dr* d, long long at, double lat, double lon, double speed, do
         drive(d, speed * d->cfg.fix_lag_ms / 1000.0);
     if (ticks >= 0 && d->scale > 0)   /* driven between the fix and now */
         drive(d, (d->ticks - ticks) * d->scale * (d->reverse ? -1 : 1));
+    if (!d->shadow.on && d->scale > 0 && d->sign && ticks >= 0 && speed >= d->cfg.min_mps && course >= 0 && !d->reverse) {
+        d->shadow.on = 1;
+        d->shadow.lat = d->lat;
+        d->shadow.lon = d->lon;
+        d->shadow.heading = d->heading;
+        d->shadow.m = 0;
+    }
 }
 
 int dr_percent(const struct dr* d)

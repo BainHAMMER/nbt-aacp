@@ -57,8 +57,8 @@ static time_t g_mtime;
 static enum loc_state g_said;
 static struct {
     long long learned, changed, confirmed;   /* UTC seconds, 0 not known */
-    unsigned updates, measured;
-    char written[600];                       /* DR_FILE as it is */
+    unsigned updates, measured, gone;
+    char written[1000];                      /* DR_FILE as it is */
 } g_cal;
 
 int location_enabled(void)
@@ -101,7 +101,7 @@ static void scale_path(char* out, unsigned size)
 
 static void scale_load(void)
 {
-    char b[256], path[300];
+    char b[1000], path[300];
     struct stat st;
     double scale;
     int sign, n = state_read(SCALE_NAME, b, sizeof(b) - 1);
@@ -119,7 +119,22 @@ static void scale_load(void)
     if (!g_cal.learned && !stat(path, &st))   /* the first version's file has no dates: its own */
         g_cal.learned = (long long)st.st_mtime;
     if (text_read(DR_FILE, b, sizeof(b)) > 0)   /* an earlier session since the head unit's start */
+    {
+        struct dr* d = &g_loc.dr;
+        const char* p = strstr(b, "\noffs=");
         g_cal.confirmed = value(b, "confirmed");
+        p = p ? p + 6 : "";
+        while (d->off_n < DR_CHECKS && sscanf(p, "%lf", &d->off[d->off_n]) == 1) {
+            ++d->off_n;
+            p += strcspn(p, ",\n");
+            p += *p == ',';
+        }
+        if (d->off_n == DR_CHECKS && value(b, "checks") > DR_CHECKS)
+            d->off_n = (unsigned)(value(b, "checks") / DR_CHECKS * DR_CHECKS);   /* about as many, the oldest goes next */
+        d->gone_m = (double)value(b, "gone_m");
+        d->gone_off = (double)value(b, "gone_off");
+        g_cal.gone = d->gone_n = d->gone_m > 0;
+    }
     say("location: wheel scale %.7f m per tick, yaw sign %+d from an earlier drive, changed %u time(s)", scale, sign,
         g_cal.updates);
 }
@@ -145,7 +160,7 @@ static void scale_save(void)
 
 static void learning(long long now)
 {
-    char b[600], path[300];
+    char b[1000], path[300];
     const char* why = "";
     const struct dr* d = &g_loc.dr;
     /* a heading or a fix comes with the first metres driven: only a missing input is worth telling */
@@ -172,6 +187,19 @@ static void learning(long long now)
                  dr_percent(d) < 100 ? "learning" : g_loc.state == LOC_DR ? "active" : missing ? "waiting" : "ready",
                  missing ? why : "", dr_paths(d), d->cfg.min_ratios, dr_turns(d), DR_TURNS, d->scale, g_cal.learned,
                  g_cal.changed, g_cal.updates, g_cal.confirmed);
+    if (d->off_n && n > 0 && n < (int)sizeof(b)) {
+        unsigned i, k = d->off_n < DR_CHECKS ? d->off_n : DR_CHECKS;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "off=%.1f\noff_after=%.0f\nchecks=%u\noffs=", dr_off(d),
+                      d->cfg.check_m, d->off_n);
+        for (i = 0; i < k && n < (int)sizeof(b); ++i)   /* the oldest first */
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "%.1f%c", d->off[(d->off_n - k + i) % DR_CHECKS], i + 1 < k ? ',' : '\n');
+    }
+    if (d->gone_n && n > 0 && n < (int)sizeof(b))
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "gone_off=%.0f\ngone_m=%.0f\n", d->gone_off, d->gone_m);
+    if (d->gone_n != g_cal.gone) {
+        g_cal.gone = d->gone_n;
+        say("location: the GPS is back: dead reckoning was %.0f m off after %.0f m without it", d->gone_off, d->gone_m);
+    }
     if (n <= 0 || n >= (int)sizeof(b) || !strcmp(b, g_cal.written))
         return;
     strcpy(g_cal.written, b);
@@ -181,7 +209,7 @@ static void learning(long long now)
 
 static void status(long long now)
 {
-    char b[1200], *p, *e;
+    char b[1600], *p, *e;
     const int n = loc_report(&g_loc, b, sizeof(b), now);
     file_write(STATUS_FILE, b, (unsigned)n);
     chmod(STATUS_FILE, 0644);
