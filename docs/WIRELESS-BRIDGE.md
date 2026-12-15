@@ -7,8 +7,9 @@ Status (2026-11-24, in the car with an iPhone 15 Pro Max on iOS 17): wireless Ca
 iPhone, iAP2 over Bluetooth with the car's 2.0B authentication chip, the iPhone joining the board's access point,
 AirPlay, the picture (about 30 fps), touch / controller and sound (AAC-LC / Opus, below).
 
-Without a board: a USB Wi-Fi stick and the car's own Bluetooth, [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md) (2026-12-14,
-not car-tested); the board stays supported and comes first when both are plugged in.
+Without a board: a USB Wi-Fi stick and the car's own Bluetooth, [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)
+(car-tested 2026-12-15; needs the head unit coded `BTAS_IAP` = `aktiv`); the board stays supported and comes first
+when both are plugged in.
 
 The NBT does CarPlay itself, as with the cable (`nbt_carplay`: iAP2 with the car's own Apple authentication chip, the
 AirPlay receiver, picture, sound, controller). A small Linux board on the NBT's USB port does what the NBT cannot: the

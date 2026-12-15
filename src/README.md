@@ -44,7 +44,7 @@ settings, and the slots `slot-a/` and `slot-b/`, each a complete version) and `/
 | `libNbtAndroidAutoMain.so` | `idrive/aa_entry_plugin.cpp`, `idrive/nbt_image_abi.hpp`, `idrive/NbtAndroidAuto.xml`, `idrive/make_aa_entry_resources.py` | The plugin, in a slot. Links against two libraries from the head unit (see DEVELOPMENT.md). |
 | `libNbtAndroidAuto.so` | `idrive/aa_loader.c`, `idrive/NbtAndroidAuto.manifest` | The loader iDrive loads: picks the slot, the USB stick, the broken mark; no library named. |
 | `nbt_wifi` | `wifi/nbt_wifi.c` (main), `wifi/wifi_usb.c` (the stick), `wifi/wifi_ap.c` (access point, WPA2), `wifi/wifi_crypto.c`, `wifi/wifi_dhcp.c`, `wifi/wifi_link.c`, `wifi/wifi_conf.c`, `wifi/rtwn/` (the RTL8821AU code ported from FreeBSD, ISC / BSD-2-Clause) | Local wireless mode: [docs/WIRELESS-LOCAL-WIFI.md](../docs/WIRELESS-LOCAL-WIFI.md). Host test `wifi/test_wifi_host.c`. |
-| `nbt_iapgate` | `carplay/nbt_iapgate.c` | Local wireless mode: keeps iDrive's iPod handler off `/dev/IAP1`. |
+| `nbt_iapgate` | `carplay/nbt_iapgate.c` | Local wireless mode: keeps BMW's iPod driver (`io-fs-media`) off `/dev/IAP1`. |
 
 `android_auto/knob/ref/` is the MOST/DSI client and iDrive controller decoder from NBT-AAD (PolyForm Noncommercial,
 notices kept in every file), adapted to this NBT.

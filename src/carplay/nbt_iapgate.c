@@ -1,23 +1,23 @@
-/* nbt_iapgate: keeps iDrive's iPod handler away from the iPhone's Bluetooth iAP channel /dev/IAP1 while nbt_carplay
+/* nbt_iapgate: keeps BMW's iPod driver away from the iPhone's Bluetooth iAP channel /dev/IAP1 while nbt_carplay
  * runs wireless CarPlay over it (local wireless mode, docs/WIRELESS-LOCAL-WIFI.md).
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  * (license and the section 7 permission for the head unit's libraries: NOTICE.md, "GPLv3 parts")
  *
- * A resource manager registered in front of /dev/IAP1 (_RESMGR_FLAG_BEFORE: QNX asks it first, before BMW's
- * io-fs-media_BT that serves the device). Every open of /dev/IAP1 comes here first:
+ * A resource manager registered in front of /dev/IAP1 (_RESMGR_FLAG_BEFORE: QNX asks it first, before the car's
+ * server of the device). Every open of /dev/IAP1 comes here first:
  *   - from nbt_carplay (or a name given with --allow): ENOENT, so the open goes on to the next server for that path,
  *     the real device;
  *   - from a process whose name cannot be read: the same (never refused);
- *   - from anyone else (iDrive's iPod handler): EACCES, for opens that read or write; a stat / ls / access check
- *     (no access asked for) always goes on.
+ *   - from anyone else (BMW's iPod driver, io-fs-media -dipod with the serial transport): EACCES, for opens that read
+ *     or write; a stat / ls / access check (no access asked for) always goes on.
  * The client's name comes from /proc/<pid>/as (DCMD_PROC_MAPDEBUG_BASE). It never holds an open of its own. On SIGTERM
  * it detaches, and /dev/IAP1 is BMW's alone again. Started by native_service in local wireless mode before nbt_carplay
  * (an iPod handler that opened the channel before the gate keeps it until the iPhone reconnects).
  *
  * usage: nbt_iapgate [--allow NAME]...   (nbt_carplay and nbt_carplay_probe are always allowed)
- * Not car-tested: that iDrive opens /dev/IAP1 from a process of its own, and that refusing it does no harm to the
- * rest of the car's Bluetooth, are assumptions.
+ * Car 2026-12-15: io-fs-media opened /dev/IAP1 every few seconds and was refused each time, nbt_carplay was passed on
+ * and ran wireless CarPlay; the car's phone and Bluetooth audio were not checked for side effects.
  */
 #include <errno.h>
 #include <fcntl.h>

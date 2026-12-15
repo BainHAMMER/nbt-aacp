@@ -1,12 +1,14 @@
-/* nbt_carplay, local wireless mode (docs/WIRELESS-LOCAL-WIFI.md): iAP2 over the car's own Bluetooth. BMW's
- * io-fs-media_BT serves /dev/IAP1, the iAP channel of the iPhone paired with the car: its bytes are the iPhone's iAP2
- * link (what the bridge board's RFCOMM relay gave in board mode). nbt_iapgate keeps iDrive's iPod handler away from it.
+/* nbt_carplay, local wireless mode (docs/WIRELESS-LOCAL-WIFI.md): iAP2 over the car's own Bluetooth. /dev/IAP1 is the
+ * iAP channel of the iPhone connected to the car's Bluetooth; it exists only with BTAS_IAP coded aktiv in the head
+ * unit. BMW's iPod driver (io-fs-media -dipod, serial transport) opens it; nbt_iapgate keeps that driver away from it.
+ * Its bytes are the iPhone's iAP2 link (what the bridge board's RFCOMM relay gave in board mode).
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  * (license and the section 7 permission for the head unit's libraries: NOTICE.md, "GPLv3 parts")
  *
- * Not car-tested: that /dev/IAP1 carries the raw iAP2 stream and ends (read 0) when the iPhone's Bluetooth connection
- * goes is assumed. A reader thread fills a buffer, so no select()/readcond() support of BMW's server is needed.
+ * Car 2026-12-15: /dev/IAP1 carries the raw iAP2 stream (marker, link, identification, authentication, the Wi-Fi
+ * configuration). Not seen yet: that a read gives 0 when the iPhone's Bluetooth connection goes. A reader thread fills
+ * a buffer, so no select()/readcond() support of BMW's server is needed.
  * The head unit's own Bluetooth address (for the identification's Bluetooth transport) is in BMW's
  * /fs/sda1/opt/conn/bdaddr.txt (its format is not known here: the first 12 hex digits are taken), or NBT_BT_ADDRESS.
  */

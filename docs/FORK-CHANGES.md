@@ -162,11 +162,13 @@ The phone's playing / paused state comes from the session: a small NBT-AAD core 
 - **Wireless CarPlay (2026-11-24):** a Radxa ZERO 3W on the USB port (1d6b:0104) starts `nbt_carplay --wireless`;
   the board relays the iPhone's Bluetooth iAP2 and bridges its access point to the NBT; sound over Wi-Fi as AAC-LC /
   Opus (FAAD2, libopus) ([WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md)).
-- **Wireless CarPlay with a USB Wi-Fi stick (2026-12-14, not car-tested):** no board: a TP-Link Archer T2U Nano
-  (2357:011e, RTL8821AU) on the USB port makes the 5 GHz WPA2 access point (`nbt_wifi`, the chip's code ported from
-  FreeBSD's rtwn), iAP2 goes over the car's own Bluetooth (`/dev/IAP1`, `nbt_iapgate` keeps iDrive's iPod handler off
-  it), `nbt_carplay --wireless-local` does mDNS and the connect request itself. native_service switches modes as
-  devices come and go: a phone on USB, then the board, then the stick ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)).
+- **Wireless CarPlay with a USB Wi-Fi stick (2026-12-14, car-tested 2026-12-15):** no board: a TP-Link Archer T2U
+  AC600 (USB ID 2357:011e, RTL8821AU; other sticks need their driver ported) on the USB port makes the 5 GHz WPA2
+  access point (`nbt_wifi`, the chip's code ported from FreeBSD's rtwn), iAP2 goes over the car's own Bluetooth
+  (`/dev/IAP1`, `nbt_iapgate` keeps BMW's iPod driver off it), `nbt_carplay --wireless-local` does mDNS and the
+  connect request itself. Requires the head unit coding `BTAS_IAP` = `aktiv` (`scripts/nbt_read_coding.py` reads it).
+  native_service switches modes as devices come and go: a phone on USB, then the board, then the stick
+  ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)).
 - **Wireless CarPlay pause, next, previous:** while music plays, these keys drop the music already queued and what
   the iPhone still sends of the old track, so the change is heard when the key is pressed (wired unchanged).
 - **Service log:** native_service writes to `/fs/ram3/nbt-aa-native/native.log` (before: nowhere), also in the

@@ -50,8 +50,8 @@ Never: natp, io-nme, HmiMain3D, WalServer or any other stock process (docs/DEVEL
 
 **nbt_iapgate** (local wireless mode, docs/WIRELESS-LOCAL-WIFI.md) stops no process but **refuses stock processes the
 iPhone's Bluetooth iAP channel**: registered in front of `/dev/IAP1` (process manager, memory only), it answers an open
-from any process other than nbt_carplay with EACCES (iDrive's iPod handler then does not get the iPhone over
-Bluetooth); processes whose name cannot be read are let through. It runs only while the USB Wi-Fi stick is the mode;
+from any process other than nbt_carplay with EACCES (BMW's iPod driver, `io-fs-media`, then does not get the iPhone
+over Bluetooth; car 2026-12-15); processes whose name cannot be read are let through. It runs only while the USB Wi-Fi stick is the mode;
 stopped (or killed), `/dev/IAP1` is BMW's alone again.
 
 ## Outside our places
