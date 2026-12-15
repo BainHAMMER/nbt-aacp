@@ -62,7 +62,8 @@ namespace {
 //   0x8004 NextTurnEvent             {1 road, 2 turn_side, 3 event, 6 exit_angle}
 //   0x8005 NextTurnDistanceEvent     {1 distance_m, 3 display_distance_e3, 4 unit}
 // Maneuver type = androidx.car.app.navigation.model.Maneuver TYPE_*.
-// nav.state is written atomically (tmp + rename) whenever something changes; the file is small and in RAM.
+// nav.state is written atomically (tmp + rename) whenever something changes, and every 5 s while the phone guides
+// (nav_keep); the file is small and in RAM.
 enum NavMessage {
     kNavStatus = 0x8003,
     kNextTurnEvent = 0x8004,         // old phones
@@ -84,6 +85,7 @@ struct NavInfo {
     NavInfo() : status(0), type(0), unit(0), type2(-1), dist_m(-1), exit_angle(0), has_angle(false), seq(0) {}
 };
 NavInfo g_nav;
+pthread_mutex_t g_nav_mx = PTHREAD_MUTEX_INITIALIZER;   // nav_status: AASession's protocol thread; nav_keep: the main loop
 
 // ---- minimal protobuf reader (no generated code on the head unit) ----
 
@@ -259,8 +261,8 @@ void nav_write()
         rename("/fs/ram3/nbt-aa-native/nav.state.tmp", "/fs/ram3/nbt-aa-native/nav.state");
 }
 
-// AASession navigation callback: one message of the navigation status channel
-void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
+// one message of the navigation status channel
+void nav_update(uint16_t id, const uint8_t* b, size_t len)
 {
     long long x;
     const uint8_t* d;
@@ -378,6 +380,30 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
     printf("[NAV] msg 0x%04X status=%d type=%d angle=%lld dist=%lldm '%s' road='%s'\n", id, g_nav.status, g_nav.type,
            g_nav.has_angle ? g_nav.exit_angle : -1LL, g_nav.dist_m, g_nav.dist_text.c_str(), g_nav.road.c_str());
     nav_write();
+}
+
+// AASession navigation callback
+void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
+{
+    pthread_mutex_lock(&g_nav_mx);
+    nav_update(id, b, len);
+    pthread_mutex_unlock(&g_nav_mx);
+}
+
+// nbt_cluster shows the guidance only while nav.state is younger than 15 s, and the phone can say nothing for longer
+// while it guides (jacksonattwood, discussion 38, car 2026-12-15: 15 to 56 s with the guidance active; the arrow and
+// texts went off and came back with its next message): written again every 5 s while it guides, as cp_iap2.c does for
+// the iPhone. Called from the main loop.
+void nav_keep(long long now)
+{
+    static long long next = 0;
+    if (now < next)
+        return;
+    next = now + 5000;
+    pthread_mutex_lock(&g_nav_mx);
+    if (g_nav.status == 1 || g_nav.status == 3)
+        nav_write();
+    pthread_mutex_unlock(&g_nav_mx);
 }
 
 } // namespace
@@ -1027,6 +1053,8 @@ extern "C" int nbt_video_capture_run(nbt_capture_transfer transfer, void* contex
             session.postVideoFocus(true);
             printf("AA_FOCUS projection given back to the phone\n");
         }
+        if (c.live)
+            nav_keep(now_ms());
         if (!bye_until && c.live && now_ms() >= next_night_check) {
             next_night_check = now_ms() + 1000;
             const int n = car_night();
