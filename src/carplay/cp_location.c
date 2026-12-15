@@ -108,13 +108,16 @@ int loc_gga(char* out, unsigned size, const struct loc_fix* f, int quality, long
 
 int loc_rmc(char* out, unsigned size, const struct loc_fix* f, int valid, long long utc_ms)
 {
-    char t[40], d[40], la[24], lo[24];
+    char t[40], d[40], la[24], lo[24], speed[16] = "", course[16] = "";   /* not known: empty (0.00 would be north) */
     unsigned at = 0;
     clock_text(utc_ms, t, sizeof(t), d, sizeof(d));
     coordinate(la, sizeof(la), f->lat_e7, 1);
     coordinate(lo, sizeof(lo), f->lon_e7, 0);
-    if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%.2f,%.2f,%s,,,", t, valid ? 'A' : 'V', la, lo,
-            f->speed > 0 ? f->speed * 1.94384449 : 0.0, f->course > 0 ? f->course : 0.0, d))
+    if (f->speed >= 0)
+        snprintf(speed, sizeof(speed), "%.2f", f->speed * 1.94384449);
+    if (f->course >= 0)
+        snprintf(course, sizeof(course), "%.2f", f->course);
+    if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%s,%s,%s,,,", t, valid ? 'A' : 'V', la, lo, speed, course, d))
         return -1;
     return finish(out, size, at);
 }
@@ -468,7 +471,7 @@ unsigned loc_due(struct loc* l, struct loc_link* k, long long now, long long utc
     } else
         utc_ms -= utc_ms % 1000;   /* hhmmss.00 */
     if (st == LOC_LOST)
-        f.speed = 0;
+        f.speed = -1;
     else if (st == LOC_HELD)
         f.speed = ring_last(&l->speed)->v;
     else if (f.speed < 0 && loc_has_speed(l, now))

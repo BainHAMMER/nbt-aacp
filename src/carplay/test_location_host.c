@@ -79,7 +79,10 @@ static void sentences(void)
     f.has_alt = 0;
     loc_rmc(b, sizeof(b), &f, 0, UTC);
     check("RMC: V, south, west, speed and course not known",
-          strstr(b, ",V,3351.4071,S,15112.9178,W,0.00,0.00,151226,,,*") && checksum_ok(b));
+          strstr(b, ",V,3351.4071,S,15112.9178,W,,,151226,,,*") && checksum_ok(b));
+    f.speed = f.course = 0;
+    loc_rmc(b, sizeof(b), &f, 1, UTC);
+    check("RMC: standing, facing north: known", strstr(b, ",W,0.00,0.00,151226,,,*") && checksum_ok(b));
     f.lat_e7 = 479999999;   /* 59.999994 minutes */
     f.lon_e7 = 99999999;
     loc_gga(b, sizeof(b), &f, 1, UTC);
@@ -163,6 +166,17 @@ static void links(void)
     check("the yaw is old: no PAGCD", due(&a, 3000) == 2);
 }
 
+static void no_heading(void)   /* a car that gives no heading (and, before the first one, no speed either) */
+{
+    struct loc_link a;
+    loc_init(&L, 0);
+    fix_at(1000, "481173000 115166667 -1 0 0 0 0");
+    loc_start(&L, &a, LOC_RMC, 1000);
+    check("neither heading nor speed: both empty, not north", due(&a, 1000) == 2 && strstr(O[1], ",01131.0000,E,,,"));
+    loc_records(&L, "s 1500 13889\n");
+    check("the speed from the car", due(&a, 2000) == 2 && strstr(O[1], ",E,27.00,,"));
+}
+
 static void speeds(void)
 {
     struct loc_link a;
@@ -213,6 +227,7 @@ static void staleness(void)
     check("the last valid one, not valid", n == 2 && strstr(O[0], "4807.0380,N,01131.0000,E,0,00") && strstr(O[1], ",V,4807.0380"));
     n = due(&a, 8000);
     check("once a second", n == 2);
+    check("and its speed is not known", strstr(O[1], ",E,,84.40,") != 0);
     fix_at(9000, "481180000 115170000 13889 84400000 1 54540 1");
     n = due(&a, 9000);
     check("a fix again", n == 2 && strstr(O[0], "4807.0800,N") && strstr(O[1], ",A,"));
@@ -675,6 +690,7 @@ int main(void)
     lines();
     sentences();
     links();
+    no_heading();
     speeds();
     staleness();
     test_shift();

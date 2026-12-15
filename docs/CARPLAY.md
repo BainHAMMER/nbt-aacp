@@ -329,7 +329,8 @@ a manual gearbox says 15 in every gear (car 2026-12-15). **Heading:** iDrive 4 c
 plugin's line takes the number as degrees (Android Auto's behaviour, left as it is), up to 105 degrees wrong; nbt_carplay
 takes the number back out and scales it. It checks that against the way driven (straight pieces of 25 m, forwards) and
 changes to degrees or clockwise when those fit clearly better, or to the way driven when nothing fits; the status file's
-`heading:` line says which, and how far off it is. Satellites, HDOP and the age are not in the car's data
+`heading:` line says which, and how far off it is. A heading or speed that is not known is left empty in the
+RMC. Satellites, HDOP and the age are not in the car's data
 (08, 1.0). The time is the head unit's clock; the log says so when that is not set.
 
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
