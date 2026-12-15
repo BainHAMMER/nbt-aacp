@@ -65,7 +65,7 @@ static const uint8_t kSliTpl[2][10][96] = {
 
 
 static int sli_is_valid_speed(int v)
-{
+{   /* 140 stays: Poland's and Bulgaria's motorways (the rim speck that read 40/60/70 as 140 is rejected below) */
     static const int kValid[] = { 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140 };
     for (size_t i = 0; i < sizeof(kValid) / sizeof(kValid[0]); ++i)
         if (kValid[i] == v)
@@ -75,7 +75,8 @@ static int sli_is_valid_speed(int v)
 
 static int sli_is_red(int y, int u, int v)
 {
-    return y >= 30 && y <= 215 && v >= 152 && u <= 128 && (v - u) >= 36;
+    /* Google Maps thin 2-px red rings get 4:2:0 chroma-blended with the white pill background (v ~ 145..160) */
+    return y >= 28 && y <= 222 && v >= 144 && u <= 130 && (v - u) >= 26;
 }
 
 static int sli_is_white(int y, int u, int v)
@@ -231,11 +232,11 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     if (cx - rx < 2 || cx + rx >= w - 2 || cy - ry < 2 || cy + ry >= h - 1 || rx > 64 || ry > 64)
         return 0;
 
-    /* 1. Verify concentric red ring across 16 angles (check r * 0.85..0.97) and non-red outer surround (r * 1.24) */
+    /* 1. Verify concentric red ring across 16 angles (check r * 0.82..1.00 for thin Maps rings) and non-red outer surround (r * 1.24) */
     int red_hits = 0, outer_red = 0;
     for (int a = 0; a < 16; ++a) {
         int hit = 0;
-        for (int rf = 85; rf <= 97 && !hit; rf += 6) {
+        for (int rf = 82; rf <= 100 && !hit; rf += 4) {
             const int px = cx + (kSliCos16[a] * rx * rf) / (1024 * 100);
             const int py = cy + (kSliSin16[a] * ry * rf) / (1024 * 100);
             const int yv = yp[py * ystride + px];
@@ -255,7 +256,7 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
                 ++outer_red;
         }
     }
-    if (red_hits < 13 || outer_red > 5)
+    if (red_hits < 11 || outer_red > 5)
         return 0;
 
     /* 2. Inspect interior disc (|dx|/rx <= 0.68, |dy|/ry <= 0.68): must be white background + dark ink only */
@@ -313,6 +314,9 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
             --wr;
         while (wr > cx && yp[y * ystride + wr] < white_floor)
             --wr;
+        /* Step 1 px inside the white disc to clear any anti-aliased inner red rim */
+        wl += 1;
+        wr -= 1;
         if (wl >= wr)
             continue;
         for (int x = wl; x <= wr; ++x) {
@@ -422,6 +426,18 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
             by1[i] = t1;
         }
     }
+    /* Reject a stray left-rim speck masquerading as a leading '1' (which turned 40/60/70 into 140) */
+    if (nbox == 3) {
+        const int h0 = by1[0] - by0[0] + 1;
+        const int h1 = by1[1] - by0[1] + 1;
+        const int h2 = by1[2] - by0[2] + 1;
+        const int hmax = h1 > h2 ? h1 : h2;
+        if (h0 * 100 < hmax * 72 || bx0[0] <= ix0 + 2) {
+            bx0[0] = bx0[1]; bx1[0] = bx1[1]; by0[0] = by0[1]; by1[0] = by1[1];
+            bx0[1] = bx0[2]; bx1[1] = bx1[2]; by0[1] = by0[2]; by1[1] = by1[2];
+            nbox = 2;
+        }
+    }
 
     int value = 0, score_sum = 0, prev_d = 0;
     for (int i = 0; i < nbox; ++i) {
@@ -475,7 +491,7 @@ static int sli_analyze_yuv(const uint8_t* yp, int ystride, const uint8_t* up, co
     const int y_min = 24, y_max = act_h - 8;
     const int x_min = 12, x_max = w - 12;
 
-    for (int y = y_min; y < y_max; y += 3) {
+    for (int y = y_min; y < y_max; y += 2) {
         for (int x = x_min; x < x_max; x += 3) {
             if (best_ry > 0 && abs(x - best_cx) < best_ry && abs(y - best_cy) < best_ry)
                 continue;
@@ -499,7 +515,7 @@ static int sli_analyze_yuv(const uint8_t* yp, int ystride, const uint8_t* up, co
                    sli_is_red(yp[y_in * ystride + x], up[(y_in >> 1) * uvstride + (x >> 1)], vp[(y_in >> 1) * uvstride + (x >> 1)]))
                 ++y_in;
             const int rim = y_in - y_top;
-            if (rim < 2 || rim > 12)
+            if (rim < 1 || rim > 12)
                 continue;
             if (y_in + 3 >= act_h || !sli_is_white(yp[(y_in + 2) * ystride + x],
                                                    up[((y_in + 2) >> 1) * uvstride + (x >> 1)],
