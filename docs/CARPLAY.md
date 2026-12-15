@@ -354,7 +354,9 @@ debugging only and not for posting.
 **Does the iPhone use it?** Parked, with CarPlay connected and Apple Maps open: `echo 300 >
 /fs/ram3/nbt-aa-location-offset`. From then on the iPhone gets a position 300 m north of the car; a map that moves there
 is using ours, for every app, as iOS takes one position for all. `rm /fs/ram3/nbt-aa-location-offset` ends it, a reboot
-too. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
+too. **Dead reckoning without a tunnel:** `echo > /fs/ram3/nbt-aa-location-nogps` while driving: the car's GPS is ignored, so
+after 5 s the iPhone gets the estimated positions only. `rm` ends it (so does a reboot, and it ends by itself after 5
+minutes); then the log and iDrive's page say how far off it was. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
 `flip`) leaves the yaw rate out (or turns it round), to see what it does to the map. The offset only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
 `TEST`. Not with Waze reports: they would be 300 m off.
 

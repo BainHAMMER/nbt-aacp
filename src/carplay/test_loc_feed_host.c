@@ -201,6 +201,30 @@ static void later_drive(void)   /* the same car: nothing to write at all */
     location_end();
 }
 
+static void without_gps(void)   /* the test switch: as a tunnel, the lines still coming */
+{
+    char b[2000];
+    int n;
+    location_start();
+    drive(40, 10, 0, 1);
+    check("before the test", strstr(page(), "state=ready\n") != 0);
+    text_file("nbt-aa-location-nogps", "\n");
+    drive(25, 10, 0, 1);
+    check("the GPS ignored: dead reckoning", strstr(page(), "state=active\n") && strstr(g_said, "TEST: the car's GPS is ignored"));
+    n = file_read(LOC_RAM "/nbt-aa-location-status", b, sizeof(b) - 1);
+    b[n > 0 ? n : 0] = 0;
+    check("in the status", strstr(b, "gps: dead reckoning") && strstr(b, "TEST: the car's GPS is ignored for "));
+    unlink(LOC_RAM "/nbt-aa-location-nogps");
+    drive(5, 10, 0, 1);
+    check("removed: the GPS again, and how far off it was", strstr(page(), "state=ready\n") && strstr(g_said, "TEST over: the car's GPS is used again") &&
+                                                                field(page(), "\ngone_m=") > 200 && field(page(), "\ngone_off=") < 10);
+    text_file("nbt-aa-location-nogps", "\n");
+    drive(310, 10, 0, 1);
+    check("forgotten: over by itself after 5 minutes", access(LOC_RAM "/nbt-aa-location-nogps", F_OK) != 0 && strstr(page(), "state=ready\n"));
+    check("nothing written for it", g_writes == 0);
+    location_end();
+}
+
 static void after_restart(void)   /* RAM empty, and the first version's file: no dates in it */
 {
     unlink(LOC_RAM "/nbt-aa-dr");
@@ -288,7 +312,7 @@ static void rubbish(void)
 
 int main(int argc, char** argv)
 {
-    static void (*const runs[])(void) = {first_drive, later_drive, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish};
+    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish};
     const unsigned n = sizeof(runs) / sizeof(runs[0]);
     g_opt.state_dir = LOC_RAM "/kept";
     setenv("NBT_CAR_GPS", "1", 1);
@@ -298,6 +322,7 @@ int main(int argc, char** argv)
         unlink(LOC_RAM "/nbt-aa-gps");
         unlink(LOC_RAM "/nbt-aa-vehicle");
         unlink(LOC_RAM "/nbt-aa-motion");
+        unlink(LOC_RAM "/nbt-aa-location-nogps");
         runs[i]();
         check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "444"));
         printf("  run %d: %d checks\n", i, g_checks);
