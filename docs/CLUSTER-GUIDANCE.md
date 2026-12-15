@@ -94,8 +94,8 @@ part that is more than a road number (`ctext::preferStreet` in `cluster_text.hpp
 
 With `decoder.speedlimit` (opt-in, Features "Phone map speed limit": Off / Cluster and HUD / Cluster only / HUD only, the
 file's word `both` / `cluster` / `hud`, an empty file is both; Rainer Tok's, discussion 56) nbt_decoder writes the speed
-limit sign and alert badge it reads off the phone's map to `/fs/ram3/nbt-aa-speedlimit`, and while a route is guided they
-show where the word says. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
+limit sign and alert badge it reads off Waze's map to `/fs/ram3/nbt-aa-speedlimit`, and while the Waze reader guides
+(`src=screen`) they show where the word says. Waze's only: with the Waze arrows on, never for Apple Maps or Google Maps. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
 filled polygons after the arrow in its buffers, the sign at 115,34 and the alert at 115,56 (the arrow's box then ends at
 x 102). In the HUD: on a 6WB's (`hud.on`) as filled polygons after the arrow on its plane, the sign left of the arrow's
 box and the alert under it (x 9..45, y 34..98 of 176 x 116); in a 6WA's at 16,49 and 103,49 (also with `hud-6wa-05`), on

@@ -187,8 +187,9 @@ unsigned holdText(unsigned text) {
 //       off; 2026-12-14), Phone map speed limit: Off / Cluster and HUD / Cluster only / HUD only (page 60, a checkbox
 //       until 2026-12-15; decoder.speedlimit "both" / "cluster" / "hud", none = Off, the old checkbox's empty file is
 //       Cluster and HUD: nbt_decoder reads the navigation app's speed limit sign and alert badge off CarPlay's picture,
-//       or Android Auto's with the software decoder, while the file is there, and nbt_cluster shows them where its word
-//       says while a route is guided, live, Rainer Tok's; greyed out while the arrows are off; 2026-12-14),
+//       with the Waze arrows (Waze's only: none for Apple Maps or Google Maps, owner 2026-12-15) while the file is
+//       there, and nbt_cluster shows them where its word says while Waze is guided, live, Rainer Tok's; greyed out while
+//       the arrows or the Waze arrows are off; 2026-12-14),
 //       [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
@@ -340,11 +341,12 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
                     {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
-// checkboxes greyed out while another flag is there: "Steering wheel button shows Favourites first" while Bluetooth
-// is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster / HUD arrows are off
-struct Greyed { unsigned checkbox; Flag flag; };
-const Greyed kGreyed[]={{845,kFlagBtOn},{1133,kFlagNavOff},{2000,kFlagNavOff},{2003,kFlagNavOff},{2006,kFlagNavOff},
-                        {2009,kFlagNavOff},{2012,kFlagNavOff}};
+// checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
+// while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
+// HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15)
+struct Greyed { unsigned checkbox; Flag flag; bool set; };
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
+                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
@@ -1115,7 +1117,9 @@ public:
             }
         }
         for(int i=0;i<kGreyedCount;++i){
-            const int en=flagSet(kGreyed[i].flag)?0:1;
+            int en=1;   // greyed when any of its rows says so
+            for(int j=0;j<kGreyedCount;++j)
+                if(kGreyed[j].checkbox==kGreyed[i].checkbox&&flagSet(kGreyed[j].flag)==kGreyed[j].set)en=0;
             if(en!=shownGreyed[i]){
                 static bmw::Parcel* yes=new bmw::Parcel(true);
                 static bmw::Parcel* no=new bmw::Parcel(false);

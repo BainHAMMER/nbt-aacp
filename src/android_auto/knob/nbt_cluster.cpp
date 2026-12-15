@@ -23,8 +23,9 @@
 // A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display");
 // a street line shows a road's street name over its number only with nav-street-name ("Prefer street names to road
 // numbers"). The phone map's speed limit sign and alert badge (/fs/ram3/nbt-aa-speedlimit, nbt_decoder's) show only
-// with decoder.speedlimit ("Phone map speed limit: Cluster and HUD / Cluster only / HUD only", its word) and while a
-// route is guided (status=1).
+// with decoder.speedlimit ("Phone map speed limit: Cluster and HUD / Cluster only / HUD only", its word) and while the
+// Waze reader guides (status=1, src=screen): none with Apple Maps or Google Maps, whose own guidance is all they get
+// (owner 2026-12-15).
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -1332,7 +1333,7 @@ int main(int argc, char** argv) {
             const int big = n.type;                       // the current step, always (bar = its distance)
             const long long ang = n.hasAngle ? n.angle : -999;
             const int where = speedWhere();
-            if (where && n.status == 1 && !demo) readSpeed(n);   // only while a route is guided
+            if (where && n.status == 1 && n.screen && !demo) readSpeed(n);   // only while the Waze reader guides
             if (g_6wa) {
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 ? n.lanes : std::string();
                 const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag

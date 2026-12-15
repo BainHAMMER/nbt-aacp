@@ -32,10 +32,9 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav or decoder.speedlimit only (Advanced: "Show Waze arrows from the CarPlay
- *     picture", "Phone map speed limit (may differ from car's sign)", and the arrows not off: no cluster-nav-off),
- *     reads the navigation app's turn card, or its speed limit sign, off the picture ("the turn card read off the
- *     picture")
+ *   screen-nav: with decoder.screennav only (Features: "Show Waze arrows from the CarPlay picture", and the arrows
+ *     not off: no cluster-nav-off), reads Waze's turn card, and with decoder.speedlimit ("Phone map speed limit") its
+ *     speed limit sign, off the picture ("the turn card read off the picture")
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -1903,21 +1902,21 @@ static void layout_poll(void)
  * default) there is no CPU picture: the access unit of each key frame is handed over instead, and the thread decodes it
  * itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one
  * every second while decoder.screennav is there. The thread takes each one or every third (sn_gap_ms: near the turn
- * or to confirm a reading, else every third), and decodes none while another source guides and the sign is off.
+ * or to confirm a reading, else every third), and decodes none while another source guides.
  * Over a still picture (no new one for a second, for at most a minute; not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
  * distance down: sn_same), and is written on a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
  * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
  * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides.
  * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
  * the same thread reads them off the same pictures, with their chroma (copied only while the sign is on), into
- * /fs/ram3/nbt-aa-speedlimit for nbt_cluster. CarPlay's picture, or Android Auto's with the software decoder: with the
- * car's decoder an Android phone sends a key frame only at the session's start unless asked (Rainer, the same day), and
- * it is not asked. Nothing of it runs or is allocated without decoder.speedlimit. */
+ * /fs/ram3/nbt-aa-speedlimit for nbt_cluster. Only for Waze: with the reader on (CarPlay, decoder.screennav) and while
+ * no other source guides; Apple Maps and Google Maps, CarPlay's or Android Auto's, get their own guidance only (owner
+ * 2026-12-15). Nothing of it runs or is allocated without decoder.speedlimit. */
 #include "nbt_sli.h"
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 static struct {
     int on;                 /* decoder.screennav, CarPlay (settings_poll) */
-    int sign;               /* decoder.speedlimit, and CarPlay or the software decoder (settings_poll) */
+    int sign;               /* decoder.speedlimit with the reader on (settings_poll) */
     uint8_t* uv;            /* with the sign: the picture's U then V (uv_cap bytes, zeroed when allocated) */
     size_t uv_cap;
     int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y, uv and au are the thread's */
@@ -2075,8 +2074,8 @@ static void* sn_thread(void* arg)
         const int card = g_sn.on;
         pthread_mutex_unlock(&g_sn.lock);
         const long long t0 = now_us();
-        /* while Apple or Google Maps guide (sn_other) the card is not read: no decoding unless for the sign */
-        const int other = card && sn_other(), need = g_sn.uv || (card && !other);
+        /* while Apple or Google Maps guide (sn_other) neither the card nor the sign is read: no decoding */
+        const int other = card && sn_other(), need = card && !other;
         const int pic = need && (!g_sn.au_n || sn_decode() == 0);
         if (need && g_sn.au_n) {
             ++decoded;
@@ -2216,10 +2215,10 @@ static void settings_poll(long long now)
         say("screen-nav %s", sn_on ? "on" : "off");
     static int said;
     const int sign_flag = access(RT_DIR "/decoder.speedlimit", F_OK) == 0 && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
-    const int sign = sign_flag && (g_carplay || !g_opt.hw || g_hw.failed);
+    const int sign = sign_flag && sn_on;   /* Waze's only: Apple and Google Maps keep their own guidance */
     if (sign_flag && !sign && !said) {
         said = 1;
-        say("speed sign: no key frames from the phone, it needs CarPlay or the software decoder");
+        say("speed sign: only for Waze, with \"Show Waze arrows from the CarPlay picture\"");
     }
     if (sign != g_sn.sign)
         say("speed limit sign %s", sign ? "on" : "off");
