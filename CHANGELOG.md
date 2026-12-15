@@ -6,6 +6,16 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **The car's GPS in CarPlay (car-tested 2026-12-15, cable and wireless; a real tunnel not yet):** Features > "Use the car's GPS in CarPlay / Android Auto" (was "... for
+  Android Auto", the same flag `car-gps-on`, still off by default, after a reboot) now also offers the iPhone the car's
+  position over iAP2, wired and wireless (on one link of a session only, as iOS binds it to the first that offers it,
+  DiPlay PR #157): GGA and RMC once a second, the car's speed (`$PASCD`), and, where the car's
+  MOST bus has wheel counters and a yaw rate, `$PAGCD` and dead reckoning while the GPS is lost. Whatever the car does not
+  give is left out; `/fs/ram3/nbt-aa-location-status` says what was found. Advanced > Dead reckoning shows the learning, its
+  dates and how far off it is, and resets it. Off: CarPlay's bytes as before. Android Auto's
+  part is unchanged. Host-tested (`src/carplay/test_location_host.c`, `src/carplay/test_iap2_location_host.c`,
+  `src/idrive/test_vehicle_feed_host.cpp`, `src/android_auto/knob/test_motion_feed_host.cpp`);
+  [docs/CARPLAY.md](docs/CARPLAY.md#the-cars-gps).
 - **Wireless CarPlay with a USB Wi-Fi stick, no board (car-tested 2026-12-15):** with a TP-Link Archer T2U AC600
   (USB ID 2357:011e, RTL8821AU; the only stick supported so far, others need their driver ported) on the NBT's USB
   port, `nbt_wifi` makes the access point (5 GHz, channel 36, WPA2) and the iPhone, paired with the car's own

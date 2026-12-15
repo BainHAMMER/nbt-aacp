@@ -7,6 +7,7 @@
 #define NBT_CARPLAY_CP_H
 
 #include <stddef.h>
+#include "cp_location.h"
 
 /* ---- cp_util.c: log, time, bytes, random, files ---- */
 
@@ -250,6 +251,17 @@ void bt_close(void);
 int bt_ended(void);
 int bt_head_unit_address(unsigned char m[6]);            /* BMW's bdaddr.txt (or NBT_BT_ADDRESS): 0, -1 */
 int hex12(const char* s, unsigned char m[6]);            /* the first 12-hex-digit run in s as a MAC address */
+
+/* ---- cp_loc_feed.c: the car's position for the iPhone (NBT_CAR_GPS=1; docs/CARPLAY.md, "The car's GPS") ---- */
+
+void location_start(void);                               /* reads the switch; off: every call below does nothing */
+void location_end(void);
+void location_poll(void);                                /* the car's files, every 200 ms at most */
+int location_enabled(void);
+int location_offers(void);                               /* LOC_PASCD | LOC_PAGCD: what the car gives right now */
+void location_request(struct loc_link* k, unsigned kinds);
+int location_wait(const struct loc_link* k, int max_ms); /* ms to this link's next sentence, at most max_ms */
+unsigned location_due(const char* link, struct loc_link* k, char out[LOC_MAX][LOC_SENTENCE]);
 
 /* ---- cp_input.c: nbt_knob's key lines ---- */
 

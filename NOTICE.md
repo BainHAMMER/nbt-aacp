@@ -104,6 +104,13 @@ The CarPlay protocol knowledge in `src/carplay/` (USB, iAP2, AirPlay messages, k
 bits) follows xcertplay (<https://github.com/shilapi/xcertplay>, GPL-3.0), which was read as the reference; no Kotlin
 code is included.
 
+## ChairPlay, DiPlay, BimmerGestalt
+
+Facts used for the car's position in CarPlay (`src/carplay/cp_location.c`, `cp_iap2.c`), read as documentation; no code was
+copied. ChairPlay (GPL-3.0): the form of the location sentences. DiPlay (<https://github.com/shihabal3amri/DiPlay>), pull
+request 157: iOS takes an accessory's location on one iAP2 link only. BimmerGestalt
+(<https://github.com/BimmerGestalt/AndroidAutoIdrive>): iDrive 4 counts the heading 0 to 255, counter-clockwise.
+
 ## DejaVu fonts
 
 `src/android_auto/decoder/nbt_panel_font.h` and `src/android_auto/decoder/nbt_notice.font` hold glyph bitmaps
@@ -172,6 +179,8 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - its speed limit sign reader `src/android_auto/decoder/nbt_sli.h`, Copyright (C) 2026 Rainer Tok, who also offers it
   under the MIT license (`GPL-3.0-only OR MIT`); its Roboto digit templates, see [Roboto](#roboto)
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
+- the car's position for CarPlay: `src/idrive/vehicle_feed.hpp`, `src/idrive/dr_page.hpp`, `src/android_auto/knob/motion_feed.hpp` and their tests
+  (`cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` as all of `src/carplay/`)
 - local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` and
   `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)), `scripts/wifi_deps.py`, and
   `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
