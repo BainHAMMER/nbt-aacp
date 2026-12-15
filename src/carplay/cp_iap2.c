@@ -358,8 +358,10 @@ static void start_control(struct link* l)
         /* 1000 mA for the iPhone; 500 with carplay.500ma (Advanced: "Charge iPhone with 500 mA"): on some cars the
          * iPhone left USB 25 to 142 ms after the 1000 mA offer and came back at full speed, every connection (JayJay
          * #157, #162, discussion 62); offered 500 mA it stayed (cFyt's F10, JayJay #35, 2026-12-14). Only what the
-         * iPhone is told it may draw: the port itself is not limited */
-        at = prm_u16(b, 0, 0, access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/carplay.500ma", F_OK) == 0 ? 500 : 1000);
+         * iPhone is told it may draw: the port itself is not limited. Logged as JayJay3071's build logs it */
+        const unsigned ma = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/carplay.500ma", F_OK) == 0 ? 500 : 1000;
+        say("%s: power: the iPhone may draw %u mA", l->name, ma);
+        at = prm_u16(b, 0, 0, ma);
         at = prm_u8(b, at, 1, 1);      /* charging */
         csm_send(l, 0xae03, b, at);
     }
