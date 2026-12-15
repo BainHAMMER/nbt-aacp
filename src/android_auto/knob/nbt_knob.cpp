@@ -30,9 +30,10 @@
 //   fkt C30  0x80 = one step up, 0x7e = one step down, 0x7f = no step (also sent with every press)
 //   fkt C31  01 pressed, 00 released
 // Startup NEXT (user 2026-11-17: once per start, Android Auto skipped to the next song; knob.log of that boot showed one
-// WHEEL_UP ~30-60 s after start with nobody touching the roller): the first C30 after nbt_knob starts is a status
-// report, not a turn, and is only taken as the baseline now; and only 0x80 / 0x7e count as one step (before, any value
-// above / below 0x7f did). The raw value is logged.
+// WHEEL_UP ~30-60 s after start with nobody touching the roller): only 0x80 / 0x7e count as one step (before, any value
+// above / below 0x7f did). That status report is ff, 40-90 s after start, in every tester's knob.log we have (2026-12-15).
+// The raw value is logged. The first C30 is no longer skipped as a baseline: in two logs it was a real turn (7e;
+// discussion 71, and jacksonattwood's in discussion 58, where the cluster then showed the HMI's empty list).
 // Phone list (user 2026-11-17: the roller also skipped songs while scrolling the contact list opened with the steering
 // wheel phone button). Car trace 2026-11-17: the phone button = 15/02 fkt 400 (01 pressed, 00 released); nothing on MOST
 // marks the list closing. So after the phone button the roller stays with iDrive until it has been still for
@@ -360,12 +361,6 @@ void onWheel(const nbt::most::View& m, void*) {
     // the same message once per HMI receiver, ~1 ms apart: take the first copy only
     if (m.fkt == g_wheelLastFkt && v == g_wheelLastVal && t - g_wheelLastMs < 40) return;
     g_wheelLastFkt = m.fkt; g_wheelLastVal = v; g_wheelLastMs = t;
-    static bool seenC30 = false;
-    if (m.fkt == 0xC30 && !seenC30) {
-        seenC30 = true;
-        printf("[Wheel] first roller status %02x after start: baseline only, no key\n", v);
-        return;
-    }
     if (nowMs() < g_listUntil) {                                         // scrolling iDrive's phone list
         if (m.fkt == 0xC30) g_listUntil = nowMs() + g_listHoldMs;
         printf("[Wheel] %s %02x: phone list open, not for the phone\n", m.fkt == 0xC30 ? "roller" : "push", v);
