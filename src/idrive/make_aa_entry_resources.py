@@ -132,6 +132,9 @@ GERMAN = {
     # Logging (Advanced, page 56, user 2026-12-07): the row and title, the note on the * (the checkbox's text is in the XML)
     162: 'Protokollierung',
     163: '* Gilt nach einem Neustart',
+    204: 'Koppelnavigation',
+    205: 'Koppelnavigation neu anlernen',
+    206: 'Koppelnavigation neu anlernen?',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -245,6 +248,10 @@ ENGLISH = {
     # Logging (Advanced, page 56, user 2026-12-07): the row and title, the note on the * (the checkbox's text is in the XML)
     162: 'Logging',
     163: '* Applies after a reboot',
+    # Dead reckoning (Advanced, pages 61 and 62, user 2026-12-15)
+    204: 'Dead reckoning',
+    205: 'Reset dead reckoning learning',
+    206: 'Reset dead reckoning learning?',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122

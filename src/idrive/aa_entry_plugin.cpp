@@ -27,6 +27,7 @@
 #include "nbt_image_abi.hpp"
 #include "pdc_state.hpp"
 #include "vehicle_feed.hpp"
+#include "dr_page.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -208,7 +209,7 @@ unsigned holdText(unsigned text) {
 //       CarPlay / Android Auto: MEDIA, TEL (its text by the ticks; page 50, 2026-12-06 / 2026-12-08: [ ] MEDIA opens
 //       current music app (media-to-phone), [ ] TEL opens Phone app when no telephone in iDrive (tel-to-carplay),
 //       [ ] NAV opens current navigation app (nav-to-phone): the key opens the phone's own app, nbt_knob; see redirectJump),
-//       Logging (page 56, user 2026-12-07: see "Logging" below; the last row before the checkboxes, user 2026-12-07),
+//       Dead reckoning (page 61, user 2026-12-15: see kDrState; greyed out while the car's GPS is off), Logging (page 56, user 2026-12-07: see "Logging" below; the last row before the checkboxes, user 2026-12-07),
 //       [ ] Steering wheel button shows Favourites first (favourites-first:
 //       in the CarPlay-only call mode the PHONE key shows the iPhone's favourites first in the cluster; greyed out while
 //       Bluetooth is kept, user 2026-12-06), [ ] BMW app in ... opens button 8 (bmw-to-fav8: the car's
@@ -347,7 +348,8 @@ const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15)
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
 const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
-                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true}};
+                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true},
+                        {3100,kFlagCarGps,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
@@ -461,6 +463,16 @@ const unsigned kSlotNo=1055;
 // Free text, English only. Read at each focus of the page and after each tick, nothing in the background.
 const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097}, kLogModel[4]={1098,1099,1100,1101};
 const char* const kLogActive="/fs/ram3/nbt-aa-logging";
+// Advanced > Dead reckoning (page 61, user 2026-12-15): what CarPlay's location learned of the car's wheels and yaw rate,
+// or how far the learning is (dr_page.hpp), read every 500 ms while the page has the focus; "Reset dead reckoning
+// learning" (page 62 asks): the kept file goes, and a running nbt_carplay forgets it too (kDrReset; without one the
+// request waits for the next session, where it changes nothing more). "Reset values" leaves it alone: it is measured, not
+// a setting.
+const unsigned kDrState=61, kDrLine=3110, kDrModel=3120, kDrButton=3130, kDrYes=3136, kDrNo=3138;
+const char* const kDrRam="/fs/ram3/nbt-aa-dr";
+const char* const kDrReset="/fs/ram3/nbt-aa-dr-reset";
+const char* const kDrKept="carplay/wheel-scale";           // in the package
+const char* const kDrLive="/fs/ram3/nbt-aa-location-status";   // nbt_carplay, every 10 s while it runs
 const long long kLogLimit=20LL*1024*1024;   // native_service's LOG_LIMIT
 // the session logs and the bytes of one logs folder (missing: nothing)
 void logCount(const char* dir,int* sessions,long long* bytes) {
@@ -1048,21 +1060,22 @@ public:
     bmw::PluginApp* app;
     bool stopping, polling, running;
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging,
-                                                 // 128 features, 256 compatibility)
+                                                 // 128 features, 256 compatibility, 512 dead reckoning)
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
+    char shownDr[drpage::kLines][drpage::kWidth]; int shownDrReset;   // page 61's lines as last set (-1: not yet)
     char shownStep[160]; int shownStepping;   // page 13's session stage (showStep): -1 not shown yet
     long window; unsigned holds; long lastSideHold, lastAutoHold; long long lastSideHoldMs, lastHoldMs, lastFocusMs, lastBoxMs;
     Checker checker;
     Verifier verifier;
     RedirectCheck redirectCheck;
-    BackTo backAdvanced, backAbout;   // to page 42 (after Reset / Reboot: No / selection), 52 (after a slot's No)
+    BackTo backAdvanced, backAbout, backDr;   // to page 42 (after Reset / Reboot: No / selection), 52 (after a slot's No)
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
     Entry():app(0),stopping(false),polling(false),running(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
-            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
-        checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this;
+            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
+        checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
@@ -1169,6 +1182,37 @@ public:
             app->setProperty(kListenButton,kPropEnabled,en?*yes:*no);
             shownListenEnabled=en;
         }
+        if(menuMask&512)drModels(force);
+    }
+    // a small text file whole, "" without one
+    static void smallText(const char* path,char* out,size_t size) {
+        const int fd=open(path,O_RDONLY);
+        const ssize_t n=fd>=0?read(fd,out,size-1):-1;
+        if(fd>=0)close(fd);
+        out[n>0?n:0]=0;
+    }
+    // Dead reckoning: its lines, each only when it changed (see kDrState)
+    void drModels(bool force) {
+        char ram[1200],kept[300],path[128],line[drpage::kLines][drpage::kWidth];
+        struct stat st;
+        const bool live=stat(kDrLive,&st)==0&&time(0)-st.st_mtime<=30;
+        smallText(kDrRam,ram,sizeof(ram));
+        pkgPath(kDrKept,path,sizeof(path));
+        smallText(path,kept,sizeof(kept));
+        const double keptAt=stat(path,&st)==0?(double)st.st_mtime:0;
+        const int reset=drpage::lines(ram,kept,keptAt,live,line)?1:0;
+        static bmw::Parcel* yes=new bmw::Parcel(true);
+        static bmw::Parcel* no=new bmw::Parcel(false);
+        force=force||shownDrReset<0;
+        for(int i=0;i<drpage::kLines;++i){
+            if(!force&&!strcmp(line[i],shownDr[i]))continue;
+            app->updateModel(kDrModel+i,line[i]);
+            if(force||!line[i][0]!=!shownDr[i][0])app->setProperty(kDrLine+i,kPropVisible,line[i][0]?*yes:*no);
+            strcpy(shownDr[i],line[i]);
+            if(line[i][0])plog(line[i],live?1:0);
+        }
+        if(force||reset!=shownDrReset)app->setProperty(kDrButton,kPropEnabled,reset?*yes:*no);
+        shownDrReset=reset;
     }
     // the hold state's view at its focus: full screen, with or without a session (user 2026-12-04: the page without a
     // session looked different in normal view; one look for every status). The hidden flag cleared either way, so
@@ -1319,6 +1363,24 @@ public:
         plog(line[1],0);
         plog(line[2],0);
         plog(line[3],0);
+    }
+    static bool drFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,512,"dead reckoning focus"); }
+    // page 62: Yes = what was learned goes, in a running session too; both back to page 61
+    static bool drYes(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        char path[128];
+        touch(kDrReset);   // first: a running nbt_carplay then writes nothing of it again
+        pkgPath(kDrKept,path,sizeof(path));unlink(path);
+        unlink(kDrRam);
+        plog("dead reckoning: what was learned is reset",0);
+        e->backDr.go(300);
+        return true;
+    }
+    static bool drNo(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        plog("dead reckoning reset: no",0);
+        e->backDr.go(300);
+        return true;
     }
     // a checkbox (raAction): flip its flag, tick it as the flag now says (one press per 300 ms)
     static bool boxAction(void* self,const bmw::Parcel&) {
@@ -3198,7 +3260,7 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(name),p,c);
     entry.app=app;entry.stopping=false;entry.polling=false;entry.checker.e=&entry;entry.checker.pending=false;entry.verifier.e=&entry;entry.verifier.pending=false;
     entry.focusMask=entry.visibleMask=0;
-    entry.backAdvanced.app=app;entry.backAbout.app=app;
+    entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;
     entry.target.app=app;entry.target.e=&entry;entry.target.active=false;
     bmw::ActionDelegate onSettings={&entry,&Entry::settingsFocus};
     bmw::ActionDelegate onAdvanced={&entry,&Entry::advancedFocus};
@@ -3246,6 +3308,10 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kSlotNo,onSlotNo);
     bmw::ActionDelegate onLogging={&entry,&Entry::loggingFocus};
     app->addHandler(kLogState,kFocus,onLogging);
+    bmw::ActionDelegate onDr={&entry,&Entry::drFocus},onDrYes={&entry,&Entry::drYes},onDrNo={&entry,&Entry::drNo};
+    app->addHandler(kDrState,kFocus,onDr);
+    app->addHandler(kDrYes,onDrYes);
+    app->addHandler(kDrNo,onDrNo);
     for(unsigned i=0;i<kHoldCount;++i){
         bmw::ActionDelegate onHold={&entry.slots[i],&Entry::holdFocus};
         bmw::ActionDelegate onHoldVisible={&entry.slots[i],&Entry::holdVisibility};
@@ -3288,7 +3354,7 @@ void destroy(bmw::IPluginApp* p) {
     g_cds.unsubscribe();
     g_cds.app=0;
     entry.checker.e=0;entry.verifier.e=0;entry.redirectCheck.e=0;entry.keyWatch.e=0;
-    entry.backAdvanced.app=0;entry.backAbout.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
+    entry.backAdvanced.app=0;entry.backAbout.app=0;entry.backDr.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
     bmw::PluginApp* app=reinterpret_cast<bmw::PluginApp*>(p);
     // BMW's PluginApp::~PluginApp() only calls deactivate() in state 2 (active) and skips stop(); call stop()
     // explicitly so PluginAppHandler drains and dispatcher->unregister() always runs (no-op if already stopped).

@@ -11,7 +11,8 @@ Settings > About shows it for each slot.
   position over iAP2, wired and wireless (on one link of a session only, as iOS binds it to the first that offers it,
   DiPlay PR #157): GGA and RMC once a second, the car's speed (`$PASCD`), and, where the car's
   MOST bus has wheel counters and a yaw rate, `$PAGCD` and dead reckoning while the GPS is lost. Whatever the car does not
-  give is left out; `/fs/ram3/nbt-aa-location-status` says what was found. Off: CarPlay's bytes as before. Android Auto's
+  give is left out; `/fs/ram3/nbt-aa-location-status` says what was found. Advanced > Dead reckoning shows the learning, its
+  dates and how far off it is, and resets it. Off: CarPlay's bytes as before. Android Auto's
   part is unchanged. Host-tested (`src/carplay/test_location_host.c`, `src/carplay/test_iap2_location_host.c`,
   `src/idrive/test_vehicle_feed_host.cpp`, `src/android_auto/knob/test_motion_feed_host.cpp`);
   [docs/CARPLAY.md](docs/CARPLAY.md#the-cars-gps).

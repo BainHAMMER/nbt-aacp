@@ -335,8 +335,8 @@ steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the 
 It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
 `updates=`. That file is written when it was learned and when it changed (more than 1 % from what is kept, after 20 new
 stretches), never for a date alone; every drive measures it again, and the last confirmation is only in
-`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. `/fs/ram3/nbt-aa-dr-reset` makes it
-forget everything. Positions from it are sent only while the GPS is stale **and** both inputs are there
+`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Advanced >
+Dead reckoning; "Reset dead reckoning learning" there makes it forget everything (`/fs/ram3/nbt-aa-dr-reset`). Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
 constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,
 then compared with the GPS (`dr accuracy:` in the status, the median of the last 16; the GPS's own few metres are in it;
@@ -413,7 +413,7 @@ than the data, references that expand without end); the build line is in its hea
 timing, dead reckoning on simulated drives. `src/carplay/test_iap2_location_host.c` plays the iPhone on each kind of iAP2
 link: with the setting off every byte as before the feature, with it on the identification, requests, stops, one link
 apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.c` drives the files with a simulated car and counts the writes to the storage.
-`src/idrive/test_vehicle_feed_host.cpp` and
+`src/idrive/test_dr_page_host.cpp` checks the page's lines. `src/idrive/test_vehicle_feed_host.cpp` and
 `src/android_auto/knob/test_motion_feed_host.cpp` check the two files' writers.
 
 ## Notes
