@@ -26,6 +26,7 @@
 // TextID(unsigned) = ID(id, 0x28) (libCoreFramework.A.so); focusEvent/parentId are known to this HmiMain3D.
 #include "nbt_image_abi.hpp"
 #include "pdc_state.hpp"
+#include "vehicle_feed.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -193,7 +194,7 @@ unsigned holdText(unsigned text) {
 //       [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
-//       [ ] Use the car's GPS for Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
+//       [ ] Use the car's GPS in CarPlay / Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
 //       Rainer Tok's; 2026-12-14), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
 //       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
@@ -711,11 +712,20 @@ void cdsLog(const char* name,const char* file,const bmw::BasicString<unsigned sh
     if(fd>=0){size_t l=strlen(text);text[l]='\n';write(fd,text,l+1);close(fd);}
 }
 volatile int g_gear=-1;   // the last driving.gear number (pdc_state.hpp), -1 not known yet
+// for CarPlay's location, only with car-gps-on (g_gpsOn, CdsSubscribe): vehicle_feed.hpp
+bool g_gpsOn=false;
+vfeed::Feed g_vehicle;
+void vehicleFile(){
+    char b[800];const size_t n=vfeed::text(g_vehicle,b,sizeof(b));
+    const int fd=open("/fs/ram3/nbt-aa-vehicle.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd>=0){write(fd,b,n);close(fd);rename("/fs/ram3/nbt-aa-vehicle.new","/fs/ram3/nbt-aa-vehicle");}
+}
 bool onGear(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);
     char text[160];cdsText(v,text,sizeof(text));
     const int g=carNumber(text);
     if(g>=0)g_gear=g;
+    if(g_gpsOn){vfeed::gear(g_vehicle,g,now_ms());vehicleFile();}
     return true;
 }
 // Night mode (user 2026-11-17: Waze stayed white at night): the core advertises the NIGHT_MODE sensor but nothing fed it,
@@ -890,6 +900,15 @@ const char* const kTripNames[]={"driving.averageConsumption","driving.averageSpe
 const int kTrips=sizeof(kTripNames)/sizeof(kTripNames[0]);
 char g_trip[kTrips][160];
 bool g_tripLogged[kTrips];
+// the number after "key": in a CDS value
+bool cdsNum(const char* t,const char* key,double* v){
+    char k[32];const int n=snprintf(k,sizeof(k),"\"%s\":",key);
+    const char* p=strstr(t,k);
+    char* e;
+    if(!p)return false;
+    *v=strtod(p+n,&e);
+    return e!=p+n;
+}
 template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
     cdsText(v,g_trip[I],sizeof(g_trip[I]));
     if(!g_tripLogged[I]){
@@ -902,28 +921,23 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
         if(g_trip[i][0])n+=snprintf(buf+n,sizeof(buf)-n,"%s %s\n",kTripNames[i],g_trip[i]);
     int fd=open("/fs/ram3/nbt-aa-trip.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd>=0){write(fd,buf,n);close(fd);rename("/fs/ram3/nbt-aa-trip.new","/fs/ram3/nbt-aa-trip");}
+    if(I==6&&g_gpsOn){   // driving.speedActual
+        double s;
+        if(cdsNum(g_trip[6],"speedActual",&s)&&vfeed::speed(g_vehicle,s,now_ms()))vehicleFile();
+    }
     return true;
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
     &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
-// The car's GPS for Android Auto (Features "Use the car's GPS for Android Auto *", car-gps-on; Rainer Tok's, discussion
+// The car's GPS (Features "Use the car's GPS in CarPlay / Android Auto *", car-gps-on; Rainer Tok's, discussion
 // 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
 // boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,
 // become one line in /fs/ram3/nbt-aa-gps at each change (gpsLine), which the Android Auto session gives the phone as the
-// car's location (aa_video_capture.cpp). Never logged. His findings, not checked here: the position comes in degrees or,
+// car's location (aa_video_capture.cpp) and nbt_carplay the iPhone (cp_loc_feed.c; it also gets the speeds, the gear and
+// when the line was written: nbt-aa-vehicle, vehicle_feed.hpp). Never logged. His findings, not checked here: the position comes in degrees or,
 // on some NBT software, in WGS84 32-bit units (degrees x 2^32 / 360); the heading counts counter-clockwise (90 = west).
 const char* const kGpsNames[]={"navigation.GPSPosition","navigation.GPSExtendedInfo"};
 char g_gps[2][160];
-bool g_gpsOn=false;
-// the number after "key": in a CDS value
-bool cdsNum(const char* t,const char* key,double* v){
-    char k[32];const int n=snprintf(k,sizeof(k),"\"%s\":",key);
-    const char* p=strstr(t,k);
-    char* e;
-    if(!p)return false;
-    *v=strtod(p+n,&e);
-    return e!=p+n;
-}
 long gpsRound(double x){return (long)(x<0?x-0.5:x+0.5);}
 // "latE7 lonE7 speed(mm/s, -1 unknown) bearingE6 hasBearing altitude(cm) hasAltitude", false without a position (none,
 // out of range or 0 / 0)
@@ -943,10 +957,24 @@ template<int I> bool onGps(void*,const bmw::BasicString<unsigned short>& v){
     cdsText(v,g_gps[I],sizeof(g_gps[I]));
     char line[96];
     const int fd=gpsLine(g_gps[0],g_gps[1],g_trip[6]/*driving.speedActual*/,line,sizeof(line))?open("/fs/ram3/nbt-aa-gps.new",O_WRONLY|O_CREAT|O_TRUNC,0644):-1;
-    if(fd>=0){write(fd,line,strlen(line));close(fd);rename("/fs/ram3/nbt-aa-gps.new","/fs/ram3/nbt-aa-gps");}   // whole, as onTrip
+    if(fd>=0){write(fd,line,strlen(line));close(fd);rename("/fs/ram3/nbt-aa-gps.new","/fs/ram3/nbt-aa-gps");   // whole, as onTrip
+        vfeed::gps(g_vehicle,now_ms());vehicleFile();}
     return true;
 }
 bool (*const kGpsFns[2])(void*,const bmw::BasicString<unsigned short>&)={&onGps<0>,&onGps<1>};
+// once, 30 s after the subscription: which of the car data the location uses answered (names only, never a position)
+class CdsGpsReport : public bmw::Runnable {
+public:
+    void run() {
+        if(g_stopping)return;
+        char t[240];
+        snprintf(t,sizeof(t),"car GPS: navigation.GPSPosition %s, navigation.GPSExtendedInfo %s, driving.speedActual %s, driving.gear %s",
+                 g_gps[0][0]?"available":"NOT available",g_gps[1][0]?"available":"NOT available",
+                 g_trip[6][0]?"available":"NOT available",g_gear>=0?"available":"NOT available");
+        plog(t,0);
+    }
+};
+CdsGpsReport g_gpsReport;
 class CdsSubscribe : public bmw::Runnable {
 public:
     bmw::PluginApp* app;
@@ -958,6 +986,7 @@ public:
         bmw::BasicString<char> kp("driving.keyPosition"),hd("hmi.display");
         bmw::CdsDelegate dg={app,&onGear},dp={app,&onPdc},dd={app,&onHeadlights},dc={app,&onCallInfo};
         bmw::CdsDelegate dk={app,&onKeyPosition},dh={app,&onHmiDisplay};
+        g_gpsOn=flagSet(kFlagCarGps);   // before the handlers: the first values may come at once
         app->cdsAddPropertyChangedEventHandler(g,0,dg);
         app->cdsAddPropertyChangedEventHandler(p,0,dp);
         app->cdsAddPropertyChangedEventHandler(d,0,dd);
@@ -969,13 +998,13 @@ public:
             bmw::CdsDelegate dt={app,kTripFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
-        g_gpsOn=flagSet(kFlagCarGps);
         for(int i=0;g_gpsOn&&i<2;++i){
             bmw::BasicString<char> t(kGpsNames[i]);
             bmw::CdsDelegate dt={app,kGpsFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
         registered=true;
+        if(g_gpsOn)app->post(&g_gpsReport,30000);
         plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display and the trip computer registered",0);
         if(g_gpsOn)plog("CDS handlers for the car's GPS registered (car-gps-on)",0);
     }
