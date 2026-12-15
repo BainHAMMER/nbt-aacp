@@ -2060,13 +2060,14 @@ static void* sn_thread(void* arg)
 {
     (void)arg;
     struct sched_param sp;
-    int policy, same = 0, full = 0, reads = 0, keys = 0;
+    int policy, same = 0, full = 0, reads = 0, keys = 0, decoded = 0;
     if (pthread_getschedparam(pthread_self(), &policy, &sp) == 0 && sp.sched_priority > 8) {   /* below iDrive: above */
         sp.sched_priority = 8;
         pthread_setschedparam(pthread_self(), policy, &sp);
     }
     static struct sn_result r, last, shown;   /* zeroed: one thread */
-    long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0;
+    long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0, bytes = 0, max_bytes = 0;
+    long long cpu_since = 0;
     for (;;) {
         pthread_mutex_lock(&g_sn.lock);
         while (!g_sn.busy)
@@ -2077,6 +2078,11 @@ static void* sn_thread(void* arg)
         /* while Apple or Google Maps guide (sn_other) the card is not read: no decoding unless for the sign */
         const int other = card && sn_other(), need = g_sn.uv || (card && !other);
         const int pic = need && (!g_sn.au_n || sn_decode() == 0);
+        if (need && g_sn.au_n) {
+            ++decoded;
+            bytes += (long long)g_sn.au_n;
+            max_bytes = (long long)g_sn.au_n > max_bytes ? (long long)g_sn.au_n : max_bytes;
+        }
         if (need && g_sn.au_n && !keys++)
             say("screen-nav: reading key frames (hardware decoding), the first %s in %lld us", pic ? "decoded" : "NOT decoded",
                 now_us() - t0);
@@ -2120,10 +2126,18 @@ static void* sn_thread(void* arg)
         max_us = us > max_us ? us : max_us;
         ++reads;
         if (now - since >= 60000) {
-            say("screen-nav: %d reads in %lld s, %lld us each, at most %lld", reads, (now - since) / 1000,
-                sum_us / reads, max_us);
+            /* for the tests only (owner 2026-12-15: out again after them): the thread's CPU time, not wall time, and
+             * the key frames' size */
+            struct timespec ts;
+            const long long cpu = clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) ? -1 : ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+            say("screen-nav: %d reads in %lld s, %lld us each, at most %lld; CPU %lld ms (%lld per mille of one CPU); "
+                "%d key frames decoded, %lld bytes each, at most %lld", reads, (now - since) / 1000, sum_us / reads,
+                max_us, cpu < 0 ? -1 : (cpu - cpu_since) / 1000, cpu < 0 ? -1 : (cpu - cpu_since) / (now - since),
+                decoded, decoded ? bytes / decoded : 0, max_bytes);
             since = now;
-            sum_us = max_us = reads = 0;
+            cpu_since = cpu;
+            sum_us = max_us = reads = decoded = 0;
+            bytes = max_bytes = 0;
         }
         g_sn.gap = sn_gap_ms(same == 1 || (g_sn.uv && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
                              shown.dist_m);   /* still busy: uv and g_sli are the thread's */
