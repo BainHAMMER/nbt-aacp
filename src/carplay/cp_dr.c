@@ -25,7 +25,7 @@ enum {
     TURNS = DR_TURNS
 };
 
-const struct dr_config DR_DEFAULTS = {2, 0, 1, DR_RMC, DR_SPEED_WHEELS, 5.0, 10, 5.0, 0.3, 100.0, 500.0, 10000.0, 600000};
+const struct dr_config DR_DEFAULTS = {2, 0, 6, DR_RMC, DR_SPEED_WHEELS, 5.0, 10, 5.0, 0.3, 100.0, 500.0, 10000.0, 600000};
 
 void dr_init(struct dr* d, const struct dr_config* cfg)
 {

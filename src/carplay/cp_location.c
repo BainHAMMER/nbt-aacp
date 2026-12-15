@@ -119,7 +119,8 @@ int loc_rmc(char* out, unsigned size, const struct loc_fix* f, int valid, long l
         const unsigned c = (unsigned)(f->course * 100.0 + 0.5) % 36000u;
         snprintf(course, sizeof(course), "%u.%02u", c / 100, c % 100);
     }
-    if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%s,%s,%s,,,", t, valid ? 'A' : 'V', la, lo, speed, course, d))
+    if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%s,%s,%s,,,%s", t, valid ? 'A' : 'V', la, lo, speed, course, d,
+            valid == LOC_ESTIMATED ? "E" : ""))
         return -1;
     return finish(out, size, at);
 }
@@ -484,7 +485,8 @@ unsigned loc_due(struct loc* l, struct loc_link* k, long long now, long long utc
         if (whole || c->sentences != DR_RMC)
             n = add(l, k, n, kind, loc_gga(out[n], LOC_SENTENCE, &f, st == LOC_LOST ? 0 : st == LOC_DR ? c->quality : 1,
                                            utc_ms), LOC_GGA);
-        n = add(l, k, n, kind, loc_rmc(out[n], LOC_SENTENCE, &f, st != LOC_LOST, utc_ms), LOC_RMC);
+        n = add(l, k, n, kind, loc_rmc(out[n], LOC_SENTENCE, &f, st == LOC_LOST ? LOC_VOID :
+                                       st == LOC_DR && c->quality == 6 ? LOC_ESTIMATED : LOC_VALID, utc_ms), LOC_RMC);
     }
     if (!whole && c->sentences != DR_ALL)
         return n;

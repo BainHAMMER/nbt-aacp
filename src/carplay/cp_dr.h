@@ -21,7 +21,7 @@ enum { DR_RATIOS = 32, DR_HISTORY = 128, DR_TURNS = 3, DR_CHECKS = 16 };
 struct dr_config {
     int rate_hz;             /* positions a second while active: 2, 4 or 5 */
     int fix_lag_ms;          /* how old the GPS position is when it arrives */
-    int quality;             /* GGA quality: 1 or 6 (estimated) */
+    int quality;             /* GGA quality: 6 = estimated (the RMC says so too), 1 = as a GPS fix */
     int sentences, rmc_speed;
     double spread_pct;
     int min_ratios;

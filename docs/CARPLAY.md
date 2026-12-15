@@ -319,7 +319,7 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 | --- | --- | --- |
 | valid | a GPS line at most 5 s old | `$GPGGA` quality 1, `$GPRMC` A |
 | valid, hardly moved | no new line, but by its speed the car drove at most 15 m since the last one, for up to 5 min; standing, as long as the wheel counters do not move either | the same position: a car's GPS that reports changes only may be silent at a red light |
-| dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, see below |
+| dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, marked so (GGA quality 6, RMC mode E), see below |
 | lost | older | the last valid position with quality 0 / V |
 
 `$PASCD` (the speed, component 4) and `$PAGCD` (the yaw rate, component 5) go out whenever asked for and known, also

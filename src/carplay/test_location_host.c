@@ -486,7 +486,21 @@ static void dead_reckoning(void)
     before = sent;
     drive(&s, 10200, 20, 3, &k, &sent);
     check("then 2 a second, GGA on the whole ones", sent - before >= 28 && sent - before <= 33 && L.state == LOC_DR);
-    drive(&s, 45000, 20, 0, &k, &sent);
+    {   /* the iPhone is told that it is an estimate */
+        int i, gga = 0, rmc = 0, other = 0;
+        unsigned n, j;
+        for (i = 0; i < 4; ++i) {
+            drive(&s, 480, 20, 0, &k, &sent);
+            n = loc_due(&L, &k, s.t + 500, UTC + s.t, O, K);
+            for (j = 0; j < n; ++j) {
+                gga += K[j] == LOC_GGA && strstr(O[j], ",E,6,08,") && checksum_ok(O[j]);
+                rmc += K[j] == LOC_RMC && strstr(O[j], ",A,") && strstr(O[j], ",,,E*") && checksum_ok(O[j]);
+                other += (K[j] == LOC_GGA && !strstr(O[j], ",E,6,")) || (K[j] == LOC_RMC && !strstr(O[j], ",,,E*"));
+            }
+        }
+        check("dead reckoning says estimated: GGA 6, RMC mode E", gga >= 1 && rmc >= 2 && !other);
+    }
+    drive(&s, 43000, 20, 0, &k, &sent);
     from = off_m(&s);
     printf("  tunnel: %.0f m since the last fix, %.1f m off\n", L.dr.since_m, from);
     check("1200 m on: within 3 %", L.dr.since_m > 1100 && from < 36);
