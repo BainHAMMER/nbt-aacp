@@ -323,7 +323,11 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 `$PASCD` (the speed, component 4) and `$PAGCD` (the yaw rate, component 5) go out whenever asked for and known, also
 without a fix. The speed comes from the car when it changes: without a change it counts as the same for 10 s while
 driving and without limit at 0. A gear not known is sent as R while the wheels turn backwards (626), else as D:
-a manual gearbox says 15 in every gear (car 2026-12-15). Satellites, HDOP and the age are not in the car's data
+a manual gearbox says 15 in every gear (car 2026-12-15). **Heading:** iDrive 4 counts it 0..255 for a whole turn, counter-clockwise (BimmerGestalt, `CarLocationProvider.kt`). The
+plugin's line takes the number as degrees (Android Auto's behaviour, left as it is), up to 105 degrees wrong; nbt_carplay
+takes the number back out and scales it. It checks that against the way driven (straight pieces of 25 m, forwards) and
+changes to degrees or clockwise when those fit clearly better, or to the way driven when nothing fits; the status file's
+`heading:` line says which, and how far off it is. Satellites, HDOP and the age are not in the car's data
 (08, 1.0). The time is the head unit's clock; the log says so when that is not set.
 
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
@@ -340,7 +344,8 @@ debugging only and not for posting.
 **Does the iPhone use it?** Parked, with CarPlay connected and Apple Maps open: `echo 300 >
 /fs/ram3/nbt-aa-location-offset`. From then on the iPhone gets a position 300 m north of the car; a map that moves there
 is using ours, for every app, as iOS takes one position for all. `rm /fs/ram3/nbt-aa-location-offset` ends it, a reboot
-too. It only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
+too. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
+`flip`) leaves the yaw rate out (or turns it round), to see what it does to the map. The offset only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
 `TEST`. Not with Waze reports: they would be 300 m off.
 
 ## The car's authentication chip

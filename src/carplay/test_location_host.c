@@ -268,6 +268,82 @@ static void test_shift(void)
     check("no speed known at all: no test", !loc_shifted(&L));
 }
 
+/* drives in the direction "to" for s seconds at 10 m/s, a line a second, the car's heading number by "how" */
+static void straight(double* lat, double* lon, long long* t, double to, int how, int s)
+{
+    char line[100];
+    while (s-- > 0) {
+        double n = how == LOC_H_256 ? floor(fmod(360 - to, 360) / 1.40625 + 0.5) : how == LOC_H_DEG ? fmod(360 - to, 360) :
+                   how == LOC_H_256_CW ? floor(to / 1.40625 + 0.5) : how == LOC_H_DEG_CW ? to : 77;
+        *t += 1000;
+        *lat += 10 * cos(to * M_PI / 180) / 111194.93;
+        *lon += 10 * sin(to * M_PI / 180) / (111194.93 * cos(*lat * M_PI / 180));
+        snprintf(line, sizeof(line), "%d %d 10000 %.0f 1 0 0", (int)(*lat * 1e7), (int)(*lon * 1e7),   /* as the plugin */
+                 n > 0 ? (360 - n) * 1e6 : 0);
+        fix_at(*t, line);
+    }
+}
+
+static int near(double a, double b, double by)
+{
+    const double d = fabs(fmod(a - b + 540, 360) - 180);
+    return d <= by;
+}
+
+static void headings(void)
+{
+    static const double ways[] = {90, 45, 180, 270, 315, 0, 135};
+    static const char* const names[] = {"0..255 counter-clockwise", "degrees counter-clockwise", "0..255 clockwise",
+                                        "degrees clockwise", "a number that means nothing"};
+    char b[1200], what[100];
+    int how;
+    unsigned i;
+    for (how = 0; how <= LOC_H_WAY; ++how) {
+        double lat = 44.4, lon = 26.1;
+        long long t = 1000;
+        loc_init(&L, 0);
+        straight(&lat, &lon, &t, 90, how, 12);
+        straight(&lat, &lon, &t, 45, how, 12);
+        if (how == LOC_H_WAY) {   /* it fits something by chance until enough directions were driven */
+            straight(&lat, &lon, &t, 200, how, 20);
+            straight(&lat, &lon, &t, 320, how, 20);
+        }
+        snprintf(what, sizeof(what), "heading, %s: found", names[how]);
+        check(what, L.heading == how);
+        for (i = 0; i < sizeof(ways) / sizeof(ways[0]); ++i) {
+            straight(&lat, &lon, &t, ways[i], how, 8);
+            snprintf(what, sizeof(what), "heading, %s: right at %.0f", names[how], ways[i]);
+            check(what, near(L.fix.course, ways[i], 1.5) && L.heading == how);
+        }
+    }
+    {   /* iDrive 4 from the first line on, before anything was driven */
+        double lat = 44.4, lon = 26.1;
+        long long t = 1000;
+        struct loc_link a;
+        loc_init(&L, 0);
+        straight(&lat, &lon, &t, 90, LOC_H_256, 1);
+        loc_start(&L, &a, LOC_RMC, t);
+        check("east, the car's 192: 90 in the RMC", due(&a, t) == 2 && strstr(O[1], ",90.00,"));
+        loc_report(&L, b, sizeof(b), t);
+        check("in the report", strstr(b, "heading: 90 (the car's number: 0..255 counter-clockwise)\n") != 0);
+        straight(&lat, &lon, &t, 90, LOC_H_256, 10);
+        loc_report(&L, b, sizeof(b), t);
+        check("checked in the report", strstr(b, "last straight driven 90, 0 off on average in 3 checks") != 0);
+        dr_direction(&L.dr, 1);   /* backwards: the positions go the other way */
+        straight(&lat, &lon, &t, 90, LOC_H_256, 20);
+        check("backwards: not checked", L.h_checks == 3);
+    }
+    loc_init(&L, 0);
+    loc_records(&L, "s 900 10000\ny 990 1500\n");
+    {
+        struct loc_link a;
+        L.gyro_sign = 0;
+        loc_start(&L, &a, LOC_PAGCD, 1000);
+        loc_records(&L, "y 1040 1500\n");
+        check("yaw off (a test): no PAGCD", due(&a, 1050) == 0);
+    }
+}
+
 /* ---- simulated drives ---- */
 
 struct sim {
@@ -499,6 +575,7 @@ int main(void)
     speeds();
     staleness();
     test_shift();
+    headings();
     wheels();
     reverse();
     dead_reckoning();

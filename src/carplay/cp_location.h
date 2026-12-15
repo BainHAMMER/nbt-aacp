@@ -23,6 +23,12 @@ enum { LOC_GYRO_DEG, LOC_GYRO_RAD, LOC_GYRO_MDEG };
  * its last fix (a car's GPS may send changes only: 4 minutes without a line while parked, car 2026-12-15); LOC_DR: dead reckoning; LOC_LOST: the last valid position, marked not valid */
 enum loc_state { LOC_NONE, LOC_FIX, LOC_HELD, LOC_DR, LOC_LOST };
 
+/* How the car counts its heading. iDrive 4: 0..255 for a turn, counter-clockwise (BimmerGestalt's CarLocationProvider.kt:
+ * "ID4's heading ranges from 0-255", x -1.40625); the plugin takes it as degrees counter-clockwise (its line is Android
+ * Auto's too and stays so), so the car's own number is taken back out of the line. Which one is right is checked against the
+ * way driven; LOC_H_WAY: none of them is, the way driven itself is sent */
+enum { LOC_H_256, LOC_H_DEG, LOC_H_256_CW, LOC_H_DEG_CW, LOC_H_WAY };
+
 struct loc_fix {
     int lat_e7, lon_e7;
     double speed, course;   /* m/s, degrees clockwise; < 0 not known */
@@ -55,6 +61,12 @@ struct loc {
     int fix_known;
     long long fix_at;
     double course;                 /* the last one known, < 0 none */
+    int heading;                   /* LOC_H_* in use */
+    int degrees;                   /* a heading above 255 came: not 0..255 */
+    double way;                    /* the direction driven, from the positions; < 0 not known */
+    double h_off[4], h_weight;     /* each way of counting: how far off the way driven, recent ones more */
+    unsigned h_checks;
+    struct { int on; long long at; int lat_e7, lon_e7; double raw; } leg;
     enum loc_state state;
     struct loc_ring speed, yaw;
     long long stopped_at;          /* the speed has been 0 since then, 0 = it is not */
@@ -65,7 +77,7 @@ struct loc {
     unsigned wheels[2], win_fix, win_sent[4], win_dr, win_wheels;
     long long win_at;
     struct dr dr;
-    int gyro_unit, gyro_sign;
+    int gyro_unit, gyro_sign;      /* sign 0: no PAGCD at all (a test, cp_loc_feed.c) */
     int test_north_m;              /* a test: positions sent this far north, only while the car stands (loc_shifted) */
 };
 

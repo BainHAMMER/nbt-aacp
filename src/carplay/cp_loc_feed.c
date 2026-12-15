@@ -13,6 +13,8 @@
  * Debugging only: NBT_LOCATION_TRACE=1 writes every sentence (positions!) to /fs/ram3/nbt-aa-location-sent.log (2 MB at
  * most). To see whether the iPhone uses our position: "echo 300 > /fs/ram3/nbt-aa-location-offset" sends it 300 m north of
  * the car, at once, only while the car stands (1..5000); removed with the file or a reboot.
+ * "echo off > /fs/ram3/nbt-aa-location-yaw": no yaw rate for the iPhone, "echo flip >" the other way round (both at once,
+ * to see whether the direction on its map gets better).
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -31,6 +33,7 @@
 #define MOTION_FILE LOC_RAM "/nbt-aa-motion"
 #define STATUS_FILE LOC_RAM "/nbt-aa-location-status"
 #define TRACE_FILE LOC_RAM "/nbt-aa-location-sent.log"
+#define YAW_FILE LOC_RAM "/nbt-aa-location-yaw"
 #define OFFSET_FILE LOC_RAM "/nbt-aa-location-offset"
 #define SCALE_NAME "wheel-scale"
 
@@ -59,7 +62,7 @@ static int text_read(const char* path, char* b, unsigned size)
 
 static void status(long long now)
 {
-    char b[900], *p, *e;
+    char b[1200], *p, *e;
     const int n = loc_report(&g_loc, b, sizeof(b), now);
     file_write(STATUS_FILE, b, (unsigned)n);
     chmod(STATUS_FILE, 0644);
@@ -130,6 +133,15 @@ static void gps(long long now, long long stamp)
         loc_gps(&g_loc, at, &f);
 }
 
+static void say_heading(void)
+{
+    static int said = LOC_H_256;
+    if (g_loc.heading == said)
+        return;
+    said = g_loc.heading;
+    say("location: the car's heading counts another way than taken before: see \"heading\" in the status");
+}
+
 static void say_state(void)
 {
     static const char* const text[] = {
@@ -149,7 +161,11 @@ static void say_state(void)
 static void test_offset(void)
 {
     char b[32];
-    int m = text_read(OFFSET_FILE, b, sizeof(b)) > 0 ? atoi(b) : 0;
+    int m = text_read(YAW_FILE, b, sizeof(b)) <= 0 ? 1 : !strncmp(b, "off", 3) ? 0 : !strncmp(b, "flip", 4) ? -1 : 1;
+    if (m != g_loc.gyro_sign)
+        say("location: TEST: the yaw rate for the iPhone: %s", !m ? "off" : m < 0 ? "flipped" : "as the car gives it again");
+    g_loc.gyro_sign = m;
+    m = text_read(OFFSET_FILE, b, sizeof(b)) > 0 ? atoi(b) : 0;
     if (m < 1 || m > 5000)
         m = 0;
     if (m == g_loc.test_north_m)
@@ -176,6 +192,7 @@ static void poll_locked(long long now)
     test_offset();
     loc_update(&g_loc, now);
     say_state();
+    say_heading();
     if (g_loc.dr.learned) {
         const int n = snprintf(b, sizeof(b), "%.7f %d\n", g_loc.dr.scale, g_loc.dr.sign);
         g_loc.dr.learned = 0;
