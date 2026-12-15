@@ -172,6 +172,8 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
 - its speed limit sign reader `src/android_auto/decoder/nbt_sli.h`, Copyright (C) 2026 Rainer Tok, who also offers it
   under the MIT license (`GPL-3.0-only OR MIT`); its Roboto digit templates, see [Roboto](#roboto)
 - `src/idrive/reboot/nbt_reset.c`, `src/idrive/reboot/hsfz.h`
+- the car's position for CarPlay: `src/idrive/vehicle_feed.hpp`, `src/android_auto/knob/motion_feed.hpp` and their tests
+  (`cp_location.c`, `cp_dr.c`, `cp_loc_feed.c` as all of `src/carplay/`)
 - local wireless mode: `src/wifi/` (`nbt_wifi`, its tests and `wifi.conf.default`) except `src/wifi/rtwn/` and
   `patches/freebsd-rtwn-headers.patch` (see [FreeBSD rtwn](#freebsd-rtwn)), `scripts/wifi_deps.py`, and
   `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,

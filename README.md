@@ -216,7 +216,7 @@ Options marked **\*** only take effect after the NBT reboots (**Advanced** > **R
 | Show lane arrows in 6WA cluster / Head-Up Display | The lanes from the phone under the arrow on a 6WA cluster and its HUD. A 6WB shows them anyway. | Off |
 | Prefer street names to road numbers | Android Auto: the street's name instead of a road number in the cluster's street line, when the phone has both. | Off |
 | Phone map speed limit | Waze only: the speed limit sign on Waze's map is shown next to the arrow while it guides: in the cluster and the head-up display, the cluster only or the head-up display only. It's the map's limit, not the car's own sign. Needs "Show Waze arrows from the CarPlay picture"; Apple Maps and Google Maps show their own guidance only. | Off |
-| Use the car's GPS for Android Auto \* | Android Auto's maps take the car's position instead of the phone's GPS. Not tried in a car in this form yet. | Off |
+| Use the car's GPS in CarPlay / Android Auto \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](docs/CARPLAY.md#the-cars-gps)). Not tried in a car in this form yet. | Off |
 | Resume playback when connected | When the phone connects, the car switches to its sound and starts playing. | On |
 | Hold voice button for Siri / Android assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
 | Show volume changes in CarPlay / Android Auto | Shows the volume on the picture when you change it. | On |
