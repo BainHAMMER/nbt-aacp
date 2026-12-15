@@ -275,7 +275,9 @@ there is no new file, log line or subscription.
 
 **Car 2026-12-15** (manual gearbox, cable): the car gives everything, and the iPhone accepted the identification with all
 four kinds and asked for all of them (components 1, 2, 4, 5). Parked, the car's GPS sends no line at all (4 minutes
-seen). Whether iOS uses the position, driving, dead reckoning and wireless: not car-tested yet.
+seen); driving, one a second. **iOS uses the position:** with the test offset below (300 m, only while standing) the map
+jumped away whenever the car stood and was back on the road when it drove. Dead reckoning, reverse and wireless: not
+car-tested yet.
 
 **Where it comes from** (nothing new is asked of the car's GPS: no DSI client, no tap on `/dev/nav/gps`)
 
