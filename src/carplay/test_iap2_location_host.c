@@ -364,7 +364,8 @@ static unsigned offered(const struct phone* p, unsigned k)
     return r;
 }
 
-static const unsigned char ASK_ALL[] = {0xff, 0xfa, 0, 4, 0, 1, 0, 4, 0, 2, 0, 4, 0, 4, 0, 4, 0, 5};
+static const unsigned char ASK_ALL[] = {0xff, 0xfa, 0, 6, 0, 0, 0, 0, 0, 4, 0, 1, 0, 4, 0, 2, 0, 4, 0, 4, 0, 4, 0, 5,
+                                        0, 8, 0x80, 1, 0, 0, 3, 0xe8};
 static const unsigned char ASK_POSITION[] = {0xff, 0xfa, 0, 4, 0, 1, 0, 4, 0, 2};
 
 static unsigned sentences(const struct phone* p, const char* start)
@@ -432,8 +433,30 @@ int main(void)
     p->script = ASK_POSITION;
     p->script_n = sizeof(ASK_POSITION);
     run(p, IAP2_BLUETOOTH, 0, 1500);
-    check("Bluetooth: speed and yaw offered", offered(p, 0) == 27);
+    check("the bridge board's Bluetooth: speed and yaw offered", offered(p, 0) == 27);
     check("Bluetooth: asked for the position only: no PASCD", sentences(p, "$GPGGA,") == 2 && count(p, 0xfffb) == 4);
+
+    /* one link of a session only, the one that stays (DiPlay PR #157): the board's Bluetooth, the local mode's tunnel */
+    p = fresh();
+    p->script = ASK_ALL;
+    p->script_n = sizeof(ASK_ALL);
+    run(p, IAP2_TUNNEL, 0, 1300);
+    check("the board: a tunnel as before the feature", p->n == GOLD[3].n && sum(p) == GOLD[3].sum);
+    g_opt.wireless = g_opt.wireless_local = 1;
+    p = fresh();
+    p->script = ASK_ALL;
+    p->script_n = sizeof(ASK_ALL);
+    run(p, IAP2_BLUETOOTH, 0, 1300);
+    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[2].n && sum(p) == GOLD[2].sum);
+    car(1, 1);
+    p = fresh();
+    p->script = ASK_ALL;
+    p->script_n = sizeof(ASK_ALL);
+    run(p, IAP2_TUNNEL, 0, 1500);
+    check("local wireless: the tunnel offers and sends", offered(p, 0) == 27 && sentences(p, "$GPGGA,") == 2 &&
+                                                             sentences(p, "$PASCD,") == 2);
+    check("an iPhone's own request: 0 and the intervals are no sentences",
+          strstr(g_said, "(components 0 1 2 4 5 0x8001, kinds 0x36)") != 0);
 
     /* per link: the wired one asks, the tunnel (at the same time) does not */
     car(1, 1);

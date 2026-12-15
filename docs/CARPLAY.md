@@ -293,6 +293,17 @@ group 22 with GGA (17), RMC (18), the speed (20) and the yaw rate (21) only when
 (a yaw rate only together with the speed). An iPhone that rejects it gets the identification again without speed and yaw,
 then without the position, only then without the cluster's lists as before.
 
+**One link per session** names it: iOS binds an accessory's location to the first iAP2 link that offers it and does not
+move it when that link closes. Offered over Bluetooth and again over Wi-Fi, the iPhone refused every position on Wi-Fi
+(DiPlay PR #157, from an iPhone's `accessoryd` log; fixed there by leaving it out of the Bluetooth identification, then
+accepted on iOS 27.0.1). So it is offered on the link that stays:
+
+| Mode | Link |
+| --- | --- |
+| cable | the only one (`iap2`) |
+| local wireless (USB Wi-Fi stick) | the AirPlay tunnel (`iap2-tunnel`); the Bluetooth identification is as without the feature. No tunnel in a session: no position in it |
+| bridge board | Bluetooth (`iap2-bt`), where the iPhone kept iAP2 in every session so far; a tunnel, should one come, does not offer it |
+
 **Sentences**, one `fffb` each, on the link the iPhone asked on (`fffa`) and on no other, once a second until `fffc`:
 
 | State | When | What goes out |

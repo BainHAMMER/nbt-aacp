@@ -231,6 +231,16 @@ static const unsigned char* prm_find(const unsigned char* p, unsigned n, unsigne
     return 0;
 }
 
+/* The one link of a session that offers the car's position. iOS binds an accessory's location to the first iAP2 link that
+ * names it and keeps it there after that link closed: offered over Bluetooth and then over Wi-Fi, every fffb on Wi-Fi was
+ * refused ("did not set location endpointUUID ... already set", DiPlay PR #157, an iPhone's accessoryd log). So only the
+ * link that stays: wired the only one; local wireless the AirPlay tunnel, as the car's Bluetooth goes off on
+ * disableBluetooth; with the bridge board Bluetooth, where the iPhone kept iAP2 in every session so far. */
+static int location_link(const struct link* l)
+{
+    return l->mode == IAP2_WIRED || (l->mode == IAP2_TUNNEL) == (g_opt.wireless_local != 0);
+}
+
 /* IdentificationInformation (1D01) as the probe's (accepted on the car): identity strings, the messages we send and
  * take, power, an external accessory protocol, English, the USB host transport (the NCM control interface) and a
  * media playback HID remote. Wireless (xcertplay's wireless identification): no PowerSourceUpdate but the Wi-Fi
@@ -250,7 +260,7 @@ static int send_identification(struct link* l)
     const int wl = cp->wireless || cp->wireless_offer;   /* the wireless messages and the access point */
     unsigned char b[2048], g[256];
     unsigned at = 0, gn;
-    l->loc_offer = location_enabled() && l->loc_less < 2 ? LOC_GGA | LOC_RMC | (l->loc_less ? 0 : location_offers()) : 0;
+    l->loc_offer = location_enabled() && location_link(l) && l->loc_less < 2 ? LOC_GGA | LOC_RMC | (l->loc_less ? 0 : location_offers()) : 0;
     at = prm_str(b, at, 0, "BMW NBT");
     at = prm_str(b, at, 1, "NBT");
     at = prm_str(b, at, 2, "BMW");
@@ -993,7 +1003,8 @@ static void route_guidance(const unsigned char* p, unsigned n)
     nav_write();
 }
 
-/* StartLocationInformation (fffa): its parameters' ids are the sentences asked for */
+/* StartLocationInformation (fffa): its parameters' ids are the sentences asked for. An iPhone's (iOS 27.0.1, DiPlay
+ * PR #157): 0 (which component, a u16), 1, 2, 4 and 8001 (an interval; once a second whatever it says) */
 static void location_asked(struct link* l, const unsigned char* p, unsigned n)
 {
     unsigned a = 0, kinds = 0, k = 0;
@@ -1004,10 +1015,10 @@ static void location_asked(struct link* l, const unsigned char* p, unsigned n)
         const unsigned pl = get16(p + a), id = get16(p + a + 2);
         if (pl < 4 || a + pl > n)
             break;
-        if (id < 32)
+        if (id && id < 32)
             kinds |= 1u << id;
         if (k + 8 < sizeof(ids))
-            k += (unsigned)snprintf(ids + k, sizeof(ids) - k, " %u", id);
+            k += (unsigned)snprintf(ids + k, sizeof(ids) - k, id < 32 ? " %u" : " 0x%x", id);
         a += pl;
     }
     say("%s: location: the iPhone asks for the car's position (components%s, kinds 0x%x%s)", l->name, k ? ids : " none",
