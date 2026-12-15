@@ -95,10 +95,19 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
    opened (its audio is up): its telephone looked at in 30 s`).
    Car 2026-12-15 with all of this (selection 03): the requests while the iPhone was away were answered `05` / `ff`;
    when it came back the round's audio request connected it (161.8 s), `/dev/IAP1` opened 0.7 s later, the telephone
-   request after it connected the telephone, and CarPlay ran again. Seen in the same logs, not proven: the byte before
+   request after it connected the telephone, and CarPlay ran again. Two more returns the same day: the telephone first
+   (the audio request after its notification, `/dev/IAP1` 12 s after the telephone, with the build before the 5 s
+   path skipped its status ask), and the audio first (`/dev/IAP1` 0.6 s after it); CarPlay ran again both times.
+   Seen in the same logs, not proven: the byte before
    the last of the phone's entry in the car's device list (54/00 fkt C10, knob.log `[BT] device list`) follows what is
    connected: `99` nothing, `f9` audio, `9f` telephone, `ff` both (selection 03; `11` with the selection 00, `91` with
    02 and nothing connected).
+   Also seen, not proven: the last byte of the answer to a connect request (`[BT] handle ... (fkt C11): done ...`)
+   may say whether the car goes on looking for the phone. In three returns the profile that came back first was the
+   one whose request had last been answered `ff`, while the requests answered `05` in between did not connect: audio
+   `ff` at 150.3 and 160.2 s, audio connected at 169.7 s; telephone `ff` at 146.3 and 156.4 s, telephone at 174.5 s;
+   telephone `ff` at 111.6 s, telephone at 146.8 s. So `ff` may be "accepted, still looking" and `05` "refused" (maybe
+   busy with the earlier request); `00` came when the phone was there and it connected at once. Nothing relies on it.
 
 ## Set up over the cable (no Bluetooth needed)
 
@@ -294,7 +303,8 @@ Not known yet:
   calls work over either carrier in the car (not tried yet).
 - Whether a read of `/dev/IAP1` gives 0 when the iPhone's Bluetooth connection goes.
 - The repeated connect (step 8 of "How a session goes"): what the car does with a connect for a phone that is
-  connected already, how long it keeps looking for the phone after one request, what the answers `05` / `ff` mean,
+  connected already, how long it keeps looking for the phone after one request, what the answers `05` / `ff` mean
+  (the reading above),
   whether searching every 15 s disturbs another phone's Bluetooth in the car, and the audio-first return without
   CarPlay (the telephone 30 s later): not seen yet.
 - Whether refusing `/dev/IAP1` to BMW's iPod driver affects anything else of the car's Bluetooth (phone, audio): not
