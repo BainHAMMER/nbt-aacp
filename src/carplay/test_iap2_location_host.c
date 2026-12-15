@@ -395,6 +395,7 @@ int main(void)
     unsetenv("NBT_CAR_GPS");
     mkdir(LOC_RAM, 0755);
     unlink(LOC_RAM "/nbt-aa-location-status");
+    unlink(LOC_RAM "/nbt-aa-location-offset");
     car(1, 1);   /* the files there, the setting off */
     location_start();
     for (i = 0; i < GOLDS; ++i) {
@@ -470,6 +471,21 @@ int main(void)
     pthread_join(t, 0);
     check("asked on one link: sent there only", count(q, 0xfffb) == 0 && offered(q, 0) == 27);
     check("stopped (fffc): no more", sentences(p, "$GPGGA,") == 2);
+
+    /* the test offset's file */
+    car(1, 0);
+    text_file("nbt-aa-location-offset", "300\n");
+    p = fresh();
+    p->script = ASK_POSITION;
+    p->script_n = sizeof(ASK_POSITION);
+    run(p, IAP2_WIRED, 0, 700);
+    unlink(LOC_RAM "/nbt-aa-location-offset");
+    {
+        unsigned n = 0;
+        const unsigned char* m = sent(p, 0xfffb, 0, &n);
+        check("the test offset: 300 m north", m && strstr((const char*)m + 4, ",4807.1999,N,") != 0);
+    }
+    check("the test offset is in the log", strstr(g_said, "TEST: positions go out 300 m north") != 0);
 
     /* an iPhone that rejects the identification: never worse than without the feature */
     car(1, 0);

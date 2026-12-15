@@ -65,6 +65,7 @@ struct loc {
     long long win_at;
     struct dr dr;
     int gyro_unit, gyro_sign;
+    int test_north_m;              /* a test: positions sent this far north, only while the car stands (loc_shifted) */
 };
 
 /* one link's request; never shared between links */
@@ -86,6 +87,7 @@ long long loc_records(struct loc* l, const char* text);
 enum loc_state loc_update(struct loc* l, long long now);
 int loc_has_speed(const struct loc* l, long long now);
 int loc_has_yaw(const struct loc* l, long long now);
+int loc_shifted(const struct loc* l);   /* the test offset applies now: set, and the car is known to stand */
 
 void loc_start(struct loc* l, struct loc_link* k, unsigned kinds, long long now);
 int loc_wait(const struct loc* l, const struct loc_link* k, long long now);   /* ms to the next sentence, -1 = none */

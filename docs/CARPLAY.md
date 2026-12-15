@@ -329,6 +329,12 @@ components, the first sentence of each kind, stale and valid again), in nbt_knob
 the service's environment writes every sentence to `/fs/ram3/nbt-aa-location-sent.log`: it holds positions, so it is for
 debugging only and not for posting.
 
+**Does the iPhone use it?** Parked, with CarPlay connected and Apple Maps open: `echo 300 >
+/fs/ram3/nbt-aa-location-offset`. From then on the iPhone gets a position 300 m north of the car; a map that moves there
+is using ours, for every app, as iOS takes one position for all. `rm /fs/ram3/nbt-aa-location-offset` ends it, a reboot
+too. It only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
+`TEST`. Not with Waze reports: they would be 300 m off.
+
 ## The car's authentication chip
 
 `dev-i2c` (`/opt/sys/etc/i2c-conf_x86.cfg`) has it on I2C bus 0 as slave `acp`, address 0x20, node

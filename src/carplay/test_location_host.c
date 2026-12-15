@@ -230,6 +230,33 @@ static void staleness(void)
     check("stopped somewhere else: lost", loc_update(&L, 407000) == LOC_LOST);
 }
 
+static void test_shift(void)
+{
+    struct loc_link a;
+    char b[900];
+    loc_init(&L, 0);
+    fix_at(1000, "481173000 115166667 0 84400000 1 54540 1");
+    loc_records(&L, "s 900 0\n");
+    loc_start(&L, &a, LOC_GGA | LOC_RMC, 1000);
+    due(&a, 1000);
+    check("no test: where the car is", strstr(O[0], "4807.0380,N,01131.0000,E,1") && !loc_shifted(&L));
+    loc_report(&L, b, sizeof(b), 1000);
+    check("no test: not in the report", !strstr(b, "TEST"));
+    L.test_north_m = 300;   /* 0.1619 minutes */
+    due(&a, 2000);
+    check("the test: 300 m north, GGA and RMC", strstr(O[0], "4807.1999,N,01131.0000,E,1") && strstr(O[1], "A,4807.1999,N,01131.0000,E"));
+    check("what is known stays", L.fix.lat_e7 == 481173000);
+    loc_report(&L, b, sizeof(b), 2000);
+    check("the test in the report", strstr(b, "TEST: positions sent 300 m north of the car: yes") != 0);
+    loc_records(&L, "s 2500 500\n");
+    due(&a, 3000);
+    check("the car moves: its own position at once", strstr(O[0], "4807.0380,N") && strstr(O[1], "4807.0380,N"));
+    loc_init(&L, 0);
+    L.test_north_m = 300;
+    fix_at(1000, "481173000 115166667 -1 84400000 1 54540 1");
+    check("no speed known at all: no test", !loc_shifted(&L));
+}
+
 /* ---- simulated drives ---- */
 
 struct sim {
@@ -436,6 +463,7 @@ int main(void)
     links();
     speeds();
     staleness();
+    test_shift();
     wheels();
     dead_reckoning();
     missing_inputs();

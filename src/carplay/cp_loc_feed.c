@@ -11,7 +11,8 @@
  *   out   /fs/ram3/nbt-aa-location-status   what was found and what is sent, every 10 s (never a position)
  *   keep  wheel-scale in the state directory: what dead reckoning learned, for the next drive
  * Debugging only: NBT_LOCATION_TRACE=1 writes every sentence (positions!) to /fs/ram3/nbt-aa-location-sent.log (2 MB at
- * most).
+ * most). To see whether the iPhone uses our position: "echo 300 > /fs/ram3/nbt-aa-location-offset" sends it 300 m north of
+ * the car, at once, only while the car stands (1..5000); removed with the file or a reboot.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -30,6 +31,7 @@
 #define MOTION_FILE LOC_RAM "/nbt-aa-motion"
 #define STATUS_FILE LOC_RAM "/nbt-aa-location-status"
 #define TRACE_FILE LOC_RAM "/nbt-aa-location-sent.log"
+#define OFFSET_FILE LOC_RAM "/nbt-aa-location-offset"
 #define SCALE_NAME "wheel-scale"
 
 enum { POLL_MS = 200, STATUS_MS = 10000, LOG_MS = 60000 };
@@ -143,6 +145,21 @@ static void say_state(void)
     say("location: %s", text[g_said]);
 }
 
+static void test_offset(void)
+{
+    char b[32];
+    int m = text_read(OFFSET_FILE, b, sizeof(b)) > 0 ? atoi(b) : 0;
+    if (m < 1 || m > 5000)
+        m = 0;
+    if (m == g_loc.test_north_m)
+        return;
+    g_loc.test_north_m = m;
+    if (m)
+        say("location: TEST: positions go out %d m north of the car while it stands (" OFFSET_FILE ")", m);
+    else
+        say("location: TEST over: the car's own position again");
+}
+
 static void poll_locked(long long now)
 {
     static char b[16384];
@@ -155,6 +172,7 @@ static void poll_locked(long long now)
     if (text_read(VEHICLE_FILE, b, sizeof(b)) > 0)
         stamp = loc_records(&g_loc, b);
     gps(now, stamp);
+    test_offset();
     loc_update(&g_loc, now);
     say_state();
     if (g_loc.dr.learned) {

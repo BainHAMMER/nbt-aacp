@@ -263,6 +263,12 @@ int loc_has_yaw(const struct loc* l, long long now)
     return s && now - s->at <= YAW_FRESH_MS;
 }
 
+int loc_shifted(const struct loc* l)
+{
+    const struct loc_sample* s = ring_last(&l->speed);
+    return l->test_north_m && l->fix_known && (s ? s->v <= 0 : l->fix.speed >= 0 && l->fix.speed < 0.5);
+}
+
 enum loc_state loc_update(struct loc* l, long long now)
 {
     feed_dr(l, now);
@@ -342,6 +348,8 @@ unsigned loc_due(struct loc* l, struct loc_link* k, long long now, long long utc
         f.speed = 0;
     else if (f.speed < 0 && loc_has_speed(l, now))
         f.speed = ring_last(&l->speed)->v;
+    if (loc_shifted(l) && f.lat_e7 < 890000000)
+        f.lat_e7 += (int)(l->test_north_m * (1e7 / 111194.93));
     if (st != LOC_NONE) {   /* GGA and RMC for any request */
         if (whole || c->sentences != DR_RMC)
             n = add(l, k, n, kind, loc_gga(out[n], LOC_SENTENCE, &f, st == LOC_LOST ? 0 : st == LOC_DR ? c->quality : 1,
@@ -384,6 +392,9 @@ int loc_report(struct loc* l, char* out, unsigned size, long long now)
             (double)(now - l->fix_at) / 1000.0, l->win_fix / t);
     else
         put(out, size, &at, "gps: absent (no line from the plugin yet)\n");
+    if (l->test_north_m)
+        put(out, size, &at, "TEST: positions sent %d m north of the car: %s\n", l->test_north_m,
+            loc_shifted(l) ? "yes" : "no, the car is not known to stand");
     if (l->speed.n)
         put(out, size, &at, "speed: %s, %.1f Hz, min %.2f max %.2f step %.3f m/s\n",
             loc_has_speed(l, now) ? "present" : "stale", l->speed.win / t, l->speed.win ? l->speed.lo : 0.0,
