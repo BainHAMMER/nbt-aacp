@@ -29,7 +29,7 @@ int main() {
     check("the last 16 only, whole, the oldest first", lines == 16 && n == strlen(b) && b[n - 1] == '\n' &&
                                                            strstr(b, "s 4000000240 111111\n") && strstr(b, "s 4000000390 111111\n"));
     check("gears", vfeed::gearLetter(1) == 'N' && vfeed::gearLetter(2) == 'R' && vfeed::gearLetter(3) == 'P' &&
-                       vfeed::gearLetter(5) == 'D' && vfeed::gearLetter(9) == 'D' && vfeed::gearLetter(4) == '?' &&
+                       vfeed::gearLetter(5) == 'D' && vfeed::gearLetter(9) == 'D' && vfeed::gearLetter(4) == '?' && vfeed::gearLetter(14) == 'D' && vfeed::gearLetter(15) == '?' &&
                        vfeed::gearLetter(-1) == '?');
     char tiny[12];
     check("no room: cut, never over", vfeed::text(f, tiny, sizeof(tiny)) < sizeof(tiny));

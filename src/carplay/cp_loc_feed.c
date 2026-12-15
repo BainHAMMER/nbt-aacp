@@ -135,7 +135,7 @@ static void say_state(void)
     static const char* const text[] = {
         "no position yet",
         "the car's position is valid",
-        "no new position, the car stands still: the last one stays valid",
+        "no new position, the car hardly moved: the last one stays valid",
         "no new position from the GPS: dead reckoning",
         "no new position from the GPS: the last valid one goes out once a second, marked not valid",
     };

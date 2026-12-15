@@ -230,8 +230,15 @@ static void staleness(void)
     fix_at(401000, "481180000 115170000 3000 0 0 0 0");
     n = due(&a, 401000);
     check("no heading now: the last one", n == 2 && strstr(O[1], ",84.40,"));
-    loc_records(&L, "s 403000 0\n");   /* drove on for 2 s after the last fix, then stopped: not where it was */
-    check("stopped somewhere else: lost", loc_update(&L, 407000) == LOC_LOST);
+    loc_records(&L, "s 403000 0\n");   /* crept on for 2 s after the last fix (6 m), then stopped */
+    check("a few metres on: stays valid", loc_update(&L, 407000) == LOC_HELD);
+    loc_records(&L, "s 408000 1000\n");
+    n = due(&a, 409000);
+    check("creeping: valid, with its speed", n == 2 && strstr(O[1], ",A,") && strstr(O[1], ",1.94,"));
+    check("15 m from the fix: lost", loc_update(&L, 416900) == LOC_HELD && loc_update(&L, 417100) == LOC_LOST);
+    fix_at(420000, "481180000 115170000 20000 0 0 0 0");
+    loc_records(&L, "s 420000 20000\ns 422000 0\n");
+    check("stopped 40 m on: lost", loc_update(&L, 427000) == LOC_LOST);
 }
 
 static void test_shift(void)
@@ -452,6 +459,17 @@ static void reverse(void)
     check("a newer one is", L.dr.reverse == 0);
     loc_records(&L, "d 1200 2\ng 1300 ?\n");
     check("a gear not known says nothing", L.dr.reverse == 1);
+    loc_records(&L, "s 1400 1000\n");   /* a manual gearbox: the gear never known, the direction from the wheels */
+    {
+        struct loc_link a;
+        char b[900];
+        loc_start(&L, &a, LOC_PASCD, 1500);
+        check("a manual backwards: R", due(&a, 1500) == 1 && strstr(O[0], ",C,R,0,"));
+        loc_report(&L, b, sizeof(b), 1500);
+        check("in the report", strstr(b, "gear: not known (R is sent), direction reverse\n") != 0);
+        loc_records(&L, "d 1600 1\n");
+        check("and forward: D", due(&a, 2500) == 1 && strstr(O[0], ",C,D,0,"));
+    }
 }
 
 static void wheels(void)

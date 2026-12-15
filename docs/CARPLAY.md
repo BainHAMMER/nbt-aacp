@@ -314,13 +314,14 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 | State | When | What goes out |
 | --- | --- | --- |
 | valid | a GPS line at most 5 s old | `$GPGGA` quality 1, `$GPRMC` A |
-| valid, standing | no new line, but the car stands since its last one (speed 0): as long as the wheel counters do not move either, without them up to 5 min | the same position, speed 0: a car's GPS that reports changes only may be silent at a red light |
+| valid, hardly moved | no new line, but by its speed the car drove at most 15 m since the last one, for up to 5 min; standing, as long as the wheel counters do not move either | the same position: a car's GPS that reports changes only may be silent at a red light |
 | dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, see below |
 | lost | older | the last valid position with quality 0 / V |
 
 `$PASCD` (the speed, component 4) and `$PAGCD` (the yaw rate, component 5) go out whenever asked for and known, also
 without a fix. The speed comes from the car when it changes: without a change it counts as the same for 10 s while
-driving and without limit at 0. A gear not known is sent as D. Satellites, HDOP and the age are not in the car's data
+driving and without limit at 0. A gear not known is sent as R while the wheels turn backwards (626), else as D:
+a manual gearbox says 15 in every gear (car 2026-12-15). Satellites, HDOP and the age are not in the car's data
 (08, 1.0). The time is the head unit's clock; the log says so when that is not set.
 
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a

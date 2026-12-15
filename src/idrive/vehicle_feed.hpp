@@ -5,7 +5,8 @@
 // Auto" only): what the car data (CDS) last said, with the time of each, so nbt_carplay (cp_location.c, loc_records)
 // gets every speed change although it looks only a few times a second. Text, one record a line, times CLOCK_MONOTONIC ms:
 //   p <ms>            the line in /fs/ram3/nbt-aa-gps was written then (the position itself is never in this file)
-//   g <ms> <letter>   the gear: P R N D, "?" not known (driving.gear: 1 N, 2 R, 3 P, 5 and up D; car 2026-12-13)
+//   g <ms> <letter>   the gear: P R N D, "?" not known (driving.gear: 1 N, 2 R, 3 P, 5 and up D; car
+//                     2026-12-13; 15 in every gear and in neutral on a manual gearbox, car 2026-12-15: not available)
 //   s <ms> <mm/s>     driving.speedActual, the last kSpeeds changes, the oldest first
 // Pure, host-tested (test_vehicle_feed_host.cpp).
 #ifndef NBT_VEHICLE_FEED_HPP
@@ -24,7 +25,7 @@ struct Feed {
     unsigned n;   // speeds so far
 };
 
-inline char gearLetter(int g) { return g == 1 ? 'N' : g == 2 ? 'R' : g == 3 ? 'P' : g >= 5 ? 'D' : '?'; }
+inline char gearLetter(int g) { return g == 1 ? 'N' : g == 2 ? 'R' : g == 3 ? 'P' : g >= 5 && g < 15 ? 'D' : '?'; }
 inline void gps(Feed& f, long long now) { f.gpsMs = now; }
 inline void gear(Feed& f, int g, long long now) { f.gear = gearLetter(g); f.gearMs = now; }
 // km/h as the car gives it; false = not a speed

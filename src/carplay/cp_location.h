@@ -19,7 +19,7 @@ enum { LOC_GGA = 0x02, LOC_RMC = 0x04, LOC_PASCD = 0x10, LOC_PAGCD = 0x20 };
 enum { LOC_SENTENCE = 1200, LOC_MAX = 4, LOC_RING = 128, LOC_SAMPLES = 50 };
 enum { LOC_GYRO_DEG, LOC_GYRO_RAD, LOC_GYRO_MDEG };
 
-/* LOC_NONE: never had a fix; LOC_FIX: from the GPS; LOC_HELD: the GPS sends nothing new, but the car has not moved since
+/* LOC_NONE: never had a fix; LOC_FIX: from the GPS; LOC_HELD: the GPS sends nothing new, but the car has hardly moved since
  * its last fix (a car's GPS may send changes only: 4 minutes without a line while parked, car 2026-12-15); LOC_DR: dead reckoning; LOC_LOST: the last valid position, marked not valid */
 enum loc_state { LOC_NONE, LOC_FIX, LOC_HELD, LOC_DR, LOC_LOST };
 
