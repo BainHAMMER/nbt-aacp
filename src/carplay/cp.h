@@ -172,6 +172,7 @@ void airplay_key_frame(void);
 int airplay_connected(void);            /* the event channel is up */
 int airplay_sessions(void);             /* sessions (control connections) so far */
 int airplay_open(void);                 /* control connections currently open */
+void airplay_tunnel_ready(void);        /* iAP2 over AirPlay is authenticated (logged) */
 int airplay_active(void);               /* a verified session is open */
 const char* airplay_pairing_id(void);
 unsigned long long airplay_features(void);

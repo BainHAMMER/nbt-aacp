@@ -1062,6 +1062,8 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
     case 0xaa05:
         say("%s: authentication succeeded", l->name);
         l->authenticated = 1;
+        if (l->mode == IAP2_TUNNEL)
+            airplay_tunnel_ready();   /* logged: iAP2 now runs over Wi-Fi (cp_airplay.c) */
         if (!l->started)
             start_control(l);
         break;
@@ -1283,7 +1285,9 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
                 start_lists(l);
             }
         }
-        if (mode == IAP2_BLUETOOTH && !l->marker_seen && now - l->marker_at >= 1000) {
+        /* the marker once a second until the iPhone's comes: over Bluetooth, and over AirPlay (the iPhone may listen
+         * only later; Honda's head unit repeats it once a second over iAPSendMessage, harbour-sailplay PR #1) */
+        if (mode != IAP2_WIRED && !l->marker_seen && now - l->marker_at >= 1000) {
             l->marker_at = now;
             wire(l, marker, sizeof(marker));
         }

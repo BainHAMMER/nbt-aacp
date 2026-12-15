@@ -229,8 +229,41 @@ Car 2026-12-15 (iPhone, `BTAS_IAP` coded):
 - nbt_iapgate: BMW's iPod driver (`io-fs-media`) opened `/dev/IAP1` every few seconds and was refused each time;
   nbt_carplay was passed on.
 - Wireless CarPlay ran after the iPhone's Bluetooth connection was redone from iDrive.
+- The first build: on the iPhone's `disableBluetooth` nbt_knob turned the car's Bluetooth off for the
+  iPhone (as with the board), which ended the iAP2 link over it 0.4 s later, and the iPhone never moved iAP2 into the
+  AirPlay session: no NowPlaying, so no switch to the CarPlay source when music started, no pause on a source change,
+  no sound until "Listen to audio" was chosen.
+
+**iAP2 over Wi-Fi.** On `disableBluetooth` the car's Bluetooth goes off for the iPhone at once, as in board and wired
+mode ("Maintain Bluetooth", CarPlay-only calls); that also ends iAP2 over it (`/dev/IAP1`), so NowPlaying, calls,
+route guidance and the lists have to come over AirPlay. Two carriers (`cp_airplay.c`):
+
+- **Stream 130.** Our answer to the iPhone's first SETUP enables `iAPChannel` (as ChairPlay, GPL-3.0, read as the
+  reference, does); an iPhone that offers `iAPChannel` in its own SETUP features (OpenXPlay-DiPlay PR #8) may then
+  set up AirPlay stream 130 and carry iAP2 in it. carplay-N.log: `the iPhone offers iAPChannel`, `airplay: iAP2
+  tunnel on port ...`.
+- **`iAPSendMessage` both ways**, as factory head units with an older AirPlay do (Honda Display Audio 320.17.4,
+  harbour-sailplay PR #1: "it drops Bluetooth and restarts iAP2 inside the AirPlay session"; Audi MH2p 320.17.1,
+  MHI2-wirelessCarPlay issue #2). When the iPhone did not offer `iAPChannel`, nbt_carplay starts iAP2 itself on
+  `disableBluetooth`: our packets as `iAPSendMessage` on the event connection, the marker once a second until the
+  iPhone's comes, the iPhone's as `POST /command iAPSendMessage`. An `iAPSendMessage` from the iPhone also starts it.
+  carplay-N.log: `the iPhone does not offer iAPChannel`, `iAP2 over iAPSendMessage commands (no stream 130)`,
+  `iAPSendMessage from the iPhone (... bytes)`, then `iap2-tunnel:` lines.
+
+Either way the link is `iap2-tunnel` (identification and authentication again, with the car's chip); when it is
+authenticated the log says `airplay: iAP2 runs over AirPlay (iAPSendMessage commands)` or `(stream 130)`. Board mode is
+unchanged.
+
+Car 2026-12-15 (iPhone 15 Pro Max, build 21H221, AirPlay 775.3.1, `iAPChannel` not in its SETUP features): no stream
+130, neither with the car's Bluetooth kept nor after it was turned off; with Bluetooth kept, NowPlaying over it made
+nbt_knob switch to F3 when music started. Then the `iAPSendMessage` carrier: the iPhone answered our marker 16 ms
+after `disableBluetooth`, identification and authentication went through over it with the car's Bluetooth off, and
+NowPlaying, calls, recent calls and favourites came over it; nbt_knob switched to F3 each time music started and the
+iPhone paused when another source was chosen, as with the cable.
 
 Not known yet:
+- Whether an iPhone that offers `iAPChannel` (newer iOS) sets up stream 130 here, and whether route guidance and
+  calls work over either carrier in the car (not tried yet).
 - Whether a read of `/dev/IAP1` gives 0 when the iPhone's Bluetooth connection goes.
 - Whether refusing `/dev/IAP1` to BMW's iPod driver affects anything else of the car's Bluetooth (phone, audio): not
   checked.
