@@ -54,6 +54,40 @@ static int sn_gap_ms(int pending, int showing, long dist_m, int ask)
     return pending && ask ? 0 : pending || (showing && dist_m < 1000) ? 500 : 2500;
 }
 
+/* A card that stands still while the car drives on is no guidance any more (car 2026-12-15: Waze hung on the iPhone, its
+ * card said 480 m for 5 minutes and the cluster with it, while the map still moved). Metres driven by the car's speed
+ * since the card last changed, against what one step of its number is worth: 10 m under 1 km, 0.1 km / mi, 1 km / mi
+ * without a point; three steps and at least 150 m, as the phone's position and the reading are late too. */
+struct sn_hang {
+    char dist_text[12];
+    int type, unit, angle;
+    double m;        /* driven since it changed */
+    long long at;    /* the last look, 0 = none yet */
+};
+static double sn_hang_limit(const struct sn_result* r)
+{
+    const double mile = 1609.344;
+    const int point = strchr(r->dist_text, '.') != 0;
+    const double step = r->unit == 3 ? (point ? 100 : 1000) : r->unit == 5 ? (point ? mile / 10 : mile) : 10;
+    return step * 3 > 150 ? step * 3 : 150;
+}
+/* one reading at now (ms), the car at kmh (< 0: not known, nothing is added): 1 = the card hangs */
+static int sn_hangs(struct sn_hang* h, const struct sn_result* r, double kmh, long long now)
+{
+    const long long dt = now - h->at;
+    if (!h->at || strcmp(h->dist_text, r->dist_text) || h->type != r->type || h->unit != r->unit ||
+        (r->has_angle && abs(h->angle - r->angle) > 20 && abs(h->angle - r->angle) < 340)) {
+        memcpy(h->dist_text, r->dist_text, sizeof(h->dist_text));
+        h->type = r->type;
+        h->unit = r->unit;
+        h->angle = r->angle;
+        h->m = 0;
+    } else if (kmh > 0 && dt > 0)
+        h->m += kmh / 3.6 * (dt < 5000 ? dt : 5000) / 1000.0;   /* a pause in the reading: at most 5 s of it */
+    h->at = now;
+    return h->m > sn_hang_limit(r);
+}
+
 enum { SN_GW = 8, SN_GH = 12, SN_INK = 64, SN_MAXP = 1 << 18, SN_MAXC = 2000, SN_FREE = 0xffff };
 struct sn_comp {
     int x0, y0, x1, y1, edge;   /* edge: touches the region's border (the map around the card) */

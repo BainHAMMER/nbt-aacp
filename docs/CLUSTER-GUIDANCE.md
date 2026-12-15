@@ -27,7 +27,8 @@ photo and what the phone showed is all we need.
 
 Waze on the iPhone: Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads the
 turn card off the CarPlay picture, the arrow and the distance, as long as Waze is on screen (full screen or the
-Dashboard card). Apple Maps and Google Maps always come first.
+Dashboard card). Apple Maps and Google Maps always come first. A card whose distance does not change while the car drives on
+(150 m; 300 m with 0.1 km steps) is not used: Waze has hung on the phone (car 2026-12-15).
 
 The phone sends the maneuver, its distance and the street, nothing else. There is no speed limit in it, so the
 cluster's speed limit display cannot be fed from the phone.

@@ -2066,6 +2066,8 @@ static void* sn_thread(void* arg)
         pthread_setschedparam(pthread_self(), policy, &sp);
     }
     static struct sn_result r, last, shown;   /* zeroed: one thread */
+    static struct sn_hang hang;
+    int hung = 0;
     long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0, bytes = 0, max_bytes = 0;
     long long cpu_since = 0, first = 0;
     for (;;) {
@@ -2092,8 +2094,20 @@ static void* sn_thread(void* arg)
                                               g_sn.w / 2, g_sn.w & ~1, g_sn.h & ~1, &alert);
             sli_track(speed, alert, now_ms());
         }
-        const int ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
+        int ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
+        if (ok) {   /* a card that does not count down while the car drives: not used (sn_hangs) */
+            char cds[2048];
+            double kmh;
+            if (!panel_read(TRIP_CDS_FILE, cds, sizeof(cds)) || !cds_value(cds, "driving.speedActual", "speedActual", &kmh))
+                kmh = -1;
+            const int h = sn_hangs(&hang, &r, kmh, now);
+            if (h != hung)
+                say(h ? "screen-nav: the card still says %s (unit %d) after %.0f m driven: hung, not used" :
+                        "screen-nav: the card changes again: %s (unit %d)", r.dist_text, r.unit, hang.m);
+            hung = h;
+            ok = !h;
+        }
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
         first = same == 1 ? now : first;
         const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
