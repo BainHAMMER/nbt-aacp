@@ -120,10 +120,16 @@
            ticked; the Android Auto session appends the step's cue to its road and nbt_cluster shows the first part
            that is more than a road number, Rainer Tok's (discussion 56); live -->
       <raAction id="2007"/>
-      <!-- "Phone map speed limit (may differ from car's sign)" (Advanced, 2026-12-14): off by default, flag
-           decoder.speedlimit when ticked; nbt_decoder reads the navigation app's speed limit sign and alert badge off
-           the picture and nbt_cluster shows them while a route is guided, Rainer Tok's (discussion 56); live -->
-      <raAction id="2010"/>
+      <!-- "Phone map speed limit" (Features, 2026-12-14; a checkbox until 2026-12-15): its row opens page 60, Off (the
+           default, no file) / Cluster and HUD / Cluster only / HUD only, decoder.speedlimit "both" / "cluster" / "hud";
+           nbt_decoder reads the navigation app's speed limit sign and alert badge off the picture while the file is
+           there and nbt_cluster shows them where its word says while a route is guided, Rainer Tok's (discussion 56);
+           live -->
+      <hmiAction id="2010" target="60"/>
+      <raAction id="2022"/>
+      <raAction id="2023"/>
+      <raAction id="2024"/>
+      <raAction id="2025"/>
       <!-- "Show navigation in the 6WB Head-Up Display" (Advanced, 2026-12-14): off by default, flag hud.on when ticked
            (empty: the mirror's defaults; a line already in it is kept); nbt_cluster sends the guidance to the 6WB's
            HUD terminal 82/02 as well (superfun2k26's mirror), on a 6WA nothing; after a reboot -->
@@ -224,6 +230,10 @@
       <textIdModel id="1121" textId="194" preinst="false"/>
       <textIdModel id="1122" textId="195" preinst="false"/>
       <textIdModel id="1015" textId="143" preinst="false"/>
+      <!-- the speed limit's row by the choice (198 .. 201, plugin), its page's title and grey question -->
+      <textIdModel id="2011" textId="198" preinst="false"/>
+      <textIdModel id="2015" textId="202" preinst="false"/>
+      <textIdModel id="2017" textId="203" preinst="false"/>
       <textIdModel id="912" textId="82" preinst="false"/>
       <textIdModel id="913" textId="105" preinst="false"/>
       <!-- "Audio gain": the gauge's text ("Audio gain: +3 dB", texts 175 .. 191, plugin) and its value in dB, as the stock
@@ -269,13 +279,16 @@
       <raBoolModel id="2002"/>
       <raBoolModel id="2005"/>
       <raBoolModel id="2008"/>
-      <raBoolModel id="2011"/>
       <raBoolModel id="2014"/>
       <raBoolModel id="3002"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
       <raBoolModel id="1021"/>
+      <raBoolModel id="2026"/>
+      <raBoolModel id="2027"/>
+      <raBoolModel id="2028"/>
+      <raBoolModel id="2029"/>
       <raBoolModel id="1128"/>
       <raBoolModel id="1129"/>
       <raBoolModel id="788"/>
@@ -403,8 +416,9 @@
           <checkbox id="2003" action="2004" model="2005" text="Show lane arrows in 6WA cluster / Head-Up Display"/>
           <!-- the street line's text; greyed out while the arrows are off (plugin) -->
           <checkbox id="2006" action="2007" model="2008" text="Prefer street names to road numbers"/>
-          <!-- the speed limit sign beside the arrow; greyed out while the arrows are off (plugin) -->
-          <checkbox id="2009" action="2010" model="2011" text="Phone map speed limit (may differ from car's sign)"/>
+          <!-- where the speed limit sign shows (page 60), its text by the choice; greyed out while the arrows are off
+               (plugin) -->
+          <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
           <!-- the car's position to Android Auto's maps instead of the phone's GPS -->
           <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS for Android Auto *"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
@@ -479,6 +493,16 @@
           <label id="1014" model="1015" text="Trip / Vehicle overlay position"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <radiobutton id="1016" action="1018" model="1020" text="Right"/>
           <radiobutton id="1017" action="1019" model="1021" text="Left"/>
+        </components>
+      </hmiState>
+      <!-- where the phone map's speed limit sign shows (2026-12-15): radiobuttons as the other selection pages -->
+      <hmiState id="60" parentId="58" textModel="2015" text="Speed limit">
+        <components>
+          <label id="2016" model="2017" text="Phone map speed limit (may differ from car's sign)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <radiobutton id="2018" action="2022" model="2026" text="Off"/>
+          <radiobutton id="2019" action="2023" model="2027" text="Cluster and HUD"/>
+          <radiobutton id="2020" action="2024" model="2028" text="Cluster only"/>
+          <radiobutton id="2021" action="2025" model="2029" text="HUD only"/>
         </components>
       </hmiState>
       <!-- the audio source (2026-12-13): radiobuttons as the other selection pages -->

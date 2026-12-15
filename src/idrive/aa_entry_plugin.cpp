@@ -184,10 +184,12 @@ unsigned holdText(unsigned text) {
 //       lane row under a 6WA's arrow, Rainer Tok's; greyed out while the arrows are off; 2026-12-14), [ ] Prefer street
 //       names to road numbers (nav-street-name: the Android Auto session appends a step's cue to its road and
 //       nbt_cluster shows its street name over a road number, live, Rainer Tok's; greyed out while the arrows are
-//       off; 2026-12-14), [ ] Phone map speed limit (may differ from car's sign) (decoder.speedlimit: nbt_decoder
-//       reads the navigation app's speed limit sign and alert badge off CarPlay's picture, or Android Auto's with the
-//       software decoder, and nbt_cluster shows them beside the arrow while a route is guided, live, Rainer Tok's;
-//       greyed out while the arrows are off; 2026-12-14), [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
+//       off; 2026-12-14), Phone map speed limit: Off / Cluster and HUD / Cluster only / HUD only (page 60, a checkbox
+//       until 2026-12-15; decoder.speedlimit "both" / "cluster" / "hud", none = Off, the old checkbox's empty file is
+//       Cluster and HUD: nbt_decoder reads the navigation app's speed limit sign and alert badge off CarPlay's picture,
+//       or Android Auto's with the software decoder, while the file is there, and nbt_cluster shows them where its word
+//       says while a route is guided, live, Rainer Tok's; greyed out while the arrows are off; 2026-12-14),
+//       [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
 //       [ ] Use the car's GPS for Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
@@ -289,14 +291,14 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlagSpeedLimit, kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlags };
+            kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
-                                     "hud-lanes","nav-street-name","decoder.speedlimit","carplay.500ma",
+                                     "hud-lanes","nav-street-name","carplay.500ma",
                                      "mini-screen","hud.on","car-gps-on"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
@@ -334,7 +336,7 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
                     {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
-                    {2007,2008,kFlagStreetName,true},{2010,2011,kFlagSpeedLimit,true},
+                    {2007,2008,kFlagStreetName,true},
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
                     {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
@@ -357,13 +359,16 @@ const char* const kSideValues[]={"auto","left","right"};                        
 const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
 const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
 const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
+const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
                          {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
-                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues}};
+                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
+                         {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2;
+const int kChoiceSlots=3+3+3+2+2+4;
+const int kSpeedChoice=5;   // its index in kChoices
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
 // or F6 (input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6. native_service reads the
 // package file audio-source once at its start (so: * after a reboot). With F6 this plugin leaves Multimedia's Online
@@ -415,10 +420,9 @@ int choiceGet(const Choice& c) {
     char path[128];pkgPath(c.file,path,sizeof(path));
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
-    const int n=read(fd,b,sizeof(b)-1);close(fd);
-    if(n<=0)return c.def;
+    read(fd,b,sizeof(b)-1);close(fd);
     for(int i=0;i<c.n;++i){const size_t l=strlen(c.values[i]);if(!strncmp(b,c.values[i],l)&&(b[l]=='\n'||b[l]==0||b[l]=='\r'))return i;}
-    return c.def;
+    return &c==&kChoices[kSpeedChoice]?1:c.def;   // the speed limit's file is on (nbt_decoder): empty (the old checkbox) = both
 }
 void choiceSet(const Choice& c,int i) {
     char path[128];pkgPath(c.file,path,sizeof(path));

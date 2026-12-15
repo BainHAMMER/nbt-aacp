@@ -23,7 +23,8 @@
 // A 6WA draws the lane row under its arrow only with hud-lanes ("Show lane arrows in 6WA cluster / Head-Up Display");
 // a street line shows a road's street name over its number only with nav-street-name ("Prefer street names to road
 // numbers"). The phone map's speed limit sign and alert badge (/fs/ram3/nbt-aa-speedlimit, nbt_decoder's) show only
-// with decoder.speedlimit ("Phone map speed limit (may differ from car's sign)") and while a route is guided (status=1).
+// with decoder.speedlimit ("Phone map speed limit: Cluster and HUD / Cluster only / HUD only", its word) and while a
+// route is guided (status=1).
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
@@ -683,6 +684,23 @@ void readSpeed(Nav& n) {
     fclose(f);
     if (n.speedLimit < 5 || n.speedLimit > 160) n.speedLimit = 0;
 }
+// where they show: decoder.speedlimit's word, cluster or hud; empty (the old checkbox) or anything else is both. Read
+// again only when the file's time or size changes.
+enum { kSpeedOff = 0, kSpeedCluster = 1, kSpeedHud = 2, kSpeedBoth = 3 };
+int speedWhere() {
+    static long long seen = -2; static int where = kSpeedOff;
+    struct stat st;
+    const long long key = stat(kSpeedFlag, &st) == 0 ? (long long)st.st_mtime * 4096 + (st.st_size & 4095) : -1;
+    if (key == seen) return where;
+    seen = key; where = kSpeedOff;
+    if (FILE* f = key >= 0 ? fopen(kSpeedFlag, "r") : 0) {
+        char w[16] = "";
+        if (fscanf(f, "%15s", w) != 1) w[0] = 0;
+        fclose(f);
+        where = !strcmp(w, "cluster") ? kSpeedCluster : !strcmp(w, "hud") ? kSpeedHud : kSpeedBoth;
+    }
+    return where;
+}
 bool aaRunning() {
     FILE* f = fopen(kAaState, "r");
     if (!f) return false;
@@ -1206,7 +1224,8 @@ int main(int argc, char** argv) {
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
-    int drawn = -1000, drawnLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; bool drawnAlert = false;
+    int drawn = -1000, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
+    bool drawnAlert = false, hudAlert = false;
     std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield;
     int lastBar = -1; unsigned lastBmw = 0;
     // 6WA HUD: a Check Control (seatbelt, coolant, fuel reserve) takes over the HUD, and when it ends the HUD shows "0"
@@ -1312,14 +1331,17 @@ int main(int argc, char** argv) {
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
             const long long ang = n.hasAngle ? n.angle : -999;
-            const bool speedFlag = access(kSpeedFlag, F_OK) == 0;
-            if (speedFlag && n.status == 1 && !demo) readSpeed(n);   // only while a route is guided
+            const int where = speedWhere();
+            if (where && n.status == 1 && !demo) readSpeed(n);   // only while a route is guided
             if (g_6wa) {
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 ? n.lanes : std::string();
-                const int limit = speedFlag ? n.speedLimit : 0;   // the demo's 50 too, with the flag
+                const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag
                 const bool alert = n.alert;
+                // the badges where the word puts them: with hud-6wa-05 and on the colour HUD these buffers are a HUD's
+                const bool here = (where & (g_hud05 || colourHud ? kSpeedHud : kSpeedCluster)) != 0;
+                const bool inHud = (where & kSpeedHud) != 0;   // the HUD mirror's 0x07 / 0x08
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes ||
-                                     limit != drawnLimit || alert != drawnAlert;
+                                     limit != drawnLimit || alert != drawnAlert || where != drawnWhere;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {
                     lastRefresh = t;
@@ -1331,13 +1353,13 @@ int main(int argc, char** argv) {
                     if (changed) printf("[cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", big, n.dist, nextBuf);
                     if (limit != drawnLimit || alert != drawnAlert) printf("[cluster] speed sign %d, alert %d\n", limit, alert);
                     const std::vector<Lane> lanes = parseLanes(laneText);
-                    const LaneRow& row = !colourHud ? k6waLaneRow : limit || alert ? kHudBadgeLaneRow : kHudLaneRow;
+                    const LaneRow& row = !colourHud ? k6waLaneRow : here && (limit || alert) ? kHudBadgeLaneRow : kHudLaneRow;
                     carrow::Style st = style6;
                     if (!lanes.empty()) {   // the arrow ends 2 above the lanes' highest tip
                         st.y1 = row.yTop - row.head - 2;
                         if (changed) printf("[cluster] lanes %s\n", laneText.c_str());
                     }
-                    if (limit || alert) {   // the arrow kept clear of the badges (badges())
+                    if (here && (limit || alert)) {   // the arrow kept clear of the badges (badges())
                         if (!colourHud) st.x1 = 102;           // 6WA: they start at x 104
                         else if (!lanes.empty()) st.x0 = 58;   // colour HUD, the alert above the sign: they end at x 53
                         else st.y1 = 86;                       // colour HUD, both in the bottom row: from y 88
@@ -1348,7 +1370,7 @@ int main(int argc, char** argv) {
                     drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                     if (!lanes.empty()) laneRow(lanes, row);
                     g_xf = false;
-                    badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), limit, alert);
+                    badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), here ? limit : 0, here && alert);
                     swapInst(cur6waBuf, nextBuf);
                     clearInst(cur6waBuf);
                     cur6waBuf = nextBuf;
@@ -1361,13 +1383,14 @@ int main(int argc, char** argv) {
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                         if (!lanes.empty()) laneRow(lanes, row);
                         g_xf = false;
-                        badges(kOnMirror, !lanes.empty(), limit, alert);
+                        badges(kOnMirror, !lanes.empty(), inHud ? limit : 0, inHud && alert);
                         swapInst(curHudBuf, nextHud);
                         clearInst(curHudBuf);
                         curHudBuf = nextHud;
                     }
                     g_inst = kDraw;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
+                    drawnWhere = where;
                 }
                 std::string dist = n.distText;
                 for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
@@ -1397,10 +1420,14 @@ int main(int argc, char** argv) {
                     if (lastBar < 0 || abs(v - lastBar) >= 4 || (v == 0 && lastBar != 0)) { bar(v, layout.bar); lastBar = v; }
                 }
             } else {
-                // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too
-                if (big != drawn || ang != drawnAngle || n.exits != drawnExits) {
-                    printf("[cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", big, n.dist, n.type2, n.road2.c_str());
-                    {
+                // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too. The
+                // HUD's plane also when its speed sign or alert changes (decoder.speedlimit's word both / hud): drawn
+                // after the arrow, as the plane is only cleared as a whole
+                const bool arrow = big != drawn || ang != drawnAngle || n.exits != drawnExits;
+                const int hl = where & kSpeedHud ? n.speedLimit : 0; const bool ha = (where & kSpeedHud) && n.alert;
+                if (arrow || (g_hudDev && (hl != hudLimit || ha != hudAlert))) {
+                    if (arrow) {
+                        printf("[cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", big, n.dist, n.type2, n.road2.c_str());
                         OneTerminal cluster(false);
                         clearInst(kDraw); g_item = 0x80;
                         colour(kDraw, kColour); lineWidth(kDraw, kLine);
@@ -1417,7 +1444,18 @@ int main(int argc, char** argv) {
                         g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                         hudFlush();
+                        // the sign above the alert, in the strip left of the arrow's box from its top (hudXf(): the box is
+                        // the lower 72 % of the plane, the texts above it), given in the cluster's plane as forHud() maps it
+                        if (hl || ha) {
+                            const Xf x = hudXf();
+                            const double left = kBoxX0 * x.s + x.dx, top = kBoxY0 * x.s + x.dy;
+                            const double r = fmin(18, fmin((left - 7) / 2, (kBoxH * x.s - 4) / 3.5));
+                            const double cx = ((left + 3) / 2 - x.dx) / x.s, cy = (top + 1 + r - x.dy) / x.s;
+                            if (r >= 6 && hl) vectorSign(cx, cy, r / x.s, hl, false);
+                            if (r >= 6 && ha) vectorAlert(cx, hl ? cy + (r * 1.75 + 3) / x.s : cy, r * 0.75 / x.s, false);
+                        }
                         visible(kDraw, true);
+                        hudLimit = hl; hudAlert = ha;
                     }
                     drawn = big; drawnAngle = ang; drawnExits = n.exits;
                 }
@@ -1439,11 +1477,13 @@ int main(int argc, char** argv) {
                 std::string sh = roadShield(n.road);
                 if (sh.empty()) sh = roadShield(n.road2);
                 // speed limit and alert, drawn into the same picture: the demo's limit, or with decoder.speedlimit the
-                // phone map's (readSpeed)
-                char key[32]; snprintf(key, sizeof(key), "%s|%d%s", sh.c_str(), n.speedLimit, n.alert ? "|alert" : "");
+                // phone map's (readSpeed) when its word puts them in the cluster
+                const bool cl = !where || (where & kSpeedCluster);   // without the flag only the demo has a limit
+                const int limit = cl ? n.speedLimit : 0; const bool alert = cl && n.alert;
+                char key[32]; snprintf(key, sizeof(key), "%s|%d%s", sh.c_str(), limit, alert ? "|alert" : "");
                 if (key != shownShield) {
-                    if (!sh.empty() || n.speedLimit > 0 || n.alert) {
-                        std::vector<uint8_t> rle = rle32(topLine(sh, n.speedLimit, n.alert));
+                    if (!sh.empty() || limit > 0 || alert) {
+                        std::vector<uint8_t> rle = rle32(topLine(sh, limit, alert));
                         printf("[cluster] top-line picture %s (%u bytes)\n", key, (unsigned)rle.size());
                         addBitmap(kIconA, rle); addBitmap(kIconB, rle);
                         visible(kIconA, true); visible(kIconB, true);

@@ -111,6 +111,14 @@ GERMAN = {
     195: 'CarPlay / Android Auto als Quelle abspielen',
     196: 'Funktionen',
     197: 'Kompatibilitaet',
+    # where the phone map's speed limit shows (Features, 2026-12-15): the row by the choice (aa_entry_plugin.cpp
+    # kChoices), its page's title and grey question
+    198: 'Tempolimit der Handykarte: Aus',
+    199: 'Tempolimit der Handykarte: Kombi und HUD',
+    200: 'Tempolimit der Handykarte: Nur Kombi',
+    201: 'Tempolimit der Handykarte: Nur HUD',
+    202: 'Tempolimit',
+    203: 'Tempolimit der Handykarte (kann vom Fahrzeug abweichen)',
     # About (Settings, user 2026-12-06)
     144: 'Info',
     145: 'NBT AACP, CarPlay und Android Auto fuer BMW NBT',
@@ -218,6 +226,12 @@ ENGLISH = {
     195: 'Play CarPlay / Android Auto sound as source',
     196: 'Features',
     197: 'Compatibility',
+    198: 'Phone map speed limit: Off',
+    199: 'Phone map speed limit: Cluster and HUD',
+    200: 'Phone map speed limit: Cluster only',
+    201: 'Phone map speed limit: HUD only',
+    202: 'Speed limit',
+    203: "Phone map speed limit (may differ from car's sign)",
     # About (Settings, user 2026-12-06; 145..148 the user's words, 2026-12-07)
     144: 'About',
     145: 'NBT AACP, CarPlay and Android Auto for BMW NBT',
