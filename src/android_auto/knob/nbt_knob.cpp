@@ -3106,17 +3106,19 @@ int probe() {
 //     As the HMI's own call screens (car trace 2026-12-03); the phone's signal bars from the iPhone's signal strength.
 //   Track (CarPlay, the source ours; user 2026-12-03 after the first car test): a push shows the title between next
 //     (top: the cluster draws symbol 01 so) and previous (bottom), the focus on the title; turns move the focus, a
-//     push acts on it: next / play-pause / previous; it closes 10 s after the last action (a track change can take a
-//     while). With no list open a turn skips at once (up next, down previous). As the HMI's Bluetooth audio skip
-//     list. Android Auto: turn and push are the media keys, as before (no title from Android Auto here).
+//     push acts on it: next / play-pause / previous; it closes with the HMI's media list (3-4 s after the last
+//     action), at the latest 10 s after it. With no list open a turn skips at once (up next, down previous). As the
+//     HMI's Bluetooth audio skip list. Android Auto: turn and push are the media keys, as before (no title from
+//     Android Auto here).
 //   Overlay menu (a long push, any session, the source ours): "Start avg speed" (or the running average, a push stops
 //     it), Trip / Vehicle / Hidden / Large (the overlay's mode, marked as the radio marks its station; a push switches
 //     and keeps it for the next session), "Alt. position" (decoder.altoverlay, as the Advanced setting).
-//   A list closes 5 s after the last action (the track list 10 s, call screens: see above).
+//   A list closes 5 s after the last action (the track list and call screens: see above).
 // The HMI keeps sending its own lists for the same keys (PHONE: "Connect telephone", the roller: its media list) and
 // closes them 3-4 s later; the cluster shows the last one it got. So nbt_knob subscribes to the HMI's FBlock CA
 // (notification SetAll at 2020..202F, as nbt_knob --notify; every 10 s until the HMI answers) and sends its list again
-// 40 ms after each list or close of the HMI's while one of ours is up. The HMI's position updates (C03) are left alone.
+// 40 ms after each list or close of the HMI's while one of ours is up (the track list closes with the HMI's instead).
+// The HMI's position updates (C03) are left alone.
 namespace {
 namespace kl {
 const char* const kFavFirst = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/favourites-first";
@@ -3134,6 +3136,7 @@ int g_qn = 0;
 long long g_hmiMs = 0;      // the HMI's last list or close to the cluster (a notification to us)
 uint16_t g_hmiDev = 0;      // ... and the device it came from
 bool g_hmiHeard = false;    // any FBlock CA message from the HMI: the subscription works
+bool g_hmiClosed = false;   // that last one closed the HMI's list (its info, format 00; SFGtoha's fork 8536bc5)
 
 void event(int ev, int arg) {
     pthread_mutex_lock(&g_mx);
@@ -3151,6 +3154,7 @@ void onKombi(const nbt::most::View& m, void*) {
     pthread_mutex_lock(&g_mx);
     g_hmiMs = nowMs();
     g_hmiDev = m.src;
+    g_hmiClosed = m.fkt == kombi::kInfo && m.len >= 2 && m.data[1] == 0;
     pthread_mutex_unlock(&g_mx);
 }
 
@@ -3564,13 +3568,14 @@ void step(nbt::most::Client& most) {
     Event q[32];
     int n;
     long long hmi;
-    bool heard;
+    bool heard, hmiClosed;
     pthread_mutex_lock(&g_mx);
     n = g_qn;
     for (int i = 0; i < n; ++i) q[i] = g_q[i];
     g_qn = 0;
     hmi = g_hmiMs;
     heard = g_hmiHeard;
+    hmiClosed = g_hmiClosed;
     pthread_mutex_unlock(&g_mx);
     const long long now = nowMs();
     // the HMI's notifications: asked for until it answers (it sends its lists' state at once), again every 10 s (car
@@ -3611,7 +3616,13 @@ void step(nbt::most::Client& most) {
             return;
         }
     }
-    if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) { show(most, "again, over the HMI's"); return; }
+    if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) {
+        // the HMI's close cleared our track list too; sent again, it blinked back, more than once when the HMI opened and
+        // closed its own again (SFGtoha and jacksonattwood, discussion 58, F15 6WA + HUD): it ends with the HMI's
+        if (g_cur.kind == kMedia && hmiClosed) close(most, "with the HMI's");
+        else show(most, "again, over the HMI's");
+        return;
+    }
     if (g_cur.againAt && now >= g_cur.againAt) { g_cur.againAt = 0; show(most, "again, after the HMI's own"); return; }
     if (g_cur.lateAt && now >= g_cur.lateAt) { g_cur.lateAt = 0; show(most, "again, after the HMI's close"); }
 }
