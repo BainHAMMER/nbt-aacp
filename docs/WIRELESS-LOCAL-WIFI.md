@@ -82,9 +82,12 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
    point goes down (stick unplugged). native_service starts the next nbt_carplay; nbt_wifi keeps the access point up
    in between.
 8. While nbt_carplay waits for the iPhone on the car's Bluetooth it writes `/fs/ram3/nbt-cp-bt-wait`, and nbt_knob
-   asks the car to connect the driver's phone (BTDConnectAs, as after every session): 60 s after it appeared at a
+   asks the car to connect the driver's phone (BTDConnectAs, as after every session): 10 s after it appeared at a
    start (the car connects the phone itself first), 15 s after it once a session has ended, then every 15 s, unless
-   another phone is the car's telephone. knob.log: `[BT] nbt_carplay still waits for the iPhone on
+   another phone is the car's telephone. A drive that ended during CarPlay leaves the phone's Bluetooth selection at 00
+   (Maintain Bluetooth off), so iDrive does not connect it at the next start: nbt_knob sets the selection again and
+   connects the phone as soon as nbt_carplay waits and the Bluetooth unit answers (about 40 s after the start; until
+   2026-12-16 only after a minute, `src/android_auto/knob/bt_start.hpp`). knob.log: `[BT] nbt_carplay still waits for the iPhone on
    the car's Bluetooth: connect it again`. Car 2026-12-15, before this: the iPhone went out of range during a session
    (Maintain Bluetooth off, so it was disconnected from the car's Bluetooth); the one connect after the session went
    out while it was still away, and when it came back nothing connected it: the screen stayed at "Wireless: waiting

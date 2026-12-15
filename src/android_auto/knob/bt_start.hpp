@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Valentin Radu
+//
+// bt_start.hpp - when the driver's phone gets its Bluetooth back at the car's start. A drive that ended during CarPlay
+// (Maintain Bluetooth off) leaves the phone's selection at 00 in the car, nothing ticked, so iDrive does not connect it
+// by itself at the next start; nbt_knob sets it again and connects the phone. That waited 1 min, for the bridge board's
+// CarPlay to come first (car 2026-12-04: the iPhone refused the board's iAP2 while the car's Bluetooth had it). Local
+// wireless needs the opposite: CarPlay comes over the car's own Bluetooth, and nbt_carplay says so (kBtWait). Car
+// 2026-12-15: the selection set at 78.7 s, the phone connected at 88.6 s, while nbt_carplay had been waiting for it.
+// Pure, host-tested (test_bt_start_host.cpp).
+#pragma once
+
+namespace btstart {
+
+const long long kHoldMs = 60000;      // the bridge board's CarPlay first (Maintain Bluetooth off)
+const long long kFirstMs = 10000;     // nbt_carplay waits since then, at a start: the car may be connecting it itself
+const long long kRoundMs = 15000;     // ... after a session, and from round to round
+
+// the start's wait is over: its time, or nbt_carplay waits for the phone and the Bluetooth unit has been heard (it
+// answers about 40 s after the start; a request before that is lost)
+inline bool holdOver(long long now, long long until, bool waits, bool unitHeard) { return now >= until || (waits && unitHeard); }
+// from the moment nbt_carplay waits to the first connect
+inline long long firstRound(bool sessionEnded) { return sessionEnded ? kRoundMs : kFirstMs; }
+// from the selection set to the connect: the car's own connecting first, unless nbt_carplay waits for it
+inline long long connectAfter(bool waits) { return waits ? 1000 : 5000; }
+
+}   // namespace btstart
