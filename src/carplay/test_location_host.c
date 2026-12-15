@@ -221,7 +221,11 @@ static void staleness(void)
     check("standing: stays valid", loc_update(&L, 60000) == LOC_HELD);
     n = due(&a, 60000);
     check("standing: A, no speed", n == 2 && strstr(O[1], ",A,4807.0800,N") && strstr(O[1], ",0.00,84.40,"));
-    check("not for ever", loc_update(&L, 400000) == LOC_LOST);
+    check("not for ever without the wheels", loc_update(&L, 400000) == LOC_LOST);
+    loc_records(&L, "r 399000 100 100\nr 399900 100 100\n");   /* nbt_carplay started long after the car stopped */
+    check("the wheels stand too: as long as they do", loc_update(&L, 400000) == LOC_HELD);
+    loc_records(&L, "r 400050 103 103\n");
+    check("a wheel turned: no longer", loc_update(&L, 400060) == LOC_LOST);
     loc_records(&L, "s 400100 3000\n");
     fix_at(401000, "481180000 115170000 3000 0 0 0 0");
     n = due(&a, 401000);
@@ -437,6 +441,19 @@ static void missing_inputs(void)
     check("a kept value out of range: not used", L.dr.scale == 0);
 }
 
+static void reverse(void)
+{
+    loc_init(&L, 0);
+    loc_records(&L, "g 1000 R\n");
+    check("the gear R: reverse", L.dr.reverse == 1);
+    loc_records(&L, "d 900 1\n");
+    check("an older direction from the bus: not taken", L.dr.reverse == 1);
+    loc_records(&L, "d 1100 1\n");
+    check("a newer one is", L.dr.reverse == 0);
+    loc_records(&L, "d 1200 2\ng 1300 ?\n");
+    check("a gear not known says nothing", L.dr.reverse == 1);
+}
+
 static void wheels(void)
 {
     struct dr d;
@@ -465,6 +482,7 @@ int main(void)
     staleness();
     test_shift();
     wheels();
+    reverse();
     dead_reckoning();
     missing_inputs();
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");

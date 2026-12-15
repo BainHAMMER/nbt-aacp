@@ -14,7 +14,7 @@
 
 enum {
     FRESH_MS = 5000,          /* the plugin writes a line at each change, about once a second while driving */
-    HELD_MS = 300000,         /* standing still: the last fix stays valid this long */
+    HELD_MS = 300000,         /* standing still: the last fix stays valid this long, without limit if the wheels say so too */
     STOP_LAG_MS = 1500,       /* standing from at most this long after the fix: it is where the car stands */
     SPEED_FRESH_MS = 10000,   /* the speed comes when it changes: moving, the same speed is believed this long */
     YAW_FRESH_MS = 1000,
@@ -207,6 +207,14 @@ void loc_gps(struct loc* l, long long at, const struct loc_fix* f)
     l->dr_fix.f = *f;
 }
 
+static void direction(struct loc* l, long long at, int reverse)
+{
+    if (at < l->dir_at)
+        return;
+    l->dir_at = at;
+    dr_direction(&l->dr, reverse);
+}
+
 long long loc_records(struct loc* l, const char* text)
 {
     long long gps = 0;
@@ -228,8 +236,11 @@ long long loc_records(struct loc* l, const char* text)
                         l->stopped_at = 0;
                     else if (!l->stopped_at)
                         l->stopped_at = at;
-                } else if (k == 'g' && sscanf(line, "%c %lld %1s", &k, &at, g) == 3)
+                } else if (k == 'g' && sscanf(line, "%c %lld %1s", &k, &at, g) == 3) {
                     l->gear = strchr("PRND", g[0]) ? g[0] : 0;
+                    if (l->gear)
+                        direction(l, at, l->gear == 'R');
+                }
                 else if (k == 'p')
                     gps = at;
                 else if ((k == 'f' || k == 'r') && n >= 4 && a >= 0 && b >= 0) {
@@ -237,7 +248,7 @@ long long loc_records(struct loc* l, const char* text)
                     ++l->win_wheels;
                     dr_wheels(&l->dr, at, k == 'r' ? DR_REAR : DR_FRONT, (unsigned)a, (unsigned)b);
                 } else if (k == 'd' && n >= 3 && (a == 1 || a == 2))
-                    dr_direction(&l->dr, a == 2);
+                    direction(l, at, a == 2);
                 else if (k == 'y' && n >= 3) {
                     ring_add(&l->yaw, at, a / 1000.0);
                     dr_yaw(&l->dr, at, a / 1000.0);
@@ -269,6 +280,16 @@ int loc_shifted(const struct loc* l)
     return l->test_north_m && l->fix_known && (s ? s->v <= 0 : l->fix.speed >= 0 && l->fix.speed < 0.5);
 }
 
+/* the car stands where its last fix was: the speed is 0 since then, and no wheel was seen to turn */
+static int standing(const struct loc* l, long long now)
+{
+    const long long until = l->fix_at + STOP_LAG_MS;
+    if (!l->stopped_at || l->stopped_at > until)
+        return 0;
+    return now - l->fix_at <= HELD_MS ||
+           (l->dr.wheel_at && now - l->dr.wheel_at <= 1000 && (!l->dr.ticked_at || l->dr.ticked_at <= until));
+}
+
 enum loc_state loc_update(struct loc* l, long long now)
 {
     feed_dr(l, now);
@@ -276,7 +297,7 @@ enum loc_state loc_update(struct loc* l, long long now)
         l->state = LOC_NONE;
     else if (now - l->fix_at <= FRESH_MS)
         l->state = LOC_FIX;
-    else if (l->stopped_at && l->stopped_at <= l->fix_at + STOP_LAG_MS && now - l->fix_at <= HELD_MS)
+    else if (standing(l, now))
         l->state = LOC_HELD;
     else
         l->state = dr_ready(&l->dr, now, 0) ? LOC_DR : LOC_LOST;

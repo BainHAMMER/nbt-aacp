@@ -47,6 +47,7 @@ struct dr {
     struct { long long at; double ticks, turn; } hist[DR_HISTORY];   /* at each telegram of the wheels */
     unsigned hist_n;
     long long wheel_at, moved_at, yaw_at;
+    long long ticked_at;                                      /* the wheels were last seen to turn, 0 = never */
     double yaw, bias, turn;                                   /* deg/s as the car gives it; its zero; integrated */
     int yaw_known, bias_known;
     /* calibration */

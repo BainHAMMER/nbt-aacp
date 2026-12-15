@@ -106,11 +106,13 @@ void dr_wheels(struct dr* d, long long at, int axle, unsigned left, unsigned rig
     r = was.known ? step(was.right, right) : -1;
     if (l < 0 || r < 0 || at - was.at > WHEEL_GAP_MS) {
         d->pos_ok = d->seg.on = 0;   /* the distance since the last telegram is not known */
+        if (was.at)
+            d->ticked_at = at;       /* it may have moved */
         l = r = 0;
     }
     n = (l + r) / 2.0;
     if (n > 0)
-        d->moved_at = at;
+        d->moved_at = d->ticked_at = at;
     d->ticks += n;
     d->hist[d->hist_n % DR_HISTORY].at = at;
     d->hist[d->hist_n % DR_HISTORY].turn = d->turn;

@@ -95,6 +95,7 @@ void location_start(void)
     file_write(STATUS_FILE, "starting\n", 9);   /* nbt_knob writes the motion file while this one is there */
     chmod(STATUS_FILE, 0644);
     g_status_at = ms_now() - STATUS_MS + 3000;
+    g_loc.win_at = ms_now();
     pthread_mutex_unlock(&g_mx);
 }
 

@@ -6,7 +6,7 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
-- **The car's GPS in CarPlay (not car-tested):** Features > "Use the car's GPS in CarPlay / Android Auto" (was "... for
+- **The car's GPS in CarPlay (car 2026-12-15: the iPhone asks for all of it; driving and wireless not tested yet):** Features > "Use the car's GPS in CarPlay / Android Auto" (was "... for
   Android Auto", the same flag `car-gps-on`, still off by default, after a reboot) now also offers the iPhone the car's
   position over iAP2, wired and wireless (on one link of a session only, as iOS binds it to the first that offers it,
   DiPlay PR #157): GGA and RMC once a second, the car's speed (`$PASCD`), and, where the car's

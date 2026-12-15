@@ -33,6 +33,8 @@ int main() {
     check("yaw to the other side, reverse", strstr(b, "y 1100 -500\n") && strstr(b, "d 1400 2\n"));
     motion::text(f, b, sizeof(b), 2700);
     check("older than 1.5 s: gone", !strstr(b, " 1100 ") && strstr(b, "d 1400 2\n"));
+    motion::text(f, b, sizeof(b), 900000);
+    check("the last direction stays", !strcmp(b, "d 1400 2\n"));
     check("another function", !motion::take(f, 0x621, 0x200C, 0x3002, yaw, 2, 1500) && f.other == 1);
     motion::report(f, b, sizeof(b), 1000);
     check("report", strstr(b, "front wheels CA1 1.0/s (200C -> 2021)") && strstr(b, "some not valid") && strstr(b, "1 other"));

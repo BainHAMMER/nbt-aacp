@@ -271,7 +271,11 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
 Features > "Use the car's GPS in CarPlay / Android Auto" (`car-gps-on`, off by default, after a reboot; one switch for
 both). On, the iPhone is offered the car's position over iAP2 LocationInformation; whether and what it takes is the
 iPhone's decision. Off, nbt_carplay sends the same bytes as before the feature (host-tested on every kind of link), and
-there is no new file, log line or subscription. **Not car-tested.**
+there is no new file, log line or subscription.
+
+**Car 2026-12-15** (manual gearbox, cable): the car gives everything, and the iPhone accepted the identification with all
+four kinds and asked for all of them (components 1, 2, 4, 5). Parked, the car's GPS sends no line at all (4 minutes
+seen). Whether iOS uses the position, driving, dead reckoning and wireless: not car-tested yet.
 
 **Where it comes from** (nothing new is asked of the car's GPS: no DSI client, no tap on `/dev/nav/gps`)
 
@@ -279,10 +283,11 @@ there is no new file, log line or subscription. **Not car-tested.**
 | --- | --- | --- |
 | `nbt-aa-gps` | the plugin, at each change of the car's GPS | the line Android Auto uses: latitude, longitude x 1e7, speed mm/s (-1 unknown), heading x 1e6, has heading, altitude cm, has altitude |
 | `nbt-aa-vehicle` | the plugin, at each change (`src/idrive/vehicle_feed.hpp`) | one record a line, times are CLOCK_MONOTONIC ms: `p <ms>` the GPS line was written, `g <ms> <P/R/N/D/?>` the gear (`driving.gear`), `s <ms> <mm/s>` the last 16 changes of `driving.speedActual`. A file of its own, so Android Auto's line stays as it is |
-| `nbt-aa-motion` | nbt_knob, 5 times a second while nbt_carplay runs (`src/android_auto/knob/motion_feed.hpp`) | the last 1.5 s heard on the MOST bus, at most 25 a second of each: `f` / `r <ms> <left> <right>` wheel counters front / rear, `d <ms> <1 forward, 2 reverse>`, `y <ms> <millidegrees/s>` the yaw rate |
+| `nbt-aa-motion` | nbt_knob, 5 times a second while nbt_carplay runs (`src/android_auto/knob/motion_feed.hpp`) | the last 1.5 s heard on the MOST bus (and the last direction), at most 25 a second of each: `f` / `r <ms> <left> <right>` wheel counters front / rear, `d <ms> <1 forward, 2 reverse>`, `y <ms> <millidegrees/s>` the yaw rate |
 | `nbt-aa-location-status` | nbt_carplay, every 10 s | what was found and what is sent, never a position; also in nbt_carplay's log once a minute |
 
-The MOST messages are FBlock 05/00 Status CA1, CA2, 626, 22C and 624, 200C -> 3002. The wheel counters are two
+The MOST messages are FBlock 05/00 Status CA1, CA2, 626, 22C and 624, from 3002 (the test car: the wheels and the yaw
+rate 10 times a second each, 626 only when it changes, no 22C). The wheel counters are two
 big endian u16 (left, right), the yaw rate is (raw - 32768) x 5 millidegrees a second. nbt_knob only listens (nothing is
 sent) and logs after 30 s which of them this car has
 (`[Motion] MOST 05/00: ...`). The plugin logs after 30 s which of the CDS properties answered. No CDS property with a
@@ -309,7 +314,7 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 | State | When | What goes out |
 | --- | --- | --- |
 | valid | a GPS line at most 5 s old | `$GPGGA` quality 1, `$GPRMC` A |
-| valid, standing | no new line, but the car stands since its last one (speed 0), up to 5 min | the same position, speed 0: a car's GPS that reports changes only may be silent at a red light |
+| valid, standing | no new line, but the car stands since its last one (speed 0): as long as the wheel counters do not move either, without them up to 5 min | the same position, speed 0: a car's GPS that reports changes only may be silent at a red light |
 | dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, see below |
 | lost | older | the last valid position with quality 0 / V |
 

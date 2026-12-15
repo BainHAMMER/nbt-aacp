@@ -20,7 +20,7 @@ enum { LOC_SENTENCE = 1200, LOC_MAX = 4, LOC_RING = 128, LOC_SAMPLES = 50 };
 enum { LOC_GYRO_DEG, LOC_GYRO_RAD, LOC_GYRO_MDEG };
 
 /* LOC_NONE: never had a fix; LOC_FIX: from the GPS; LOC_HELD: the GPS sends nothing new, but the car has not moved since
- * its last fix; LOC_DR: dead reckoning; LOC_LOST: the last valid position, marked not valid */
+ * its last fix (a car's GPS may send changes only: 4 minutes without a line while parked, car 2026-12-15); LOC_DR: dead reckoning; LOC_LOST: the last valid position, marked not valid */
 enum loc_state { LOC_NONE, LOC_FIX, LOC_HELD, LOC_DR, LOC_LOST };
 
 struct loc_fix {
@@ -58,6 +58,7 @@ struct loc {
     enum loc_state state;
     struct loc_ring speed, yaw;
     long long stopped_at;          /* the speed has been 0 since then, 0 = it is not */
+    long long dir_at;              /* the latest word on forward / reverse, from the gear or the MOST bus */
     int gear;                      /* 'P' 'R' 'N' 'D', 0 = not known */
     long long seen[128];           /* records taken: the last time of each kind */
     struct { long long at; struct loc_fix f; } dr_fix;   /* waits for the wheels' records up to its time */
