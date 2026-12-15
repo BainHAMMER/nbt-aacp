@@ -45,10 +45,13 @@ static int sn_same(const struct sn_result* a, const struct sn_result* b, int dow
  * up to about 17 % of one CPU at one a second, as wall time, car 2026-12-14). Each one (the key frames come a second
  * apart) while a reading waits for the read that confirms it, or the turn is under 1 km away, where Waze counts down in
  * 10 m steps; every third further out (100 m steps there: a new number about every 3 to 7 s at 130 to 50 km/h), with
- * no card on screen. */
-static int sn_gap_ms(int pending, int showing, long dist_m)
+ * no card on screen. 0: with key frames (ask: --hw, and the last one was not asked for) a reading to confirm asks
+ * nbt_carplay for the next at once (reader.key), not a second later (owner 2026-12-15: Waze 2 to 5 s behind); one such
+ * between two of the second's, so readings that never agree (car 2026-12-15, f10test18) cost at most twice the key
+ * frames. */
+static int sn_gap_ms(int pending, int showing, long dist_m, int ask)
 {
-    return pending || (showing && dist_m < 1000) ? 500 : 2500;
+    return pending && ask ? 0 : pending || (showing && dist_m < 1000) ? 500 : 2500;
 }
 
 enum { SN_GW = 8, SN_GH = 12, SN_INK = 64, SN_MAXP = 1 << 18, SN_MAXC = 2000, SN_FREE = 0xffff };

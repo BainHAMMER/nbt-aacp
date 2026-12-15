@@ -242,8 +242,9 @@ static void* screen_thread(void* arg)
         }
         /* nbt_decoder's turn card and speed sign reader (decoder.screennav) gets only the key frames
          * when the car decodes in hardware (decoder.hw, boot.sh; not once nbt_decoder gave up on it, decoder.hwfail): one
-         * a second */
-        if (!g_paused && ms_now() - reader_asked >= 1000) {
+         * a second, and one at once when it has a new reading to confirm (reader.key, sn_gap_ms) */
+        if (!g_paused && (ms_now() - reader_asked >= 1000 ||
+                          (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0))) {
             reader_asked = ms_now();
             if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&

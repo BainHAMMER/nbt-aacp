@@ -1901,8 +1901,9 @@ static void layout_poll(void)
  * the head unit restarted about 4.5 minutes after each start, cause not known). With the car's hardware decoder (the
  * default) there is no CPU picture: the access unit of each key frame is handed over instead, and the thread decodes it
  * itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one
- * every second while decoder.screennav is there. The thread takes each one or every third (sn_gap_ms: near the turn
- * or to confirm a reading, else every third), and decodes none while another source guides.
+ * every second while decoder.screennav is there, and at once for the one that confirms a new reading (reader.key). The
+ * thread takes each one or every third (sn_gap_ms: near the turn or to confirm a reading, else every third), and
+ * decodes none while another source guides.
  * Over a still picture (no new one for a second, for at most a minute; not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
  * distance down: sn_same), and is written on a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
  * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
@@ -2066,7 +2067,7 @@ static void* sn_thread(void* arg)
     }
     static struct sn_result r, last, shown;   /* zeroed: one thread */
     long long seen = 0, written = 0, saved = -30000, since = now_ms(), sum_us = 0, max_us = 0, bytes = 0, max_bytes = 0;
-    long long cpu_since = 0;
+    long long cpu_since = 0, first = 0;
     for (;;) {
         pthread_mutex_lock(&g_sn.lock);
         while (!g_sn.busy)
@@ -2094,6 +2095,7 @@ static void* sn_thread(void* arg)
         const int ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
+        first = same == 1 ? now : first;
         const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
         if (ok) {
             last = r;
@@ -2101,8 +2103,8 @@ static void* sn_thread(void* arg)
         }
         if (same >= 2 && (changed || now - written >= 5000)) {
             if (changed)
-                say("screen-nav: type %d angle %d, %s (unit %d, %ld m), read in %lld us", r.type, r.angle, r.dist_text,
-                    r.unit, r.dist_m, us);
+                say("screen-nav: type %d angle %d, %s (unit %d, %ld m), read in %lld us, %lld ms after the first read",
+                    r.type, r.angle, r.dist_text, r.unit, r.dist_m, us, now - first);
             sn_write(&r);
             shown = r;
             g_sn.showing = 1;
@@ -2148,7 +2150,9 @@ static void* sn_thread(void* arg)
             bytes = max_bytes = 0;
         }
         g_sn.gap = sn_gap_ms(same == 1 || (g_sn.uv && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
-                             shown.dist_m);   /* still busy: uv and g_sli are the thread's */
+                             shown.dist_m, g_sn.au_n && g_sn.gap);   /* still busy: uv and g_sli are the thread's */
+        if (!g_sn.gap)
+            close(open("/fs/ram3/nbt-aa-native/reader.key", O_WRONLY | O_CREAT, 0644));   /* nbt_carplay's cp_screen */
         pthread_mutex_lock(&g_sn.lock);
         sn_off();
         g_sn.busy = 0;
