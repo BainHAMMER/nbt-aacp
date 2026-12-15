@@ -273,11 +273,12 @@ both). On, the iPhone is offered the car's position over iAP2 LocationInformatio
 iPhone's decision. Off, nbt_carplay sends the same bytes as before the feature (host-tested on every kind of link), and
 there is no new file, log line or subscription.
 
-**Car 2026-12-15** (manual gearbox, cable): the car gives everything, and the iPhone accepted the identification with all
-four kinds and asked for all of them (components 1, 2, 4, 5). Parked, the car's GPS sends no line at all (4 minutes
-seen); driving, one a second. **iOS uses the position:** with the test offset below (300 m, only while standing) the map
-jumped away whenever the car stood and was back on the road when it drove. Dead reckoning, reverse and wireless: not
-car-tested yet.
+**Car 2026-12-15** (manual gearbox, iPhone): the car gives the position, speed, wheel counters, direction and yaw rate; the
+iPhone accepted the identification with all four kinds and asked for all of them (components 1, 2, 4, 5). Driving, the GPS
+gives one line a second, parked none at all (4 minutes seen). **iOS uses the position:** with the test offset below (300 m,
+only while standing) the map jumped away whenever the car stood and was back on the road when it drove. The heading is 1 to
+2 degrees off on average against the way driven, reverse is recognized, dead reckoning learned in one drive and is 6 m off
+after 500 m. CarPlay works with it over the cable and wirelessly. Not tested yet: a real tunnel.
 
 **Where it comes from** (nothing new is asked of the car's GPS: no DSI client, no tap on `/dev/nav/gps`)
 

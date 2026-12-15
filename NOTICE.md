@@ -104,6 +104,13 @@ The CarPlay protocol knowledge in `src/carplay/` (USB, iAP2, AirPlay messages, k
 bits) follows xcertplay (<https://github.com/shilapi/xcertplay>, GPL-3.0), which was read as the reference; no Kotlin
 code is included.
 
+## ChairPlay, DiPlay, BimmerGestalt
+
+Facts used for the car's position in CarPlay (`src/carplay/cp_location.c`, `cp_iap2.c`), read as documentation; no code was
+copied. ChairPlay (GPL-3.0): the form of the location sentences. DiPlay (<https://github.com/shihabal3amri/DiPlay>), pull
+request 157: iOS takes an accessory's location on one iAP2 link only. BimmerGestalt
+(<https://github.com/BimmerGestalt/AndroidAutoIdrive>): iDrive 4 counts the heading 0 to 255, counter-clockwise.
+
 ## DejaVu fonts
 
 `src/android_auto/decoder/nbt_panel_font.h` and `src/android_auto/decoder/nbt_notice.font` hold glyph bitmaps
