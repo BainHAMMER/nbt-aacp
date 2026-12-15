@@ -332,7 +332,11 @@ changes to degrees or clockwise when those fit clearly better, or to the way dri
 
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
 steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the GPS course) and its zero (while standing).
-It is kept in `carplay/wheel-scale`. Positions from it are sent only while the GPS is stale **and** both inputs are there
+It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
+`updates=`. That file is written when it was learned and when it changed (more than 1 % from what is kept, after 20 new
+stretches), never for a date alone; every drive measures it again, and the last confirmation is only in
+`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. `/fs/ram3/nbt-aa-dr-reset` makes it
+forget everything. Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
 constants are `DR_DEFAULTS`. In a simulated tunnel of 1.2 km with a bend it ended 18 m off; a real car decides.
 
@@ -405,7 +409,8 @@ than the data, references that expand without end); the build line is in its hea
 `src/carplay/test_location_host.c` checks the car's position: the files, every sentence and its checksum, the states, the
 timing, dead reckoning on simulated drives. `src/carplay/test_iap2_location_host.c` plays the iPhone on each kind of iAP2
 link: with the setting off every byte as before the feature, with it on the identification, requests, stops, one link
-apart from the other, rejected identifications. `src/idrive/test_vehicle_feed_host.cpp` and
+apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.c` drives the files with a simulated car and counts the writes to the storage.
+`src/idrive/test_vehicle_feed_host.cpp` and
 `src/android_auto/knob/test_motion_feed_host.cpp` check the two files' writers.
 
 ## Notes

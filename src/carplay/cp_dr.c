@@ -19,7 +19,8 @@ enum {
     STILL_MS = 2000,          /* standing this long: the yaw rate is its zero */
     FIX_GAP_MS = 3000,        /* calibration: fixes further apart start again */
     BEND_MS = 20000,
-    TURNS = 3
+    SAVE_PATHS = 20,
+    TURNS = DR_TURNS
 };
 
 const struct dr_config DR_DEFAULTS = {2, 0, 1, DR_RMC, DR_SPEED_WHEELS, 5.0, 10, 5.0, 0.3, 100.0, 10000.0, 600000};
@@ -34,8 +35,41 @@ void dr_restore(struct dr* d, double scale, int sign)
 {
     if (!(scale > 0.0001 && scale < 1.0) || (sign != 1 && sign != -1))
         return;
-    d->scale = scale;
-    d->sign = sign;
+    d->scale = d->saved_scale = scale;
+    d->sign = d->saved_sign = sign;
+}
+
+int dr_save_due(const struct dr* d)
+{
+    if (!(d->scale > 0) || !d->sign)
+        return 0;
+    return !(d->saved_scale > 0) || d->sign != d->saved_sign ||
+           (d->measured && d->ratio_n >= SAVE_PATHS && fabs(d->scale - d->saved_scale) > 0.01 * d->saved_scale);
+}
+
+void dr_saved(struct dr* d)
+{
+    d->saved_scale = d->scale;
+    d->saved_sign = d->sign;
+}
+
+void dr_forget(struct dr* d)
+{
+    const struct dr_config cfg = d->cfg;
+    const int reverse = d->reverse;
+    dr_init(d, &cfg);
+    d->reverse = reverse;
+}
+
+int dr_paths(const struct dr* d)
+{
+    return d->scale > 0 || (int)d->ratio_n > d->cfg.min_ratios ? d->cfg.min_ratios : (int)d->ratio_n;
+}
+
+int dr_turns(const struct dr* d)
+{
+    const int best = d->agree[0] > d->agree[1] ? d->agree[0] : d->agree[1];
+    return d->sign || best > TURNS ? TURNS : best;
 }
 
 static double wrap360(double a)
@@ -182,9 +216,8 @@ static void add_ratio(struct dr* d, double v)
     median = s[n / 2];
     if ((s[(n - 1) * 9 / 10] - s[(n - 1) / 10]) * 100.0 > d->cfg.spread_pct * median)
         return;
-    if (!(d->scale > 0) || fabs(d->scale - median) > 0.005 * median)
-        d->learned = 1;
     d->scale = median;
+    ++d->measured;
 }
 
 /* the path from fix to fix against the ticks: the same speed at both ends, so a late fix is late at both */
@@ -232,10 +265,8 @@ static void check_yaw(struct dr* d, long long at, double turn, double speed, dou
                 ++d->agree[k];
             if (d->agree[!k] > 0)
                 --d->agree[!k];
-            if (d->agree[k] >= TURNS && !d->agree[!k] && d->sign != (k ? -1 : 1)) {
+            if (d->agree[k] >= TURNS && !d->agree[!k])
                 d->sign = k ? -1 : 1;
-                d->learned = 1;
-            }
         } else if (fabs(c) >= 15.0 && d->agree[0] + d->agree[1] < TURNS)
             d->agree[0] = d->agree[1] = 0;   /* the yaw does not follow the car */
     }
@@ -271,9 +302,7 @@ void dr_fix(struct dr* d, long long at, double lat, double lon, double speed, do
 
 int dr_percent(const struct dr* d)
 {
-    const int best = d->agree[0] > d->agree[1] ? d->agree[0] : d->agree[1];
-    const int n = (int)d->ratio_n < d->cfg.min_ratios ? (int)d->ratio_n : d->cfg.min_ratios;
-    int w = d->scale > 0 ? 50 : 50 * n / d->cfg.min_ratios, y = d->sign ? 50 : 50 * (best < TURNS ? best : TURNS) / TURNS;
+    int w = 50 * dr_paths(d) / d->cfg.min_ratios, y = 50 * dr_turns(d) / TURNS;
     if (!(d->scale > 0) && w > 45)
         w = 45;   /* enough of them, but they spread too far */
     if (!d->sign && y > 45)

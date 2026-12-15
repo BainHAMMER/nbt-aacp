@@ -435,7 +435,7 @@ static void dead_reckoning(void)
     check("report: calibrating", strstr(b, "dr: calibrating ") != 0);
     s.no_gps = 0;
     learn(&s, &k, &sent);
-    check("learned", dr_percent(&L.dr) == 100 && L.dr.sign == 1 && L.dr.learned);
+    check("learned", dr_percent(&L.dr) == 100 && L.dr.sign == 1 && dr_save_due(&L.dr));
     if (fabs(L.dr.scale / s.scale - 1) > 0.01)
         printf("  scale %.7f, true %.7f\n", L.dr.scale, s.scale);
     check("the scale within 1 %", fabs(L.dr.scale / s.scale - 1) <= 0.01);
@@ -548,6 +548,67 @@ static void reverse(void)
     }
 }
 
+/* n paths of 100 m at a steady 20 m/s, the wheels with that many metres a tick */
+static void paths(struct dr* d, long long* t, double* ticks, double* lat, double scale, int n)
+{
+    int i;
+    for (i = 0; i < n * 125 + 25; ++i) {
+        unsigned c;
+        *t += 40;
+        *lat += 0.8 / 111194.93;
+        *ticks += 0.8 / scale;
+        c = (unsigned)fmod(*ticks, 65535);
+        dr_wheels(d, *t, DR_REAR, c, c);
+        if (*t % 1000 == 0)
+            dr_fix(d, *t, *lat, 26.0, 20, 0);
+    }
+}
+
+static void keeping(void)
+{
+    struct dr d;
+    long long t = 1000;
+    double ticks = 0, lat = 44;
+    dr_init(&d, 0);
+    check("nothing learned: nothing to keep", !dr_save_due(&d) && dr_paths(&d) == 0 && dr_turns(&d) == 0);
+    d.sign = 1;   /* the turns are learned elsewhere */
+    paths(&d, &t, &ticks, &lat, 0.0200, 4);
+    check("learning: the paths counted", dr_paths(&d) >= 3 && dr_paths(&d) <= 5 && !dr_save_due(&d));
+    paths(&d, &t, &ticks, &lat, 0.0200, 8);
+    check("learned: to keep", d.scale > 0 && dr_paths(&d) == 10 && dr_save_due(&d));
+    dr_saved(&d);
+    check("kept", !dr_save_due(&d));
+    {   /* the next drive: slowly other values, each step small (the first version compared with the last one in use) */
+        struct dr e;
+        double s = 0.0200;
+        int i, writes = 0;
+        dr_init(&e, 0);
+        dr_restore(&e, 0.0200, 1);
+        check("from an earlier drive: nothing to keep", !dr_save_due(&e) && dr_turns(&e) == DR_TURNS);
+        paths(&e, &t, &ticks, &lat, 0.0201, 40);
+        check("half a percent: the measurement's noise, not kept", !dr_save_due(&e) && e.measured > 20);
+        for (i = 0; i < 80; ++i) {
+            s *= 1.0005;
+            paths(&e, &t, &ticks, &lat, s, 1);
+            if (dr_save_due(&e)) {
+                dr_saved(&e);
+                ++writes;
+            }
+        }
+        check("4 percent in small steps: kept, a few times only", writes >= 2 && writes <= 4 && fabs(e.saved_scale / e.scale - 1) <= 0.0101);
+        dr_init(&e, 0);
+        dr_restore(&e, 0.0200, 1);
+        paths(&e, &t, &ticks, &lat, 0.0206, 15);
+        check("other tyres, 15 paths: in use, not kept yet", e.scale > 0.0204 && !dr_save_due(&e));
+        paths(&e, &t, &ticks, &lat, 0.0206, 8);
+        check("after 20: kept", dr_save_due(&e));
+        dr_direction(&e, 1);
+        dr_forget(&e);
+        check("forgotten: from the start, the direction stays", e.scale == 0 && !e.sign && !e.saved_scale && dr_percent(&e) == 0 &&
+                                                                    e.reverse && !dr_save_due(&e) && e.cfg.min_ratios == 10);
+    }
+}
+
 static void wheels(void)
 {
     struct dr d;
@@ -577,6 +638,7 @@ int main(void)
     test_shift();
     headings();
     wheels();
+    keeping();
     reverse();
     dead_reckoning();
     missing_inputs();

@@ -9,13 +9,19 @@
  *         /fs/ram3/nbt-aa-motion    nbt_knob's latest wheel counters and yaw rate from the MOST bus, while our status
  *                                   file exists
  *   out   /fs/ram3/nbt-aa-location-status   what was found and what is sent, every 10 s (never a position)
- *   keep  wheel-scale in the state directory: what dead reckoning learned, for the next drive
+ *         /fs/ram3/nbt-aa-dr   dead reckoning's learning, for iDrive's page (key=value, below), when it changes
+ *   keep  wheel-scale in the state directory: what dead reckoning learned, for the next drive. Its first line is the
+ *         whole file of the first version (metres per tick, the yaw's sign), then learned= and changed= (UTC seconds,
+ *         0 not known) and updates=. Written when learned, when it changed (dr_save_due) and never just for a date: the
+ *         last confirmation is only in RAM, so it lasts until the head unit restarts (user 2026-12-15)
+ *   /fs/ram3/nbt-aa-dr-reset (iDrive's page, "Reset dead reckoning learning"): everything learned is forgotten
  * Debugging only: NBT_LOCATION_TRACE=1 writes every sentence (positions!) to /fs/ram3/nbt-aa-location-sent.log (2 MB at
  * most). To see whether the iPhone uses our position: "echo 300 > /fs/ram3/nbt-aa-location-offset" sends it 300 m north of
  * the car, at once, only while the car stands (1..5000); removed with the file or a reboot.
  * "echo off > /fs/ram3/nbt-aa-location-yaw": no yaw rate for the iPhone, "echo flip >" the other way round (both at once,
  * to see whether the direction on its map gets better).
  */
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +42,8 @@
 #define YAW_FILE LOC_RAM "/nbt-aa-location-yaw"
 #define OFFSET_FILE LOC_RAM "/nbt-aa-location-offset"
 #define SCALE_NAME "wheel-scale"
+#define DR_FILE LOC_RAM "/nbt-aa-dr"
+#define DR_RESET LOC_RAM "/nbt-aa-dr-reset"
 
 enum { POLL_MS = 200, STATUS_MS = 10000, LOG_MS = 60000 };
 
@@ -47,6 +55,11 @@ static int g_stamped;         /* the plugin says when it wrote the GPS line ("p"
 static char g_line[128];      /* without that: the line as last seen, and its file's time */
 static time_t g_mtime;
 static enum loc_state g_said;
+static struct {
+    long long learned, changed, confirmed;   /* UTC seconds, 0 not known */
+    unsigned updates, measured;
+    char written[600];                       /* DR_FILE as it is */
+} g_cal;
 
 int location_enabled(void)
 {
@@ -58,6 +71,112 @@ static int text_read(const char* path, char* b, unsigned size)
     const int n = file_read(path, b, size - 1);
     b[n > 0 ? n : 0] = 0;
     return n;
+}
+
+/* ---- what dead reckoning learned: kept on the car's storage, shown on iDrive's page ---- */
+
+static long long wall(void)   /* UTC seconds, 0 while the unit's clock is not set */
+{
+    const time_t t = time(0);
+    return t < 1704067200 ? 0 : (long long)t;
+}
+
+static long long value(const char* text, const char* key)   /* of "key=" at a line's start, 0 = none */
+{
+    const size_t n = strlen(key);
+    const char* p = text;
+    while (p) {
+        if (!strncmp(p, key, n) && p[n] == '=')
+            return atoll(p + n + 1);
+        if ((p = strchr(p, '\n')) != 0)
+            ++p;
+    }
+    return 0;
+}
+
+static void scale_path(char* out, unsigned size)
+{
+    snprintf(out, size, "%s/%s", g_opt.state_dir ? g_opt.state_dir : ".", SCALE_NAME);
+}
+
+static void scale_load(void)
+{
+    char b[256], path[300];
+    struct stat st;
+    double scale;
+    int sign, n = state_read(SCALE_NAME, b, sizeof(b) - 1);
+    b[n > 0 ? n : 0] = 0;
+    memset(&g_cal, 0, sizeof(g_cal));
+    if (sscanf(b, "%lf %d", &scale, &sign) != 2)
+        return;
+    dr_restore(&g_loc.dr, scale, sign);
+    if (!(g_loc.dr.scale > 0))
+        return;
+    g_cal.learned = value(b, "learned");
+    g_cal.changed = value(b, "changed");
+    g_cal.updates = (unsigned)value(b, "updates");
+    scale_path(path, sizeof(path));
+    if (!g_cal.learned && !stat(path, &st))   /* the first version's file has no dates: its own */
+        g_cal.learned = (long long)st.st_mtime;
+    if (text_read(DR_FILE, b, sizeof(b)) > 0)   /* an earlier session since the head unit's start */
+        g_cal.confirmed = value(b, "confirmed");
+    say("location: wheel scale %.7f m per tick, yaw sign %+d from an earlier drive, changed %u time(s)", scale, sign,
+        g_cal.updates);
+}
+
+static void scale_save(void)
+{
+    char b[256];
+    const int first = !(g_loc.dr.saved_scale > 0);
+    int n;
+    if (first) {
+        g_cal.learned = wall();
+        g_cal.changed = g_cal.updates = 0;
+    } else {
+        g_cal.changed = wall();
+        ++g_cal.updates;
+    }
+    n = snprintf(b, sizeof(b), "%.7f %d\nlearned=%lld\nchanged=%lld\nupdates=%u\n", g_loc.dr.scale, g_loc.dr.sign,
+                 g_cal.learned, g_cal.changed, g_cal.updates);
+    say("location: wheel scale %.7f m per tick, yaw sign %+d %s: %s", g_loc.dr.scale, g_loc.dr.sign,
+        first ? "learned" : "changed", state_write(SCALE_NAME, b, (unsigned)n) ? "can't be kept" : "kept");
+    dr_saved(&g_loc.dr);   /* also when it could not: not again at every poll */
+}
+
+static void learning(long long now)
+{
+    char b[600], path[300];
+    const char* why = "";
+    const struct dr* d = &g_loc.dr;
+    /* a heading or a fix comes with the first metres driven: only a missing input is worth telling */
+    const int missing = !dr_ready(d, now, &why) && (!strcmp(why, "no wheel ticks") || !strcmp(why, "no yaw rate"));
+    int n;
+    if (!access(DR_RESET, F_OK)) {
+        unlink(DR_RESET);
+        dr_forget(&g_loc.dr);
+        scale_path(path, sizeof(path));
+        unlink(path);
+        memset(&g_cal, 0, sizeof(g_cal));
+        say("location: dead reckoning starts learning again (reset on iDrive's page)");
+        return;
+    }
+    if (dr_save_due(d))
+        scale_save();
+    if (d->measured != g_cal.measured) {
+        g_cal.measured = d->measured;
+        if (d->sign && fabs(d->scale - d->saved_scale) <= 0.01 * d->saved_scale)
+            g_cal.confirmed = wall();   /* measured again, and still the same */
+    }
+    n = snprintf(b, sizeof(b), "state=%s\nwhy=%s\npaths=%d\npaths_need=%d\nturns=%d\nturns_need=%d\nscale=%.7f\n"
+                 "learned=%lld\nchanged=%lld\nupdates=%u\nconfirmed=%lld\n",
+                 dr_percent(d) < 100 ? "learning" : g_loc.state == LOC_DR ? "active" : missing ? "waiting" : "ready",
+                 missing ? why : "", dr_paths(d), d->cfg.min_ratios, dr_turns(d), DR_TURNS, d->scale, g_cal.learned,
+                 g_cal.changed, g_cal.updates, g_cal.confirmed);
+    if (n <= 0 || n >= (int)sizeof(b) || !strcmp(b, g_cal.written))
+        return;
+    strcpy(g_cal.written, b);
+    file_write(DR_FILE, b, (unsigned)n);
+    chmod(DR_FILE, 0644);
 }
 
 static void status(long long now)
@@ -78,9 +197,6 @@ void location_start(void)
 {
     const char* v = getenv("NBT_CAR_GPS");
     const char* t = getenv("NBT_LOCATION_TRACE");
-    char b[64];
-    double scale;
-    int sign;
     if (g_on || !v || strcmp(v, "1"))
         return;
     pthread_mutex_lock(&g_mx);
@@ -88,13 +204,7 @@ void location_start(void)
     g_on = 1;
     g_trace = t && !strcmp(t, "1");
     say("location: the car's GPS for the iPhone is on%s", g_trace ? ", every sentence traced" : "");
-    b[0] = 0;
-    sign = state_read(SCALE_NAME, b, sizeof(b) - 1);
-    b[sign > 0 ? sign : 0] = 0;
-    if (sscanf(b, "%lf %d", &scale, &sign) == 2) {
-        dr_restore(&g_loc.dr, scale, sign);
-        say("location: wheel scale %.7f m per tick, yaw sign %+d from an earlier drive", scale, sign);
-    }
+    scale_load();
     file_write(STATUS_FILE, "starting\n", 9);   /* nbt_knob writes the motion file while this one is there */
     chmod(STATUS_FILE, 0644);
     g_status_at = ms_now() - STATUS_MS + 3000;
@@ -193,14 +303,7 @@ static void poll_locked(long long now)
     loc_update(&g_loc, now);
     say_state();
     say_heading();
-    if (g_loc.dr.learned) {
-        const int n = snprintf(b, sizeof(b), "%.7f %d\n", g_loc.dr.scale, g_loc.dr.sign);
-        g_loc.dr.learned = 0;
-        if (g_loc.dr.scale > 0 && g_loc.dr.sign) {
-            say("location: wheel scale %.7f m per tick, yaw sign %+d: %s", g_loc.dr.scale, g_loc.dr.sign,
-                state_write(SCALE_NAME, b, (unsigned)n) ? "can't be kept" : "kept");
-        }
-    }
+    learning(now);
     if (now - g_status_at >= STATUS_MS)
         status(now);
 }

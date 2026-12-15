@@ -16,7 +16,7 @@
 enum { DR_RMC, DR_GGA_RMC, DR_ALL };            /* sentences between the whole seconds: RMC, GGA + RMC, all kinds */
 enum { DR_SPEED_WHEELS, DR_SPEED_GPS };         /* the speed in the RMC */
 enum { DR_FRONT, DR_REAR };                     /* axles; the rear one is used when both report */
-enum { DR_RATIOS = 32, DR_HISTORY = 128 };
+enum { DR_RATIOS = 32, DR_HISTORY = 128, DR_TURNS = 3 };
 
 struct dr_config {
     int rate_hz;             /* positions a second while active: 2, 4 or 5 */
@@ -56,7 +56,9 @@ struct dr {
     double scale;                                             /* m per tick, 0 = not known */
     int sign;                                                 /* +1 the yaw counts counter-clockwise, 0 = not known */
     int agree[2];                                             /* turns: [0] counter-clockwise, [1] clockwise */
-    int learned;                                              /* scale or sign changed: worth keeping (the caller clears) */
+    double saved_scale;                                       /* what is kept for the next drive, 0 = nothing (dr_saved) */
+    int saved_sign;
+    unsigned measured;                                        /* converged measurements in this run */
     struct { int on; double path, ticks, speed; } seg;
     struct { int on; long long at; double course, turn; } bend;
     /* the last fix, and the position since */
@@ -72,6 +74,13 @@ struct dr_out {
 
 void dr_init(struct dr* d, const struct dr_config* cfg);
 void dr_restore(struct dr* d, double scale, int sign);        /* learned on an earlier drive */
+/* worth keeping: learned for the first time, or after 20 paths more than 1 % from what is kept, or the sign changed. The
+ * keeping is a write to the car's storage, so not for what is only the measurement's noise */
+int dr_save_due(const struct dr* d);
+void dr_saved(struct dr* d);                                  /* kept now */
+void dr_forget(struct dr* d);                                 /* everything learned: from the start again */
+int dr_paths(const struct dr* d);                             /* measured so far, at most min_ratios: the steps of learning */
+int dr_turns(const struct dr* d);                             /* that agree, at most DR_TURNS */
 /* one telegram: the axle's counters (0..65534, 65535 invalid, counting modulo 65535) */
 void dr_wheels(struct dr* d, long long at, int axle, unsigned left, unsigned right);
 void dr_direction(struct dr* d, int reverse);
