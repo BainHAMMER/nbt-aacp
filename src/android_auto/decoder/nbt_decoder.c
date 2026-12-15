@@ -2113,6 +2113,15 @@ static void* sn_thread(void* arg)
             say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
             g_sn.showing = 0;
         }
+        /* no write for 6 s while still reading: nbt_cluster drops the arrow at 15 s (car 2026-12-15, f10test18: three
+         * times cards were read but no two in a row agreed); each such reading, to see why */
+        if (g_sn.showing && pic && !other && now - written >= 6000) {
+            if (ok)
+                say("screen-nav: %lld s without a write, read: type %d angle %d, %s (unit %d)", (now - written) / 1000,
+                    r.type, r.angle, r.dist_text, r.unit);
+            else
+                say("screen-nav: %lld s without a write, no card read", (now - written) / 1000);
+        }
         if (card && !other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
             saved = now;
             if (access(RT_DIR "/decoder.screennavrec", F_OK) == 0) {
