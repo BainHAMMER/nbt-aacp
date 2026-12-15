@@ -66,8 +66,6 @@ static int reg_write(unsigned reg, const unsigned char* data, unsigned n)
 
 int acp_open(void)
 {
-    unsigned char n[2];
-    unsigned i;
     int tries;
     pthread_mutex_lock(&g_m);
     if (g_fd >= 0) {
@@ -88,26 +86,6 @@ int acp_open(void)
     say("acp: version 0x%02x (%s), protocol %u.%u", g_version[0],
         g_version[0] == 0x03 ? "2.0B" : g_version[0] == 0x05 ? "2.0C" : g_version[0] == 0x07 ? "3.0" : "?",
         g_version[2], g_version[3]);
-    if (reg_read(0x30, n, 2))
-        goto fail;
-    g_certn = get16(n);
-    if (!g_certn || g_certn > sizeof(g_cert)) {
-        say("acp: certificate length %u", g_certn);
-        goto fail;
-    }
-    for (i = 0; i * 128 < g_certn; ++i)
-        if (reg_read(0x31 + i, g_cert + i * 128, g_certn - i * 128 < 128 ? g_certn - i * 128 : 128))
-            goto fail;
-    {
-        /* A fingerprint for the log (FNV-1a): the chip's certificate never changes, so every run of one car prints the
-         * same value. An iPhone that answers the certificate (aa01) with aa04 on the first try after a re-plug, with
-         * BMW's iPod driver using the chip in the same second, may have been sent a wrongly read one: a run whose
-         * value differs proves that, the same value rules it out. */
-        unsigned h = 2166136261u;
-        for (i = 0; i < g_certn; ++i)
-            h = (h ^ g_cert[i]) * 16777619u;
-        say("acp: certificate %u bytes, check %08x", g_certn, h);
-    }
     pthread_mutex_unlock(&g_m);
     return 0;
 fail:
@@ -118,13 +96,42 @@ fail:
     return -1;
 }
 
+/* The certificate is read at the iPhone's first request (aa00), not at the start: nbt_carplay starts while the iPhone
+ * is in configuration 2, where BMW's iPod driver (io-fs-media) reads the chip too, and its reads land between our
+ * pointer write and our read. JayJay #165 (car 2026-12-15): slog 00:06:24-25 shows the two interleaved, the
+ * certificate read then took 810 ms instead of about 250, its check (FNV-1a below) was 632372c4 against ca549663 in
+ * the good run right after, and the iPhone answered aa01 with aa04. By aa00 usb_open has ended BMW's driver, and in
+ * configuration 6 it does not start again. */
 int acp_cert(const unsigned char** cert, unsigned* n)
 {
+    unsigned char b[2];
+    unsigned i, len, h = 2166136261u;
+    int r = -1;
     if (acp_open())
         return -1;
+    pthread_mutex_lock(&g_m);
+    if (!g_certn) {
+        if (reg_read(0x30, b, 2))
+            goto out;
+        len = get16(b);
+        if (!len || len > sizeof(g_cert)) {
+            say("acp: certificate length %u", len);
+            goto out;
+        }
+        for (i = 0; i * 128 < len; ++i)
+            if (reg_read(0x31 + i, g_cert + i * 128, len - i * 128 < 128 ? len - i * 128 : 128))
+                goto out;
+        for (i = 0; i < len; ++i)   /* the chip's certificate never changes: one car prints one value */
+            h = (h ^ g_cert[i]) * 16777619u;
+        say("acp: certificate %u bytes, check %08x", len, h);
+        g_certn = len;
+    }
     *cert = g_cert;
     *n = g_certn;
-    return 0;
+    r = 0;
+out:
+    pthread_mutex_unlock(&g_m);
+    return r;
 }
 
 int acp_major(void)

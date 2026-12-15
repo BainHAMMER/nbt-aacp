@@ -272,7 +272,9 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
 firmware 1, protocol 2.0 (RSA-1024 with SHA-1). Its certificate (908 bytes, PKCS#7) was issued by "Apple iPod
 Accessories Certification Authority" and expired in 2021. The iPhone accepts both the old chip and the expired
 certificate for CarPlay. A signature takes about 1.5 s. The chip answers when its register number is written first
-and the read follows after a pause.
+and the read follows after a pause. nbt_carplay reads the version at its start and the certificate only at the
+iPhone's first request (aa00): at the start BMW's iPod driver may be reading the chip too, and the two mixed up the
+certificate once (JayJay #165, 2026-12-15: aa04; host test `test_acp_host.c`).
 
 ## Parts of nbt_carplay
 
