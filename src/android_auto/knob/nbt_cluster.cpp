@@ -880,13 +880,22 @@ std::vector<uint32_t> topLine(const std::string& sh, int limit, bool alert = fal
 // and a warning triangle of filled bands. Colours only on the colour HUD, his F11's palette: the ring and the triangle
 // amber 0x02, the digits white 0x04, and white again after the triangle (as he leaves it).
 const uint8_t kHudAmber = 0x02, kHudWhite = 0x04;
-void vectorSign(double cx, double cy, double r, int limit, bool colours) {
+// pieces (the 6WB HUD): every polygon 4 points and convex, the ring in 12 parts, each stroke segment a band. The owner's
+// 6WB HUD drew the ring's two 20-point halves and the 18- to 22-point digits as one filled disc (photo 2026-12-15); its
+// arrows, about 10 points, come out right
+void stroke(const std::vector<carrow::V>& run, double half, bool pieces) {
+    if (!pieces) { polyline(carrow::ribbon(run, half)); return; }
+    for (size_t i = 0; i + 1 < run.size(); ++i) polyline(carrow::band(run[i], run[i + 1], half));
+}
+void vectorSign(double cx, double cy, double r, int limit, bool colours, bool pieces = false) {
     if (colours) colour(g_inst, kHudAmber);
     const double rim = r * 0.21 > 2.2 ? r * 0.21 : 2.2;
-    for (int half = 0; half < 2; ++half) {
+    const int parts = pieces ? 12 : 2, steps = pieces ? 1 : 9;
+    const double deg = 360.0 / parts / steps;
+    for (int k = 0; k < parts; ++k) {
         carrow::Shape s; s.type = 3;
-        for (int i = 0; i <= 9; ++i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (half * 9 + i) * 20.0, r));
-        for (int i = 9; i >= 0; --i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (half * 9 + i) * 20.0, r - rim));
+        for (int i = 0; i <= steps; ++i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (k * steps + i) * deg, r));
+        for (int i = steps; i >= 0; --i) s.p.push_back(carrow::at(carrow::mk(cx, cy), (k * steps + i) * deg, r - rim));
         polyline(s);
     }
     if (colours) colour(g_inst, kHudWhite);
@@ -900,11 +909,11 @@ void vectorSign(double cx, double cy, double r, int limit, bool colours) {
         const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
         std::vector<carrow::V> run;
         for (int i = 0; i <= n; ++i)
-            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
+            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) stroke(run, half, pieces); run.clear(); }
             else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
     }
 }
-void vectorAlert(double cx, double cy, double r, bool colours) {
+void vectorAlert(double cx, double cy, double r, bool colours, bool pieces = false) {
     if (colours) colour(g_inst, kHudAmber);
     const double hw = r * 0.10 > 0.95 ? r * 0.10 : 0.95;
     std::vector<carrow::V> legs, base, bar;
@@ -912,7 +921,7 @@ void vectorAlert(double cx, double cy, double r, bool colours) {
     legs.push_back(carrow::mk(cx - r * 0.96, cy + r * 0.8));
     base.push_back(legs[2]); base.push_back(legs[0]);
     bar.push_back(carrow::mk(cx, cy - r * 0.28)); bar.push_back(carrow::mk(cx, cy + r * 0.2));
-    polyline(carrow::ribbon(legs, hw)); polyline(carrow::ribbon(base, hw)); polyline(carrow::ribbon(bar, hw * 0.95));
+    stroke(legs, hw, pieces); stroke(base, hw, pieces); stroke(bar, hw * 0.95, pieces);
     std::vector<Pt> dot;
     dot.push_back(P(cx - hw, cy + r * 0.4)); dot.push_back(P(cx + hw, cy + r * 0.4));
     dot.push_back(P(cx + hw, cy + r * 0.58)); dot.push_back(P(cx - hw, cy + r * 0.58));
@@ -1447,17 +1456,18 @@ int main(int argc, char** argv) {
                         g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                         hudFlush();
+                        visible(kDraw, true);
                         // the sign above the alert, in the strip left of the arrow's box from its top (hudXf(): the box is
-                        // the lower 72 % of the plane, the texts above it), given in the cluster's plane as forHud() maps it
+                        // the lower 72 % of the plane, the texts above it), given in the cluster's plane as forHud() maps it;
+                        // in pieces (vectorSign), about 30 polygons, so after the arrow is shown
                         if (hl || ha) {
                             const Xf x = hudXf();
                             const double left = kBoxX0 * x.s + x.dx, top = kBoxY0 * x.s + x.dy;
                             const double r = fmin(18, fmin((left - 7) / 2, (kBoxH * x.s - 4) / 3.5));
                             const double cx = ((left + 3) / 2 - x.dx) / x.s, cy = (top + 1 + r - x.dy) / x.s;
-                            if (r >= 6 && hl) vectorSign(cx, cy, r / x.s, hl, false);
-                            if (r >= 6 && ha) vectorAlert(cx, hl ? cy + (r * 1.75 + 3) / x.s : cy, r * 0.75 / x.s, false);
+                            if (r >= 6 && hl) vectorSign(cx, cy, r / x.s, hl, false, true);
+                            if (r >= 6 && ha) vectorAlert(cx, hl ? cy + (r * 1.75 + 3) / x.s : cy, r * 0.75 / x.s, false, true);
                         }
-                        visible(kDraw, true);
                         hudLimit = hl; hudAlert = ha;
                     }
                     drawn = big; drawnAngle = ang; drawnExits = n.exits;
