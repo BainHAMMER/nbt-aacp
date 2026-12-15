@@ -38,6 +38,8 @@
  * Environment (native_service): NBT_AA_MEDIA_OUT (default input_multich_0, f3's input; input_stereo_1 for f6 until
  * 2026-12-06), NBT_AA_PROMPT_OUT (prompts while another source plays, e.g. input_stereo_3), NBT_AUX_SOURCE (our main
  * source, default f3), NBT_KNOB_INVERT=1,
+ * NBT_CAR_GPS=1 (boot.sh, "Use the car's GPS in CarPlay / Android Auto": the car's position for the iPhone,
+ * cp_loc_feed.c; not set: nothing of it), NBT_LOCATION_TRACE=1 (debugging: its sentences to a file),
  * NBT_AA_BG_FOCUS=1 (no frames to nbt_decoder while the page is not on screen, cp_screen.c), NBT_DRIVE_SIDE=right
  * (right-hand drive: the dock on the right, /info rightHandDrive; native_service decides it).
  * Exit status: 0 after a session, 1 when it could not start, 2 wrong arguments.
@@ -92,6 +94,7 @@ static void* watch(void* arg)
         }
         airplay_night_poll();
         audio_gain_poll();
+        location_poll();
         if (g_opt.wireless && g_relay_up && airplay_active() && screen_last_message() &&
             ms_now() - screen_last_message() > 10000) {   /* over Wi-Fi a vanished iPhone closes nothing */
             say("nbt_carplay: nothing from the iPhone for 10 s (out of range?): session over");
@@ -672,6 +675,7 @@ int main(int argc, char** argv)
         return 1;
     }
     airplay_identity();
+    location_start();   /* before watch(), which polls it */
     if (pthread_create(&t, 0, watch, 0))
         return 1;
     if (g_opt.wireless_local) {   /* no USB of ours: the network comes over nbt_wifi's socket */
@@ -732,6 +736,7 @@ over:
     carkit_close();
     tel_stop();
     audio_stop();
+    location_end();
     usb_close(&g_usb);
     say("nbt_carplay: over");
     return r ? 1 : 0;

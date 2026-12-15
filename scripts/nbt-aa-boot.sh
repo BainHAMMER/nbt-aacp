@@ -185,10 +185,11 @@ else
   rm -f /fs/ram3/nbt-aa-logging
 fi
 export NBT_AA_VERSION="${V:-unknown}" NBT_AA_SLOT="${S##*/}"
-# Advanced > "Use the car's GPS for Android Auto" (car-gps-on; Rainer Tok's): the session declares the LOCATION sensor
+# Features > "Use the car's GPS in CarPlay / Android Auto" (car-gps-on; Rainer Tok's): nbt_carplay offers the iPhone the
+# car's position (docs/CARPLAY.md), nbt_knob listens for the wheels; the Android Auto session declares the LOCATION sensor
 # and sends the car's position (patches/nbt-aad-zz-sensor-gps.patch); decided at boot, as the plugin subscribes to the
 # car's GPS only at its start
-if test -e $P/car-gps-on; then export NBT_CAR_GPS=1; echo "car GPS for Android Auto: on"; fi
+if test -e $P/car-gps-on; then export NBT_CAR_GPS=1; echo "car GPS for CarPlay / Android Auto: on"; fi
 cd $R
 NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >$NL 2>&1 &
 echo "native_service started pid=$!"

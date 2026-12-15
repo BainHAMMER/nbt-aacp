@@ -1,0 +1,244 @@
+/* nbt_carplay: the car's position for the iPhone: the files, the switch, the log (cp_location.c has the rest).
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Valentin Radu
+ *
+ * Only with NBT_CAR_GPS=1 (boot.sh: Features "Use the car's GPS in CarPlay / Android Auto", car-gps-on, the same switch
+ * as Android Auto's); without it location_start() does nothing and every other call here answers "no".
+ *   in    /fs/ram3/nbt-aa-gps       the plugin's line at each change of the car's GPS (read as Android Auto does)
+ *         /fs/ram3/nbt-aa-vehicle   the plugin's latest speeds, the gear, when the GPS line was written
+ *         /fs/ram3/nbt-aa-motion    nbt_knob's latest wheel counters and yaw rate from the MOST bus, while our status
+ *                                   file exists
+ *   out   /fs/ram3/nbt-aa-location-status   what was found and what is sent, every 10 s (never a position)
+ *   keep  wheel-scale in the state directory: what dead reckoning learned, for the next drive
+ * Debugging only: NBT_LOCATION_TRACE=1 writes every sentence (positions!) to /fs/ram3/nbt-aa-location-sent.log (2 MB at
+ * most).
+ */
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "cp.h"
+
+#ifndef LOC_RAM
+#define LOC_RAM "/fs/ram3"
+#endif
+#define GPS_FILE LOC_RAM "/nbt-aa-gps"
+#define VEHICLE_FILE LOC_RAM "/nbt-aa-vehicle"
+#define MOTION_FILE LOC_RAM "/nbt-aa-motion"
+#define STATUS_FILE LOC_RAM "/nbt-aa-location-status"
+#define TRACE_FILE LOC_RAM "/nbt-aa-location-sent.log"
+#define SCALE_NAME "wheel-scale"
+
+enum { POLL_MS = 200, STATUS_MS = 10000, LOG_MS = 60000 };
+
+static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;   /* the links' threads and watch() */
+static struct loc g_loc;
+static int g_on, g_trace;
+static long long g_polled, g_status_at, g_logged_at;
+static int g_stamped;         /* the plugin says when it wrote the GPS line ("p") */
+static char g_line[128];      /* without that: the line as last seen, and its file's time */
+static time_t g_mtime;
+static enum loc_state g_said;
+
+int location_enabled(void)
+{
+    return g_on;
+}
+
+static int text_read(const char* path, char* b, unsigned size)
+{
+    const int n = file_read(path, b, size - 1);
+    b[n > 0 ? n : 0] = 0;
+    return n;
+}
+
+static void status(long long now)
+{
+    char b[900], *p, *e;
+    const int n = loc_report(&g_loc, b, sizeof(b), now);
+    file_write(STATUS_FILE, b, (unsigned)n);
+    chmod(STATUS_FILE, 0644);
+    g_status_at = now;
+    if (g_logged_at && now - g_logged_at < LOG_MS)
+        return;
+    g_logged_at = now;
+    for (p = b; (e = strchr(p, '\n')) != 0; p = e + 1)
+        say("location: %.*s", (int)(e - p), p);
+}
+
+void location_start(void)
+{
+    const char* v = getenv("NBT_CAR_GPS");
+    const char* t = getenv("NBT_LOCATION_TRACE");
+    char b[64];
+    double scale;
+    int sign;
+    if (g_on || !v || strcmp(v, "1"))
+        return;
+    pthread_mutex_lock(&g_mx);
+    loc_init(&g_loc, 0);
+    g_on = 1;
+    g_trace = t && !strcmp(t, "1");
+    say("location: the car's GPS for the iPhone is on%s", g_trace ? ", every sentence traced" : "");
+    b[0] = 0;
+    sign = state_read(SCALE_NAME, b, sizeof(b) - 1);
+    b[sign > 0 ? sign : 0] = 0;
+    if (sscanf(b, "%lf %d", &scale, &sign) == 2) {
+        dr_restore(&g_loc.dr, scale, sign);
+        say("location: wheel scale %.7f m per tick, yaw sign %+d from an earlier drive", scale, sign);
+    }
+    file_write(STATUS_FILE, "starting\n", 9);   /* nbt_knob writes the motion file while this one is there */
+    chmod(STATUS_FILE, 0644);
+    g_status_at = ms_now() - STATUS_MS + 3000;
+    pthread_mutex_unlock(&g_mx);
+}
+
+void location_end(void)
+{
+    if (g_on)
+        unlink(STATUS_FILE);
+}
+
+/* the plugin's line: new when the vehicle file says so (stamp: when), else when the file changed */
+static void gps(long long now, long long stamp)
+{
+    char b[128];
+    struct stat st;
+    struct loc_fix f;
+    long long at = stamp;
+    if (stamp)
+        g_stamped = 1;
+    else if (g_stamped || stat(GPS_FILE, &st))
+        return;
+    if (text_read(GPS_FILE, b, sizeof(b)) <= 0)
+        return;
+    if (!stamp) {
+        if (st.st_mtime == g_mtime && !strcmp(b, g_line))
+            return;
+        /* the first look at it: an old file is an old position (time_t is unsigned here: a clock set back is old too) */
+        at = g_line[0] || time(0) - st.st_mtime <= 5 ? now : now - 60000;
+        g_mtime = st.st_mtime;
+        strcpy(g_line, b);
+    }
+    if (!loc_parse_fix(b, &f))
+        loc_gps(&g_loc, at, &f);
+}
+
+static void say_state(void)
+{
+    static const char* const text[] = {
+        "no position yet",
+        "the car's position is valid",
+        "no new position, the car stands still: the last one stays valid",
+        "no new position from the GPS: dead reckoning",
+        "no new position from the GPS: the last valid one goes out once a second, marked not valid",
+    };
+    if (g_loc.state == g_said || (g_loc.state == LOC_FIX && g_said == LOC_HELD) ||
+        (g_loc.state == LOC_HELD && g_said == LOC_FIX))   /* at every red light: not worth a line */
+        return;
+    g_said = g_loc.state;
+    say("location: %s", text[g_said]);
+}
+
+static void poll_locked(long long now)
+{
+    static char b[16384];
+    long long stamp = 0;
+    if (now - g_polled < POLL_MS)
+        return;
+    g_polled = now;
+    if (text_read(MOTION_FILE, b, sizeof(b)) > 0)
+        loc_records(&g_loc, b);
+    if (text_read(VEHICLE_FILE, b, sizeof(b)) > 0)
+        stamp = loc_records(&g_loc, b);
+    gps(now, stamp);
+    loc_update(&g_loc, now);
+    say_state();
+    if (g_loc.dr.learned) {
+        const int n = snprintf(b, sizeof(b), "%.7f %d\n", g_loc.dr.scale, g_loc.dr.sign);
+        g_loc.dr.learned = 0;
+        if (g_loc.dr.scale > 0 && g_loc.dr.sign) {
+            say("location: wheel scale %.7f m per tick, yaw sign %+d: %s", g_loc.dr.scale, g_loc.dr.sign,
+                state_write(SCALE_NAME, b, (unsigned)n) ? "can't be kept" : "kept");
+        }
+    }
+    if (now - g_status_at >= STATUS_MS)
+        status(now);
+}
+
+void location_poll(void)
+{
+    if (!g_on)
+        return;
+    pthread_mutex_lock(&g_mx);
+    poll_locked(ms_now());
+    pthread_mutex_unlock(&g_mx);
+}
+
+int location_offers(void)
+{
+    const long long now = ms_now();
+    int r = 0;
+    if (!g_on)
+        return 0;
+    pthread_mutex_lock(&g_mx);
+    g_polled = 0;
+    poll_locked(now);
+    if (loc_has_speed(&g_loc, now))
+        r = LOC_PASCD | (loc_has_yaw(&g_loc, now) ? LOC_PAGCD : 0);
+    pthread_mutex_unlock(&g_mx);
+    return r;
+}
+
+void location_request(struct loc_link* k, unsigned kinds)
+{
+    if (!g_on)
+        return;
+    pthread_mutex_lock(&g_mx);
+    loc_start(&g_loc, k, kinds, ms_now());
+    pthread_mutex_unlock(&g_mx);
+}
+
+int location_wait(const struct loc_link* k, int max_ms)
+{
+    int w;
+    if (!g_on || !k->on)
+        return max_ms;
+    pthread_mutex_lock(&g_mx);
+    w = loc_wait(&g_loc, k, ms_now());
+    pthread_mutex_unlock(&g_mx);
+    return w < 0 || w > max_ms ? max_ms : w < 10 ? 10 : w;
+}
+
+unsigned location_due(const char* link, struct loc_link* k, char out[LOC_MAX][LOC_SENTENCE])
+{
+    static const char* const names[] = {"GGA", "RMC", "PASCD", "PAGCD"};
+    unsigned kind[LOC_MAX], n, i;
+    struct timespec t;
+    if (!g_on || !k->on)
+        return 0;
+    pthread_mutex_lock(&g_mx);
+    poll_locked(ms_now());
+    clock_gettime(CLOCK_REALTIME, &t);
+    n = loc_due(&g_loc, k, ms_now(), (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000, out, kind);
+    for (i = 0; i < n; ++i) {
+        const unsigned j = kind[i] == LOC_GGA ? 0 : kind[i] == LOC_RMC ? 1 : kind[i] == LOC_PASCD ? 2 : 3;
+        if (k->sent[j] == 1)
+            say("%s: location: the first %s goes to the iPhone%s", link, names[j],
+                t.tv_sec < 1704067200 ? " (the unit's clock is not set: its time is wrong)" : "");
+    }
+    if (n && g_trace) {
+        FILE* f = fopen(TRACE_FILE, "a");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            for (i = 0; i < n && ftell(f) < 2000000; ++i)
+                fprintf(f, "%lld %s %s", ms_now(), link, out[i]);
+            fclose(f);
+        }
+    }
+    pthread_mutex_unlock(&g_mx);
+    return n;
+}

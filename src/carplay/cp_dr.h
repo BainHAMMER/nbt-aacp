@@ -1,0 +1,85 @@
+/* nbt_carplay: dead reckoning from the car's wheel counters and yaw rate (cp_location.c uses it while the GPS is stale).
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Valentin Radu
+ *
+ * Pure: no files, no clock, no log; every time is CLOCK_MONOTONIC in ms. What it learns while driving with GPS:
+ *   the wheel scale   metres per counter tick: the GPS path over at least cal_path_m, at a steady speed, divided by the
+ *                     ticks; converged with min_ratios of them within spread_pct of their median (10th..90th percentile)
+ *   the yaw           its sign and unit: turns of 15 degrees and more in the GPS course against the integrated yaw rate,
+ *                     three that agree; its zero, whenever the wheels stand still
+ * From the last fix on it then follows the wheels (distance) and the yaw (heading). dr_ready() says whether a position
+ * may be used, and why not. The counters' layout: docs/CARPLAY.md.
+ */
+#ifndef NBT_CARPLAY_CP_DR_H
+#define NBT_CARPLAY_CP_DR_H
+
+enum { DR_RMC, DR_GGA_RMC, DR_ALL };            /* sentences between the whole seconds: RMC, GGA + RMC, all kinds */
+enum { DR_SPEED_WHEELS, DR_SPEED_GPS };         /* the speed in the RMC */
+enum { DR_FRONT, DR_REAR };                     /* axles; the rear one is used when both report */
+enum { DR_RATIOS = 32, DR_HISTORY = 128 };
+
+struct dr_config {
+    int rate_hz;             /* positions a second while active: 2, 4 or 5 */
+    int fix_lag_ms;          /* how old the GPS position is when it arrives */
+    int quality;             /* GGA quality: 1 or 6 (estimated) */
+    int sentences, rmc_speed;
+    double spread_pct;
+    int min_ratios;
+    double min_mps;          /* calibration and the GPS course only from this speed on */
+    double steady_mps;       /* the speed at both ends of a measured path within this */
+    double cal_path_m;
+    double max_m;            /* no further than this from the last fix ... */
+    int max_ms;              /* ... and no longer than this */
+};
+extern const struct dr_config DR_DEFAULTS;
+
+struct dr_axle {
+    int known;
+    unsigned left, right;
+    long long at;
+};
+
+struct dr {
+    struct dr_config cfg;
+    struct dr_axle axle[2];
+    int reverse;
+    double ticks;                                             /* driven so far (mean of left and right) */
+    struct { long long at; double ticks, turn; } hist[DR_HISTORY];   /* at each telegram of the wheels */
+    unsigned hist_n;
+    long long wheel_at, moved_at, yaw_at;
+    double yaw, bias, turn;                                   /* deg/s as the car gives it; its zero; integrated */
+    int yaw_known, bias_known;
+    /* calibration */
+    double ratio[DR_RATIOS];
+    unsigned ratio_n;
+    double scale;                                             /* m per tick, 0 = not known */
+    int sign;                                                 /* +1 the yaw counts counter-clockwise, 0 = not known */
+    int agree[2];                                             /* turns: [0] counter-clockwise, [1] clockwise */
+    int learned;                                              /* scale or sign changed: worth keeping (the caller clears) */
+    struct { int on; double path, ticks, speed; } seg;
+    struct { int on; long long at; double course, turn; } bend;
+    /* the last fix, and the position since */
+    int fix_known, pos_ok, heading_ok;
+    long long fix_at;
+    double fix_lat, fix_lon, fix_speed;
+    double lat, lon, heading, since_m;
+};
+
+struct dr_out {
+    double lat, lon, speed, course;   /* degrees, m/s */
+};
+
+void dr_init(struct dr* d, const struct dr_config* cfg);
+void dr_restore(struct dr* d, double scale, int sign);        /* learned on an earlier drive */
+/* one telegram: the axle's counters (0..65534, 65535 invalid, counting modulo 65535) */
+void dr_wheels(struct dr* d, long long at, int axle, unsigned left, unsigned right);
+void dr_direction(struct dr* d, int reverse);
+void dr_yaw(struct dr* d, long long at, double deg_per_s);
+/* a new GPS fix: speed in m/s, course in degrees; both < 0 when not known. Best given once the wheels' telegrams up to
+ * its time are in (they come through another file); the way driven since is added */
+void dr_fix(struct dr* d, long long at, double lat, double lon, double speed, double course);
+int dr_percent(const struct dr* d);                           /* of the calibration; 100 = converged */
+int dr_ready(const struct dr* d, long long now, const char** why);
+void dr_position(const struct dr* d, long long now, struct dr_out* out);
+
+#endif

@@ -136,9 +136,9 @@
            (empty: the mirror's defaults; a line already in it is kept); nbt_cluster sends the guidance to the 6WB's
            HUD terminal 82/02 as well (superfun2k26's mirror), on a 6WA nothing; after a reboot -->
       <raAction id="2013"/>
-      <!-- "Use the car's GPS for Android Auto" (Advanced, 2026-12-14): off by default, flag car-gps-on when ticked; the
-           plugin subscribes to the car's GPS (CDS) and the Android Auto session declares and sends the LOCATION sensor,
-           Rainer Tok's (discussion 56); after a reboot -->
+      <!-- "Use the car's GPS in CarPlay / Android Auto" (Features, 2026-12-14): off by default, flag car-gps-on when
+           ticked; the plugin subscribes to the car's GPS (CDS) and the Android Auto session declares and sends the
+           LOCATION sensor, Rainer Tok's (discussion 56); CarPlay offers the iPhone the position over iAP2; after a reboot -->
       <raAction id="3001"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
@@ -422,7 +422,7 @@
                (plugin) -->
           <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
           <!-- the car's position to Android Auto's maps instead of the phone's GPS -->
-          <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS for Android Auto *"/>
+          <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS in CarPlay / Android Auto *"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
           <checkbox id="905" action="906" model="907" text="Hold voice button for Siri / Android assistant"/>
           <checkbox id="834" action="724" model="799" text="Show volume changes in CarPlay / Android Auto"/>
