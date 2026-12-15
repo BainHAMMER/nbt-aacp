@@ -1037,6 +1037,31 @@ static void location_send(struct link* l)
         csm_send(l, 0xfffb, b, prm_str(b, 0, 0, s[i]));
 }
 
+/* IdentificationRejected (1d03): its parameters are the ones refused, the message lists 6 / 7 with the messages refused in
+ * them. 1 = the car's position is among them (22, or fffa / fffb / fffc), 0 = it is not, -1 = not said */
+static int location_refused(const unsigned char* p, unsigned n)
+{
+    unsigned a = 0, i;
+    int said = 0, vague = 0;
+    while (a + 4 <= n) {
+        const unsigned pl = get16(p + a), id = get16(p + a + 2);
+        if (pl < 4 || a + pl > n)
+            break;
+        if (id == 22)
+            return 1;
+        if (id == 6 || id == 7) {
+            if (pl < 6)
+                vague = 1;   /* a list as a whole */
+            for (i = 4; i + 2 <= pl; i += 2)
+                if (get16(p + a + i) >= 0xfffa && get16(p + a + i) <= 0xfffc)
+                    return 1;
+        }
+        said = 1;
+        a += pl;
+    }
+    return said && !vague ? 0 : -1;
+}
+
 static void on_message(struct link* l, unsigned id, const unsigned char* p, unsigned n)
 {
     unsigned char out[1400], sig[128];
@@ -1084,7 +1109,9 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
                 break;
             a += k;
         }
-        if (l->loc_offer) {   /* the car's position first: without the speed and yaw, then without all of it */
+        /* the car's position first: without the speed and yaw, then without all of it; not when the iPhone says that
+         * something else is refused: the cluster's messages then, the position only if that did not help */
+        if (l->loc_offer && (l->basic || location_refused(p, n))) {
             l->loc_less = l->loc_offer & (LOC_PASCD | LOC_PAGCD) ? 1 : 2;
             say("%s: location: identification again without %s", l->name, l->loc_less == 1 ? "the speed and yaw" : "it");
             send_identification(l);

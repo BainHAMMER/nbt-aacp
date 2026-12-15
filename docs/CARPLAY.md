@@ -299,7 +299,8 @@ yaw rate is known.
 **Identification:** LocationInformation (`fffb`) in the sent list, Start / Stop (`fffa`, `fffc`) in the taken list, and the
 group 22 with GGA (17), RMC (18), the speed (20) and the yaw rate (21) only when the car gives them at that moment
 (a yaw rate only together with the speed). An iPhone that rejects it gets the identification again without speed and yaw,
-then without the position, only then without the cluster's lists as before.
+then without the position, only then without the cluster's lists as before. When it says what it refuses and the position is not
+among it, the cluster's lists go first and the position stays.
 
 **One link per session** names it: iOS binds an accessory's location to the first iAP2 link that offers it and does not
 move it when that link closes. Offered over Bluetooth and again over Wi-Fi, the iPhone refused every position on Wi-Fi
