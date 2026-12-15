@@ -1902,8 +1902,9 @@ static void layout_poll(void)
  * the head unit restarted about 4.5 minutes after each start, cause not known). With the car's hardware decoder (the
  * default) there is no CPU picture: the access unit of each key frame is handed over instead, and the thread decodes it
  * itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one
- * every second while decoder.screennav is there. Over a still picture (no new one for a second, for at most a minute;
- * not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
+ * every second while decoder.screennav is there. The thread takes each one or every third (sn_gap_ms: near the turn
+ * or to confirm a reading, else every third), and decodes none while another source guides and the sign is off.
+ * Over a still picture (no new one for a second, for at most a minute; not with key frames) the last one is read again. A reading counts once two in a row agree (or the second counts the
  * distance down: sn_same), and is written on a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google Maps):
  * what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/ (in the
  * logs' ZIP), every 30 s and on a change, at most 16; none while another source guides.
@@ -1921,6 +1922,7 @@ static struct {
     size_t uv_cap;
     int thread, busy, w, h; /* thread: 1 running, -1 could not start; busy: y, uv and au are the thread's */
     int showing;            /* the thread's reading is in nav.state */
+    int gap;                /* the least ms between two pictures handed over (sn_gap_ms, set by the thread) */
     long long at;           /* the last picture handed over (now_ms) */
     uint8_t* y;             /* y_cap bytes: the car's picture when handed over (it may grow: car_reconfigure_hw) */
     size_t y_cap;
@@ -1930,7 +1932,7 @@ static struct {
     AVFrame* pic;
     pthread_mutex_t lock;
     pthread_cond_t go;
-} g_sn = {.lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER};
+} g_sn = {.gap = 500, .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER};
 
 /* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
 static int sn_other(void)
@@ -2072,8 +2074,10 @@ static void* sn_thread(void* arg)
         const int card = g_sn.on;
         pthread_mutex_unlock(&g_sn.lock);
         const long long t0 = now_us();
-        const int pic = !g_sn.au_n || sn_decode() == 0;
-        if (g_sn.au_n && !keys++)
+        /* while Apple or Google Maps guide (sn_other) the card is not read: no decoding unless for the sign */
+        const int other = card && sn_other(), need = g_sn.uv || (card && !other);
+        const int pic = need && (!g_sn.au_n || sn_decode() == 0);
+        if (need && g_sn.au_n && !keys++)
             say("screen-nav: reading key frames (hardware decoding), the first %s in %lld us", pic ? "decoded" : "NOT decoded",
                 now_us() - t0);
         if (pic && g_sn.uv) {
@@ -2082,7 +2086,7 @@ static void* sn_thread(void* arg)
                                               g_sn.w / 2, g_sn.w & ~1, g_sn.h & ~1, &alert);
             sli_track(speed, alert, now_ms());
         }
-        const int other = card && sn_other(), ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
+        const int ok = card && pic && !other && sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
         const long long now = now_ms(), us = now_us() - t0;
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
         const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
@@ -2121,6 +2125,8 @@ static void* sn_thread(void* arg)
             since = now;
             sum_us = max_us = reads = 0;
         }
+        g_sn.gap = sn_gap_ms(same == 1 || (g_sn.uv && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
+                             shown.dist_m);   /* still busy: uv and g_sli are the thread's */
         pthread_mutex_lock(&g_sn.lock);
         sn_off();
         g_sn.busy = 0;
@@ -2136,7 +2142,8 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 {
     const long long now = now_ms();
     const int fresh = f || au;
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh ? 500 : 1000) || (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
+    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
+        (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
         (!fresh && (now - g_win.last_picture > 60000 || g_sn.dec || g_win.shown != 1)))
         return;   /* --hw: a key frame comes every second anyway, and a reading again would agree with itself; not on
                    * screen: no new picture is no still picture */

@@ -41,6 +41,16 @@ static int sn_same(const struct sn_result* a, const struct sn_result* b, int dow
            (!strcmp(a->dist_text, b->dist_text) || (down && b->dist_m < a->dist_m && a->dist_m - b->dist_m <= 100));
 }
 
+/* nbt_decoder: the least ms from one picture the reader takes to the next (decoding a key frame is most of its work:
+ * up to about 17 % of one CPU at one a second, as wall time, car 2026-12-14). Each one (the key frames come a second
+ * apart) while a reading waits for the read that confirms it, or the turn is under 1 km away, where Waze counts down in
+ * 10 m steps; every third further out (100 m steps there: a new number about every 3 to 7 s at 130 to 50 km/h), with
+ * no card on screen, and for the speed sign alone. */
+static int sn_gap_ms(int pending, int showing, long dist_m)
+{
+    return pending || (showing && dist_m < 1000) ? 500 : 2500;
+}
+
 enum { SN_GW = 8, SN_GH = 12, SN_INK = 64, SN_MAXP = 1 << 18, SN_MAXC = 2000, SN_FREE = 0xffff };
 struct sn_comp {
     int x0, y0, x1, y1, edge;   /* edge: touches the region's border (the map around the card) */
