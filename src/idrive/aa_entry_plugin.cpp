@@ -28,6 +28,7 @@
 #include "pdc_state.hpp"
 #include "vehicle_feed.hpp"
 #include "dr_page.hpp"
+#include "oe_probe.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -2145,6 +2146,27 @@ static unsigned long oeFindStr(const OeMap* m,int n,const char* s){
 static int oeIsFunc(unsigned long f){
     return f&&*(unsigned char*)f==0x55&&*(unsigned char*)(f+1)==0x89&&*(unsigned char*)(f+2)==0xe5;
 }
+// find the first `68 <imm>` (push imm32) in executable maps; returns the push instruction address or 0
+static unsigned long oeFindPushSite(const OeMap* m,int n,unsigned long imm){
+    const unsigned int want=(unsigned int)imm;
+    for(int pass=0;pass<2;++pass){
+        for(int i=0;i<n;++i){
+            if(!m[i].x)continue;
+            const int mainImg=(m[i].start<0x10000000ULL);
+            if((pass==0)!=mainImg)continue;
+            const unsigned char* s=(const unsigned char*)(unsigned long)m[i].start;
+            const unsigned char* e=(const unsigned char*)(unsigned long)m[i].end;
+            const unsigned char* p=s;
+            while(p+5<=e){
+                const unsigned char* hit=(const unsigned char*)memchr(p,0x68,(size_t)(e-5-p+1));
+                if(!hit)break;
+                if(*(const unsigned int*)(hit+1)==want) return (unsigned long)hit;
+                p=hit+1;
+            }
+        }
+    }
+    return 0;
+}
 // find `68 <imm>` (push imm32) in executable maps; walk back to the nearest 55 89 e5; returns the function entry or 0
 static unsigned long oeFuncByPushRef(const OeMap* m,int n,unsigned long imm){
     const unsigned int want=(unsigned int)imm;
@@ -2345,11 +2367,13 @@ static int oeFindSlot(const unsigned long* vtSlots,int cnt,unsigned long target,
 // Resolved build-independent symbols, RTTI offsets, live heap objects, and replacement vtables
 static unsigned long g_oeSelVt=0,g_oeSelTi=0;
 static unsigned long g_oeSvcVt=0,g_oeSvcTi=0;
-static unsigned long g_oeBtnVt=0,g_oeBtnTi=0;
+static unsigned long g_oeDescVt=0,g_oeDescTi=0;
 static unsigned long g_oeAppMgrVt=0;
 static unsigned long g_oeAdd=0,g_oeRowVis=0,g_oeRowVisCmd=0,g_oeSetVal=0;
 static long g_oeSelBase=-1,g_oeSelEnd=-1,g_oeSelProvOff=-1,g_oeSelConnOff=-1,g_oeSelCtxOff=-1;
 static long g_oeSvcBspOff=-1,g_oeSvcProvOff=-1,g_oeSvcCtxOff=-1;
+static long g_oeRemIdsOff=152,g_oeStateMapOff=128;
+static int g_oeMacroApps[3]={10,11,12};
 static int g_oeCmdId=-1;
 
 static unsigned long g_oeSelObj=0,g_oeSvcObj=0,g_oeModelQ=0,g_oeAppMgrObj=0;
@@ -2406,7 +2430,7 @@ static unsigned long oeModelIn(const OeMap* m,int n,unsigned long x,int words,lo
 }
 
 static int oeResolve(){
-    if(g_oeSelVt&&g_oeSvcVt&&g_oeBtnVt&&g_oeAdd&&g_oeRowVis&&g_oeRowVisCmd&&g_oeSetVal&&
+    if(g_oeSelVt&&g_oeSvcVt&&g_oeDescVt&&g_oeAdd&&g_oeRowVis&&g_oeRowVisCmd&&g_oeSetVal&&
        g_oeSelBase>=0&&g_oeSelProvOff>=0&&g_oeSvcBspOff>=0&&g_oeSvcProvOff>=0&&g_oeSvcCtxOff>=0&&g_oeCmdId>=0)
         return 1;
     const long long t0=now_ms();
@@ -2421,7 +2445,8 @@ static int oeResolve(){
         const unsigned long sSetVal=oeFindStr(maps,n,"Cached Model but row not in cache: %u");
         const unsigned long sSel=oeFindStr(maps,n,"28CMultimediaActivitySelection");
         const unsigned long sSvc=oeFindStr(maps,n,"20CMultimediaOEService");
-        const unsigned long sBtn=oeFindStr(maps,n,"20CAbstractEntryButton");
+        // CHmiDescription exists on all NBT builds (including older ones like B13322A without CAbstractEntryButton)
+        const unsigned long sDesc=oeFindStr(maps,n,"15CHmiDescription");
         const unsigned long sAppMgr=oeFindStr(maps,n,"22CHmiApplicationManager");
 
         const unsigned long add=sAdd?oeFuncByPushRef(maps,n,sAdd):0;
@@ -2430,11 +2455,21 @@ static int oeResolve(){
         const unsigned long setVal=sSetVal?oeFuncByPushRef(maps,n,sSetVal):0;
         const unsigned long selVt=sSel?oeVtableByRtti(maps,n,sSel):0;
         const unsigned long svcVt=sSvc?oeVtableByRtti(maps,n,sSvc):0;
-        const unsigned long btnVt=sBtn?oeVtableByRtti(maps,n,sBtn):0;
+        const unsigned long descVt=sDesc?oeVtableByRtti(maps,n,sDesc):0;
         const unsigned long appMgrVt=sAppMgr?oeVtableByRtti(maps,n,sAppMgr):0;
         const unsigned long selTi=selVt?*(unsigned int*)(selVt-4):0;
         const unsigned long svcTi=svcVt?*(unsigned int*)(svcVt-4):0;
-        const unsigned long btnTi=btnVt?*(unsigned int*)(btnVt-4):0;
+        const unsigned long descTi=descVt?*(unsigned int*)(descVt-4):0;
+
+        long remIdsOff=152,stateMapOff=128;
+        const unsigned long sAddId=oeFindStr(maps,n,"!\"CRemoteHmiIds::addId\"");
+        const unsigned long addIdPush=sAddId?oeFindPushSite(maps,n,sAddId):0;
+        if(addIdPush&&oeInMaps(maps,n,addIdPush-64,1)&&oeInMaps(maps,n,addIdPush,1)){
+            long rOff=-1,mOff=-1;
+            if(oeDecodeRemIdsOffsets((const unsigned char*)(addIdPush-64),64,&rOff,&mOff)){
+                remIdsOff=rOff; stateMapOff=mOff;
+            }
+        }
 
         long selEnd=-1;
         const long selBase=selTi?oeBaseOffset(maps,n,selTi,"25CHmiSelectionActivityBase",0,0,-1,&selEnd):-1;
@@ -2470,25 +2505,26 @@ static int oeResolve(){
         }
 
         if(oeIsFunc(add)&&oeIsFunc(rowVis)&&oeIsFunc(rowVisCmd)&&oeIsFunc(setVal)&&
-           selVt&&svcVt&&btnVt&&selBase>=0&&selEnd>selBase&&selProv>=0&&
+           selVt&&svcVt&&descVt&&oeInRodata(maps,n,descVt+123)&&selBase>=0&&selEnd>selBase&&selProv>=0&&
            svcBsp>=0&&svcProv>=0&&svcCtx>=0&&cmdId>=0){
             g_oeSelVt=selVt; g_oeSelTi=selTi;
             g_oeSvcVt=svcVt; g_oeSvcTi=svcTi;
-            g_oeBtnVt=btnVt; g_oeBtnTi=btnTi;
+            g_oeDescVt=descVt; g_oeDescTi=descTi;
             g_oeAppMgrVt=appMgrVt;
             g_oeAdd=add; g_oeRowVis=rowVis; g_oeRowVisCmd=rowVisCmd; g_oeSetVal=setVal;
             g_oeSelBase=selBase; g_oeSelEnd=selEnd; g_oeSelProvOff=selProv;
             g_oeSelConnOff=selConn; g_oeSelCtxOff=selCtx;
             g_oeSvcBspOff=svcBsp; g_oeSvcProvOff=svcProv; g_oeSvcCtxOff=svcCtx;
+            g_oeRemIdsOff=remIdsOff; g_oeStateMapOff=stateMapOff;
             g_oeCmdId=cmdId;
             g_oeAudioCmdSlot=audioCmdSlot;
             ok=1;
         }
-        snprintf(msg,sizeof msg,"oe resolve: selVt=0x%lx svcVt=0x%lx btnVt=0x%lx appMgrVt=0x%lx add=0x%lx setVal=0x%lx cmd=%d audioSlot=%d -> %s (%lld ms)",
-                 selVt,svcVt,btnVt,appMgrVt,add,setVal,cmdId,audioCmdSlot,ok?"OK":"FAIL",now_ms()-t0);
+        snprintf(msg,sizeof msg,"oe resolve: selVt=0x%lx svcVt=0x%lx descVt=0x%lx appMgrVt=0x%lx add=0x%lx setVal=0x%lx cmd=%d audioSlot=%d -> %s (%lld ms)",
+                 selVt,svcVt,descVt,appMgrVt,add,setVal,cmdId,audioCmdSlot,ok?"OK":"FAIL",now_ms()-t0);
         plog(msg,0);
-        snprintf(msg,sizeof msg,"oe offsets: selBase=+0x%lx..+0x%lx selProv=+0x%lx selConn=+0x%lx selCtx=+0x%lx svcBsp=+0x%lx svcProv=+0x%lx svcCtx=+0x%lx",
-                 selBase,selEnd,selProv,selConn,selCtx,svcBsp,svcProv,svcCtx);
+        snprintf(msg,sizeof msg,"oe offsets: selBase=+0x%lx..+0x%lx selProv=+0x%lx selConn=+0x%lx selCtx=+0x%lx svcBsp=+0x%lx svcProv=+0x%lx svcCtx=+0x%lx remIds=+0x%lx map=+0x%lx",
+                 selBase,selEnd,selProv,selConn,selCtx,svcBsp,svcProv,svcCtx,remIdsOff,stateMapOff);
         plog(msg,0);
     } else {
         plog("oe resolve: fault during resolution",0);
@@ -2532,46 +2568,45 @@ static int oeReadHmiString(const OeMap* m,int n,unsigned long sObj,char* out,siz
 }
 
 // Resolve our plugin's hold page global HmiId (remote id kHoldState = 13) and SHmiResourceHandles for our title texts
-// (Any / Android Auto / Apple CarPlay) by locating our integrated CAbstractEntryButton on the heap.
+// (Any / Android Auto / Apple CarPlay) by locating our integrated CHmiDescription on the heap.
 static void oeResolvePluginIdsLocked(){
     if(g_oeHoldHmiId&&g_oeTitleHandles[0])return;
-    if(!g_oeBtnVt)return;
+    if(!g_oeDescVt)return;
     static OeMap maps[1024];
     const int nmaps=oeMaps(maps,1024); if(!nmaps)return;
     struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
     if(sigsetjmp(g_oeJump,1)==0){
-        const unsigned int btnVt=(unsigned int)g_oeBtnVt;
+        const unsigned int descVt=(unsigned int)g_oeDescVt;
         for(int m=0;m<nmaps&&!(g_oeHoldHmiId&&g_oeTitleHandles[0]);++m){
             if(!maps[m].w||maps[m].end-maps[m].start<0x80)continue;
             const unsigned int* cur=(const unsigned int*)(unsigned long)maps[m].start;
             const unsigned int* end=(const unsigned int*)(unsigned long)((maps[m].end-0x80+4)&~3ULL);
             for(;cur<end&&!(g_oeHoldHmiId&&g_oeTitleHandles[0]);++cur){
-                if(*cur!=btnVt)continue;
+                if(*cur!=descVt)continue;
                 const unsigned long p=(unsigned long)cur;
-                // Secondary vtable at +4 must share CAbstractEntryButton's type_info with offset-to-top == -4
+                // Secondary vtable at +4 must share CHmiDescription's type_info with offset-to-top == -4
                 const unsigned long v2=*(volatile unsigned int*)(p+4);
                 if(!oeInRodata(maps,nmaps,v2)||!oeInRodata(maps,nmaps,v2-8))continue;
-                if(*(unsigned int*)(v2-4)!=g_oeBtnTi||*(int*)(v2-8)!=-4)continue;
+                if(*(unsigned int*)(v2-4)!=g_oeDescTi||*(int*)(v2-8)!=-4)continue;
+                if(!oeInMaps(maps,nmaps,p+0x15b,0))continue;
 
-                const unsigned long btn=(unsigned long)p;
-                // btn->vt[23] (+92): getApplication(); app->vt[30] (+120): getRemoteApplication()
-                const unsigned long app=((unsigned long(*)(unsigned long))(*(unsigned int*)(g_oeBtnVt+92)))(btn);
-                if(!app||!oeInMaps(maps,nmaps,app,0))continue;
-                const unsigned long appVt=*(volatile unsigned int*)app;
-                if(!oeInRodata(maps,nmaps,appVt)||!oeInRodata(maps,nmaps,appVt+123))continue;
-                const unsigned long appDesc=((unsigned long(*)(unsigned long))(*(unsigned int*)(appVt+120)))(app);
-                if(!appDesc||!oeInMaps(maps,nmaps,appDesc,0)||!oeInMaps(maps,nmaps,appDesc+155,0))continue;
-                const unsigned long descVt=*(volatile unsigned int*)appDesc;
-                if(!oeInRodata(maps,nmaps,descVt)||!oeInRodata(maps,nmaps,descVt+15))continue;
-                const unsigned long nameStr=((unsigned long(*)(unsigned long))(*(unsigned int*)(descVt+12)))(appDesc);
+                const unsigned long app=(unsigned long)p;
+                // app->vt[30] (+120): getRemoteApplication()
+                const unsigned long appDesc=((unsigned long(*)(unsigned long))(*(unsigned int*)(g_oeDescVt+120)))(app);
+                if(!appDesc||!oeInMaps(maps,nmaps,appDesc,0)||
+                   !oeInMaps(maps,nmaps,appDesc+(unsigned long)g_oeRemIdsOff+3,0))continue;
+                const unsigned long appDescVt=*(volatile unsigned int*)appDesc;
+                if(!oeInRodata(maps,nmaps,appDescVt)||!oeInRodata(maps,nmaps,appDescVt+15))continue;
+                const unsigned long nameStr=((unsigned long(*)(unsigned long))(*(unsigned int*)(appDescVt+12)))(appDesc);
                 char appName[64];
                 if(!oeReadHmiString(maps,nmaps,nameStr,appName,sizeof appName))continue;
                 if(!strstr(appName,"NbtAndroidAuto"))continue;
 
-                // CRemoteApplicationIds is at *(appDesc + 152); its +128 BST maps remoteId -> global HmiId
-                const unsigned long remIds=*(volatile unsigned int*)(appDesc+152);
-                if(remIds&&oeInMaps(maps,nmaps,remIds+128,0)&&!g_oeHoldHmiId){
-                    const unsigned long root=*(volatile unsigned int*)(remIds+128);
+                // CRemoteApplicationIds is at *(appDesc + g_oeRemIdsOff) (+152 newer NBT, +136 B13322A);
+                // its +g_oeStateMapOff (+128) BST maps remoteId -> global HmiId
+                const unsigned long remIds=*(volatile unsigned int*)(appDesc+(unsigned long)g_oeRemIdsOff);
+                if(remIds&&oeInMaps(maps,nmaps,remIds+(unsigned long)g_oeStateMapOff+3,0)&&!g_oeHoldHmiId){
+                    const unsigned long root=*(volatile unsigned int*)(remIds+(unsigned long)g_oeStateMapOff);
                     const unsigned long hmiId=oeBstLookup(maps,nmaps,root,kHoldState);
                     if(hmiId){
                         g_oeHoldHmiId=hmiId;
@@ -2580,9 +2615,9 @@ static void oeResolvePluginIdsLocked(){
                         plog(msg,0);
                     }
                 }
-                // btn->vt[24] (+96): getResourceProvider(); prov->vt[7] (+28): getTextHandle(textId, 1)
+                // app->vt[24] (+96): getResourceProvider(); prov->vt[7] (+28): getTextHandle(textId, 1)
                 if(!g_oeTitleHandles[0]){
-                    const unsigned long prov=((unsigned long(*)(unsigned long))(*(unsigned int*)(g_oeBtnVt+96)))(btn);
+                    const unsigned long prov=((unsigned long(*)(unsigned long))(*(unsigned int*)(g_oeDescVt+96)))(app);
                     if(prov&&oeInMaps(maps,nmaps,prov,0)){
                         const unsigned long provVt=*(volatile unsigned int*)prov;
                         if(oeInRodata(maps,nmaps,provVt)&&oeInRodata(maps,nmaps,provVt+31)){
@@ -2749,7 +2784,7 @@ static void oeHookOnConn1Thunk(void* selfConn){
 // close on inMacro.
 static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     const int curApp=g_oeOrigGetActiveApp?((int(*)(void*))g_oeOrigGetActiveApp)(self):-1;
-    const bool inMacro=(curApp==10||curApp==11||curApp==12);
+    const bool inMacro=oeIsMacroApp(curApp,g_oeMacroApps);
     if(open){
         if(!inMacro){
             g_oeMacroSavedHold=entry.holdFocused()?1:0;
@@ -2761,7 +2796,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,
         // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
         // reset"); PDCStatus 1 from the car follows and changes nothing more
-        if(parkDisplayOpening(macroApp,open)){
+        if(parkDisplayOpening(macroApp,open,g_oeMacroApps[0])){
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
@@ -2973,13 +3008,15 @@ static void oeHookAppMgrLocked(const OeMap* maps,int nmaps){
     }
     g_oeOrigGetActiveApp=g_oeAppMgrVtNew[2+3];
     g_oeOrigActivateMacroApp=g_oeAppMgrVtNew[2+6];
+    if(oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp,1)&&oeInMaps(maps,nmaps,g_oeOrigActivateMacroApp+143,1))
+        oeDecodeMacroAppIds((const unsigned char*)g_oeOrigActivateMacroApp,144,g_oeMacroApps);
     g_oeAppMgrVtNew[2+6]=(unsigned long)&oeHookActivateMacroApplication;
     g_oeAppMgrObj=mgrObj;
     g_oeAppMgrVtOrig=g_oeAppMgrVt;
     *(volatile unsigned int*)mgrObj=(unsigned int)(unsigned long)&g_oeAppMgrVtNew[2];
     g_oeAppMgrHooked=true;
-    snprintf(msg,sizeof msg,"oe appMgr: hooked obj=0x%lx (slots=%d, getActive=0x%lx, activateMacro=0x%lx)",
-             mgrObj,nMgr,g_oeOrigGetActiveApp,g_oeOrigActivateMacroApp);
+    snprintf(msg,sizeof msg,"oe appMgr: hooked obj=0x%lx (slots=%d, getActive=0x%lx, activateMacro=0x%lx, macroApps=%d,%d,%d)",
+             mgrObj,nMgr,g_oeOrigGetActiveApp,g_oeOrigActivateMacroApp,g_oeMacroApps[0],g_oeMacroApps[1],g_oeMacroApps[2]);
     plog(msg,0);
 }
 
