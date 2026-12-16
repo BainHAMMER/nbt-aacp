@@ -1556,7 +1556,7 @@ int main(int argc, char** argv) {
             } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
             shown = false;
         }
-        usleep(250000);
+        usleep(100000);   // 100 ms poll: ~75 ms less average lag between nav.state / speedlimit and cluster update
     }
     if (shown && !(nowMs() < g_bmwUntil)) {
         if (g_6wa) {
