@@ -45,12 +45,20 @@ int dr_save_due(const struct dr* d)
 {
     if (!(d->scale > 0) || !d->sign)
         return 0;
-    return !(d->saved_scale > 0) || d->sign != d->saved_sign ||
-           (d->measured && fabs(d->scale - d->saved_scale) > (d->ratio_n >= SAVE_PATHS ? 0.01 : 0.02) * d->saved_scale);
+    if (!(d->saved_scale > 0) || d->sign != d->saved_sign)
+        return 1;
+    if (!d->measured)
+        return 0;
+    if (d->ratio_n >= SAVE_PATHS)
+        return fabs(d->scale - d->saved_scale) > 0.01 * d->saved_scale;
+    /* quick save (>2 % off after 10 paths) only before the first refinement, so slow traffic cannot bounce a good scale */
+    return d->saved_updates == 0 && fabs(d->scale - d->saved_scale) > 0.02 * d->saved_scale;
 }
 
 void dr_saved(struct dr* d)
 {
+    if (d->saved_scale > 0)
+        ++d->saved_updates;
     d->saved_scale = d->scale;
     d->saved_sign = d->sign;
 }

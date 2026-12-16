@@ -120,6 +120,7 @@ static void scale_load(void)
     g_cal.learned = value(b, "learned");
     g_cal.changed = value(b, "changed");
     g_cal.updates = (unsigned)value(b, "updates");
+    g_loc.dr.saved_updates = g_cal.updates;
     scale_path(path, sizeof(path));
     if (!g_cal.learned && !stat(path, &st))   /* the first version's file has no dates: its own */
         g_cal.learned = (long long)st.st_mtime;
