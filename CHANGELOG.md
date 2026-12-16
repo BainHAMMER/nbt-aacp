@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay music uses less CPU:** its AAC decoder (FAAD2) is built in fixed point instead of floating point,
+  which this head unit's Atom does slowly. The audio thread went from about 14 % to about 8 % of one CPU core while
+  music plays (car-measured, 2026-12-17); the sound is the same. Wired CarPlay sends uncompressed audio and is not affected.
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`

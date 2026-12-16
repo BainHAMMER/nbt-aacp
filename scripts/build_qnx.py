@@ -376,8 +376,11 @@ def carplay(b, tlsinc, tlslibs):
             jobs.append((b.cc("-O2", "-w", "-Wc,-std=gnu99", "-DOPUS_BUILD", "-DUSE_ALLOCA", "-DHAVE_LRINTF",
                               "-DHAVE_LRINT", *opus_inc, "-c", c.as_posix(),
                               "-o", (objects / ("opus-" + c.stem + ".o")).as_posix()), w))
+    # FAAD2 in fixed point (2026-12-17): on the head unit's Atom it decodes wireless CarPlay's AAC in about half the time
+    # of floating point (car: 655 instead of 1230 ms of every 10 s; the audio thread 830 instead of 1380 ms), and sounds
+    # the same at our 16-bit output
     for c in sorted((w / "faad2" / "libfaad").glob("*.c")):
-        jobs.append((b.cc("-O2", "-w", "-Wc,-std=gnu99", "-DHAVE_INTTYPES_H=1", "-DHAVE_MEMCPY=1",
+        jobs.append((b.cc("-O2", "-DFIXED_POINT", "-w", "-Wc,-std=gnu99", "-DHAVE_INTTYPES_H=1", "-DHAVE_MEMCPY=1",
                           "-DHAVE_STRING_H=1", "-DHAVE_STRINGS_H=1", "-DHAVE_SYS_STAT_H=1", "-DHAVE_SYS_TYPES_H=1",
                           "-DHAVE_LRINTF=1", '-DPACKAGE_VERSION="2.11.2"', "-I" + (w / "faad2/include").as_posix(),
                           "-I" + (w / "faad2/libfaad").as_posix(), "-c", c.as_posix(),
