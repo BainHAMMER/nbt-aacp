@@ -50,10 +50,46 @@ static void fresh(void)
     T = 1000;
 }
 
+static int unit_of2(int h, int w0, int h0, int d0, int w1, int h1, int d1)
+{
+    const int base = 100, l[2] = {0, 1};
+    memset(&sn, 0, sizeof(sn));
+    sn.c[0].x0 = 10; sn.c[0].x1 = 10 + w0 - 1; sn.c[0].y1 = base + d0; sn.c[0].y0 = sn.c[0].y1 - h0 + 1;
+    sn.c[1].x0 = 40; sn.c[1].x1 = 40 + w1 - 1; sn.c[1].y1 = base + d1; sn.c[1].y0 = sn.c[1].y1 - h1 + 1;
+    return sn_unit(l, 2, h, base);
+}
+
+static int unit_of1(int h, int w0, int h0, int d0)
+{
+    const int base = 100, l[1] = {0};
+    memset(&sn, 0, sizeof(sn));
+    sn.c[0].x0 = 10; sn.c[0].x1 = 10 + w0 - 1; sn.c[0].y1 = base + d0; sn.c[0].y0 = sn.c[0].y1 - h0 + 1;
+    return sn_unit(l, 1, h, base);
+}
+
+static void check_units(void)
+{
+    /* Real units at digit height h = 30 (measured across Windows bold sans-serif fonts) */
+    check("unit: m", unit_of1(30, 31, 22, 0) == 1);
+    check("unit: merged ft", unit_of1(30, 29, 31, 0) == 6);
+    check("unit: km", unit_of2(30, 20, 31, 0, 31, 22, 0) == 3);
+    check("unit: mi", unit_of2(30, 31, 22, 0, 7, 31, 0) == 5);
+    check("unit: yd", unit_of2(30, 22, 31, 8, 22, 31, 0) == 7);
+    check("unit: ft (clean)", unit_of2(30, 16, 31, 0, 15, 28, 0) == 6);
+    check("unit: ft (slightly blurred/short t)", unit_of2(30, 19, 30, 0, 17, 25, 0) == 6);
+    /* Street abbreviations without a trailing dot must not match ft */
+    check("unit: Rd (no dot) rejected", unit_of2(30, 24, 30, 0, 21, 31, 0) == 0);
+    check("unit: Ln rejected", unit_of2(30, 19, 30, 0, 21, 22, 0) == 0);
+    check("unit: Dr rejected", unit_of2(30, 24, 30, 0, 14, 22, 0) == 0);
+    check("unit: Av rejected", unit_of2(30, 27, 30, 0, 22, 22, 0) == 0);
+    check("unit: Ct rejected", unit_of2(30, 23, 30, 0, 15, 28, 0) == 0);
+}
+
 int main(void)
 {
     char t[12];
     int i, n, bad = 0;
+    check_units();
     fresh();   /* the car's: 480 m at 40 to 65 km/h */
     n = hold("480", 1, 45, 300);
     check("Waze hung at 480 m, 45 km/h: seen after 150 m", n >= 12 && n <= 15);
