@@ -326,6 +326,17 @@ after `disableBluetooth`, identification and authentication went through over it
 NowPlaying, calls, recent calls and favourites came over it; nbt_knob switched to F3 each time music started and the
 iPhone paused when another source was chosen, as with the cable.
 
+Car 2026-12-16 (RTL8821AU, same iPhone): two recovery bugs were seen and fixed (host-tested, car test pending):
+- When `DHCP OFFER + ACK` finished *after* `CarPlayStartSession` (`4301`), the iPhone sometimes stayed on Wi-Fi without
+  opening port 7000 while `/dev/IAP1` stayed open indefinitely. `cp_mdns.c` now actually re-announces `_airplay._tcp`
+  on station join and DHCP lease, and `cp_iap2.c` re-sends `CarPlayStartSession` 3 s after a post-start DHCP lease (and
+  every 10 s up to 3 retries), timing out cleanly after 45 s.
+- Unplugging and replugging the stick within the same `nbt_wifi` process wedged the RTL8821AU beacon queue (`error 260`
+  on every TIM update) and caused bulk-out aborts (`transfer did not end after its abort`), which left `p->pending = 1`
+  dropping outgoing frames and broke `GET /info` until `nbt_wifi` was restarted. `wifi_usb.c` now marks a wedged
+  bulk-out abort immediately, and `nbt_wifi` resets on initial beacon failure or 5 consecutive beacon failures and exits
+  after unplug/wedge/leaked transfers so QNX `io-usb` releases all handles and `native_service` spawns a fresh process.
+
 Not known yet:
 - Whether an iPhone that offers `iAPChannel` (newer iOS) sets up stream 130 here, and whether route guidance and
   calls work over either carrier in the car (not tried yet).

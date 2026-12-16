@@ -34,6 +34,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "cp.h"
+#include "cp_mdns.h"
 #include "cp_tel.h"
 
 enum { CONTROL = 10, QUEUE = 64 };
@@ -60,6 +61,8 @@ struct link {
     unsigned char* queue[QUEUE];   /* Bluetooth: whole packets waiting for the iPhone's window */
     unsigned queue_n[QUEUE], queued;
     int identified, authenticated, failed, started, carplay_sent, wifi_sent, wifi_after;
+    long long carplay_first_at, carplay_last_at;
+    int start_timed_out;
     int basic;   /* the identification without the cluster's messages (PHONE_MSGS), after the iPhone rejected them */
     long long lists_at;   /* StartListUpdates once more then (0: done) */
     int lists_seen;       /* a ListUpdate came */
@@ -493,9 +496,29 @@ static void carplay_start(struct link* l)
     say("%s: CarPlayStartSession: [%s]:%u, %s%s", l->name, cp->address, cp->port, cp->mac,
         cp->wireless ? ", over Wi-Fi" : "");
     csm_send(l, 0x4301, b, at);
+    {
+        const long long now = ms_now();
+        if (!l->carplay_first_at)
+            l->carplay_first_at = now;
+        l->carplay_last_at = now;
+    }
     l->carplay_sent++;
     cp_reached(STOP_IAP2);
     cp_step(STEP_WIFI, cp->wireless ? "Wireless: iPhone joining the Wi-Fi" : "CarPlay: waiting for the iPhone to connect");
+}
+
+int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
+                        int airplay_up)
+{
+    if (sent_count <= 0 || airplay_up)
+        return 0;
+    if (now - first_sent >= 45000)
+        return -1;
+    if (sent_count < 4 && lease_ms > last_sent && now - lease_ms >= 3000)
+        return 1;
+    if (sent_count < 4 && now - last_sent >= 10000)
+        return 1;
+    return 0;
 }
 
 /* NowPlayingUpdate: the media item (0: title 1, ...) and the playback (1: status 0, elapsed ms 1, queue index 2).
@@ -1417,6 +1440,24 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             say("%s: no identification within 60 s", l->name);
             break;
         }
+        /* wireless Bluetooth link: if DHCP finished after CarPlayStartSession (car 2026-12-16: iPhone got an IP
+         * right after 4301 and never opened port 7000 while /dev/IAP1 stayed open), re-send CarPlayStartSession and
+         * re-announce mDNS; give up after 45 s so the session restarts instead of hanging forever */
+        if (mode == IAP2_BLUETOOTH && l->carplay_sent) {
+            const int act = iap2_bt_start_retry(now, l->carplay_first_at, l->carplay_last_at, wifi_link_lease_ms(),
+                                                l->carplay_sent, airplay_sessions());
+            if (act == 1) {
+                say("%s: no AirPlay connection yet (%lld s after CarPlayStartSession): sending it again", l->name,
+                    (now - l->carplay_first_at) / 1000);
+                mdns_reannounce();
+                carplay_start(l);
+            } else if (act < 0) {
+                say("%s: no AirPlay connection within %lld s of CarPlayStartSession: restarting", l->name,
+                    (now - l->carplay_first_at) / 1000);
+                l->start_timed_out = 1;
+                break;
+            }
+        }
     }
     say("%s: over (identification %s, authentication %s, %d CarPlay start(s))", l->name,
         l->identified ? "accepted" : "not accepted", l->authenticated ? "succeeded" : "not succeeded",
@@ -1434,7 +1475,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         memset(&g_fav, 0, sizeof(g_fav));
         g_np.written[0] = 0;
     }
-    r = l->authenticated ? 0 : -1;
+    r = (l->authenticated && !l->start_timed_out) ? 0 : -1;
     while (l->queued)
         free(l->queue[--l->queued]);
     free(l);

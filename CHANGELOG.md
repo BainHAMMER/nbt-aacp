@@ -6,6 +6,15 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Local wireless CarPlay recovery (host-tested, needs car verification):**
+  - `nbt_wifi` (`wifi_usb.c`, `wifi_health.h`, `nbt_wifi.c`): mark the stick wedged if a bulk-out abort times out instead
+    of leaving `p->pending = 1` dropping outgoing frames; reset on initial beacon failure or 5 consecutive beacon
+    failures (`rtwn_r21au_beacon` error 260); exit cleanly after unplug/wedge/leaked URBs so QNX `io-usb` releases all
+    handles and `native_service` spawns a fresh process.
+  - `nbt_carplay` (`cp_mdns.c`, `cp_wifi.c`, `cp_iap2.c`): actually re-announce `_airplay._tcp` over mDNS when the
+    iPhone joins Wi-Fi or receives a DHCP lease; on Bluetooth iAP2, re-send `CarPlayStartSession` 3 s after a post-start
+    DHCP lease (and every 10 s up to 3 retries), timing out cleanly at 45 s instead of hanging indefinitely in
+    `"Wireless: iPhone joining the Wi-Fi"`.
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
   stops it.

@@ -19,9 +19,15 @@
 
 static struct mdns_info g_m;
 static volatile int g_run;
+static volatile int g_reannounce;
 static volatile unsigned g_invites;
 static pthread_t g_t;
 static int g_s = -1;
+
+void mdns_reannounce(void)
+{
+    g_reannounce = 1;
+}
 
 unsigned mdns_invites(void)
 {
@@ -72,6 +78,7 @@ static void* run(void* arg)
     struct mdns_peer peer;
     long long next_query = 0, next_invite = 0, next_announce = 0;
     unsigned queries = 0, announces = 0;
+    int announced_logged = 0;
     (void)arg;
     memset(&peer, 0, sizeof(peer));
     while (g_run) {
@@ -79,13 +86,25 @@ static void* run(void* arg)
         struct net_addr from;
         unsigned char from_ip[4] = {0, 0, 0, 0};
         int r;
+        if (g_reannounce) {
+            g_reannounce = 0;
+            announces = 0;
+            next_announce = 0;
+            next_query = 0;
+        }
         if (announces < 2 && t >= next_announce) {
             const unsigned n = mdns_announce(&g_m, out, sizeof(out));
             if (n)
                 send_to(out, n, GROUP, MDNS_PORT);
-            if (!announces++)
-                say("mdns: \"%s\" (_airplay._tcp, %s.local = %u.%u.%u.%u, port %u) announced", g_m.instance,
-                    g_m.host, g_m.ip[0], g_m.ip[1], g_m.ip[2], g_m.ip[3], g_m.port);
+            if (!announces++) {
+                if (!announced_logged) {
+                    announced_logged = 1;
+                    say("mdns: \"%s\" (_airplay._tcp, %s.local = %u.%u.%u.%u, port %u) announced", g_m.instance,
+                        g_m.host, g_m.ip[0], g_m.ip[1], g_m.ip[2], g_m.ip[3], g_m.port);
+                } else
+                    say("mdns: re-announced \"%s\" (%u.%u.%u.%u:%u)", g_m.instance, g_m.ip[0], g_m.ip[1], g_m.ip[2],
+                        g_m.ip[3], g_m.port);
+            }
             next_announce = t + 1000;
         }
         if (!airplay_sessions() && t >= next_query) {
@@ -153,6 +172,7 @@ int mdns_start(const struct mdns_info* m)
         return -1;
     }
     net_set_ttl(g_s, 255);
+    g_reannounce = 0;
     g_run = 1;
     if (pthread_create(&g_t, 0, run, 0)) {
         g_run = 0;
