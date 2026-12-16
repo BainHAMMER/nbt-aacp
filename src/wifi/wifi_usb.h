@@ -23,6 +23,7 @@ const struct wusb_id* wusb_present(void);
 /* attach to it, its pipes: 0 = none (logged) */
 struct wusb* wusb_open(void);
 int wusb_gone(const struct wusb* u);   /* unplugged (or a transfer found it gone) */
+int wusb_wedged(const struct wusb* u); /* a bulk-out abort did not end: pipe stuck, must reset */
 unsigned wusb_nout(const struct wusb* u);   /* bulk-out pipes */
 /* the registers: n bytes at addr; 0, or an errno (ENXIO: the stick is gone) */
 int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n);
@@ -30,7 +31,7 @@ int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n);
 int wusb_out(struct wusb* u, unsigned i, const void* buf, unsigned n, unsigned ms);
 /* one bulk-in transfer: bytes into buf (up to n), 0 = nothing within ms, -1 = an error / gone */
 int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms);
-void wusb_close(struct wusb* u);   /* every transfer ended, then detached */
+int wusb_close(struct wusb* u);    /* every transfer ended, then detached; returns transfers still left (> 0) */
 void wusb_spin_us(unsigned us);    /* a short busy wait (rtwn_delay) */
 
 #endif

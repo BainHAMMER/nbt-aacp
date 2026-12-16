@@ -106,6 +106,12 @@ int wusb_gone(const struct wusb* u)
     return u->gone;
 }
 
+int wusb_wedged(const struct wusb* u)
+{
+    (void)u;
+    return 0;
+}
+
 unsigned wusb_nout(const struct wusb* u)
 {
     return u->nout;
@@ -158,12 +164,13 @@ int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
     return got;
 }
 
-void wusb_close(struct wusb* u)
+int wusb_close(struct wusb* u)
 {
     if (!u)
-        return;
+        return 0;
     libusb_release_interface(u->h, 0);
     libusb_close(u->h);
+    return 0;
 }
 
 void wusb_spin_us(unsigned us)
