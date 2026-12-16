@@ -96,6 +96,9 @@ nbt_knob first changes the phone and none was seen. At every start that selectio
 1 min, "Maintain Bluetooth" after 20 s) unless a CarPlay session comes or a phone is the car's telephone by then; after
 every give-back the phone is connected (BTDConnectAs) if no phone is the car's telephone 5 s later. A CarPlay session
 drops it again as before. The device list is only logged now.
+A selection from iDrive that is the one nbt_knob holds during CarPlay is not kept (car 2026-12-16: a 00 sent by iDrive
+during CarPlay was, and the iPhone was never connected again); a real "nothing ticked" is written `00 own`, and a plain
+`00` from an older version counts as 03 (`src/android_auto/knob/bt_user.hpp`).
 
 ### CarPlay calls in the car's call audio
 

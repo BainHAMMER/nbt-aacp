@@ -125,6 +125,7 @@
 #include "source_restore.hpp"
 #include "motion_feed.hpp"
 #include "bt_start.hpp"
+#include "bt_user.hpp"
 #define printf stamped
 
 namespace {
@@ -866,7 +867,7 @@ bool readBtAddr(const char* path, uint8_t a[6], unsigned* sel = 0) {
     }
     return parseBtAddr(t, a);
 }
-// kBtUser: the phone and the driver's selection ("aa:bb:cc:dd:ee:ff 03"; 00 = nothing ticked, kept as such)
+// kBtUser: the phone and the driver's selection ("aa:bb:cc:dd:ee:ff 03"; "00 own" = nothing ticked; see bt_user.hpp)
 bool readBtUser(uint8_t a[6], unsigned* sel) {
     char t[64] = {0};
     FILE* f = fopen(kBtUser, "r");
@@ -874,17 +875,16 @@ bool readBtUser(uint8_t a[6], unsigned* sel) {
     const size_t n = fread(t, 1, sizeof(t) - 1, f);
     fclose(f);
     t[n] = 0;
-    unsigned v = 0;
-    if (n <= 17 || sscanf(t + 17, " %x", &v) != 1 || !parseBtAddr(t, a)) return false;
-    *sel = v & 0x17;
-    return true;
+    return n > 17 && btuser::parse(t + 17, g_btSelOn, sel) && parseBtAddr(t, a);
 }
 void writeBtUser(const uint8_t a[6], unsigned sel, const char* why) {
     uint8_t kept[6];
     unsigned keptSel = 0;
     if (readBtUser(kept, &keptSel) && !memcmp(kept, a, 6) && keptSel == (sel & 0x17)) return;   // no flash write
     if (FILE* f = fopen(kBtUser, "w")) {
-        fprintf(f, "%02x:%02x:%02x:%02x:%02x:%02x %02x\n", a[0], a[1], a[2], a[3], a[4], a[5], sel & 0x17);
+        char s[16];
+        btuser::format(s, sizeof(s), sel & 0x17);
+        fprintf(f, "%02x:%02x:%02x:%02x:%02x:%02x %s\n", a[0], a[1], a[2], a[3], a[4], a[5], s);
         fclose(f);
     }
     printf("[BT] %02x:%02x:%02x:%02x:%02x:%02x: the driver's selection %02X kept (%s)\n", a[0], a[1], a[2], a[3], a[4],
@@ -1222,7 +1222,17 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
     const unsigned usel = g_btUserSel;
     g_btUserNew = false;
     pthread_mutex_unlock(&g_btMx);
-    if (userNew) {   // the driver's own choice: kept, and the give-back of a session running now goes to it
+    bool choice = false;
+    if (userNew) {
+        uint8_t h[6], k[6];
+        unsigned ksel = 0;
+        const bool held = (g_btOff && !memcmp(g_btOffAddr, ua, 6)) || (g_btOn && !memcmp(g_btOnAddr, ua, 6)) ||
+                          (readBtAddr(kBtOff, h) && !memcmp(h, ua, 6));
+        choice = btuser::isChoice(usel & 0x17, held, g_btSelOff & 0x17, readBtUser(k, &ksel) && memcmp(k, ua, 6));
+        if (!choice) printf("[BT] selection %02X from iDrive: %s, not the driver's choice\n", usel,
+                            held ? "what CarPlay has set" : "another phone's");
+    }
+    if (choice) {   // the driver's own: kept, and the give-back of a session running now goes to it
         writeBtUser(ua, usel, "chosen in iDrive");
         if (g_btOff && !memcmp(g_btOffAddr, ua, 6)) g_btOffSel = usel & 0x17;
         if (g_btOn && !memcmp(g_btOnAddr, ua, 6) && (usel & 0x17)) g_btOnSel = usel & 0x17;
