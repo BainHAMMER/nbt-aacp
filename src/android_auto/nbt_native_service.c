@@ -947,8 +947,10 @@ int main(int argc, char** argv)
         if (access("prompts-off", F_OK) != 0) setenv("NBT_AA_PROMPT_OUT", "input_stereo_3", 0);
         else { unsetenv("NBT_AA_PROMPT_OUT"); setenv("NBT_PROMPT_CONN", "0", 1); }
         setenv("NBT_AUX_SOURCE", f6 ? "f6" : "f3", 0);
-        /* Both F3 (OE_1) and F6 (OE_2) are associated with Multimedia's Online Entertainment row */
-        setenv("NBT_AUX_OPENS_AA", "1", 0);
+        /* With F6 (OE_2), the Multimedia row, MEDIA, and PDC return all go through the plugin / CHmiBestStateService
+         * directly; iDrive never picks F6 on its own, so keep NBT_AUX_OPENS_AA=0 on F6 to avoid false front-switches
+         * if a MOST C03 confirmation arrives >3 s after our own source request. */
+        setenv("NBT_AUX_OPENS_AA", f6 ? "0" : "1", 0);
         printf("[native] audio source %s: %s (package file audio-source%s)\n", f6 ? "F6" : "F3",
                getenv("NBT_AA_MEDIA_OUT"), f6 ? " f6" : ": none, the default");
     } else {
