@@ -249,17 +249,18 @@ static void* screen_thread(void* arg)
         if (!g_paused && (ms_now() - reader_asked >= 1000 ||
                           (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0))) {
             reader_asked = ms_now();
-            if (sn_cp_need_reader_keyframe(
-                    access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0,
-                    access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) == 0,
-                    access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0,
-                    access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) == 0,
-                    access(SN_READBACK_FLAG, F_OK) == 0,
-                    access(SN_READBACK_FAIL_FILE, F_OK) == 0)) {
+            const int need_base =
+                access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
+                access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&
+                access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0 &&
+                access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0;
+            const int rb_on = need_base && access(SN_READBACK_FLAG, F_OK) == 0;
+            const int rb_fail = rb_on && access(SN_READBACK_FAIL_FILE, F_OK) == 0;
+            if (sn_cp_need_reader_keyframe(need_base, 0, need_base, 0, rb_on, rb_fail)) {
                 if (!reader_keys++)
                     say("screen: a key frame every second for the turn card / speed sign reader");
                 airplay_key_frame();
-            } else {
+            } else if (rb_on && !rb_fail) {
                 reader_keys = 0;
             }
         }

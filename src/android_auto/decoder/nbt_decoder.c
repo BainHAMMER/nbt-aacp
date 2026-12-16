@@ -2039,6 +2039,7 @@ static struct {
     struct sn_hw_slot hw_slot;
     AVFrame* hw_taken;      /* owned by sn_thread during GetBits, unref'd immediately after */
     int hw_reading;         /* 1 while sn_thread holds hw_taken / calls GetBits */
+    int in_flight;          /* 1 while sn_thread is executing a work item (still using g_sn.y / g_sn.uv) */
     pthread_cond_t hw_done; /* signaled when hw_reading clears (for sn_hw_drain) */
     volatile int rb_enabled;/* 1 when decoder.snreadback is active and usable */
     volatile int rb_failed; /* 1 after SN_RB_FAIL_LIMIT consecutive GetBits failures in this session */
@@ -2089,7 +2090,9 @@ static void sn_hw_drain(void)
     pthread_mutex_lock(&g_sn.lock);
     if (g_sn.hw_slot.has_pending) {
         sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
-        if (g_sn.work == SN_WORK_HW && !g_sn.hw_reading) {
+        /* only clear busy when sn_thread has not started processing; if in_flight is set, sn_thread may still be
+         * inside sli_analyze_yuv() / sn_read() on g_sn.y / g_sn.uv and will clear busy itself when done */
+        if (g_sn.work == SN_WORK_HW && !g_sn.in_flight) {
             g_sn.work = SN_WORK_NONE;
             g_sn.busy = 0;
         }
@@ -2366,22 +2369,25 @@ static int sn_readback_surface(void* surface, int pic_w, int pic_h, int want_ful
         void* const dev = *(void* const*)((const uint8_t*)surface + 0x18);
         void* const ch = dev ? *(void* const*)((const uint8_t*)dev + 0x534) : 0;
         const long long rb_t0 = now_us();
-        if (ch) {
+        if (ch && top_rows >= 2 && sw >= 16) {
             void* const sem = (uint8_t*)surface + 0x70;
             const uint8_t flags = *(const uint8_t*)((const uint8_t*)surface + 0x48);
             uint64_t y_top = 0, y_bot = 0;
             memcpy(&y_top, (const uint8_t*)surface + 0x4c, sizeof(y_top));
             memcpy(&y_bot, (const uint8_t*)surface + 0x54, sizeof(y_bot));
-            const uint32_t field_h = sh >> 1;
-            const uint32_t copy_h = (uint32_t)(top_rows >> 1);
-            pthread_mutex_lock(&g_nv_lock);
-            const uint32_t seq = g_car.sem_acq(ch, sem);
-            g_car.memfetch2d(ch, y_top, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y);
-            g_car.memfetch2d(ch, y_bot, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y + sw);
-            g_car.sem_rel(ch, sem, seq);
-            g_car.kickoff(ch);
-            pthread_mutex_unlock(&g_nv_lock);
-            ok_rb = 1;
+            if (y_bot != 0 && y_bot != y_top) {
+                const uint32_t field_h = sh >> 1;
+                const uint32_t copy_h = (uint32_t)(top_rows >> 1);
+                sn_rb_canary_fill(g_sn.y, (int)sw, top_rows);
+                pthread_mutex_lock(&g_nv_lock);
+                const uint32_t seq = g_car.sem_acq(ch, sem);
+                g_car.memfetch2d(ch, y_top, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y);
+                g_car.memfetch2d(ch, y_bot, flags, sw, field_h, 0, 0, sw, copy_h, sw * 2, g_sn.y + sw);
+                g_car.sem_rel(ch, sem, seq);
+                g_car.kickoff(ch);
+                pthread_mutex_unlock(&g_nv_lock);
+                ok_rb = sn_rb_canary_written(g_sn.y, (int)sw, top_rows);
+            }
         }
         rb_us = now_us() - rb_t0;
         sn_hw_release_taken();
@@ -2466,6 +2472,7 @@ static void* sn_thread(void* arg)
         pthread_mutex_lock(&g_sn.lock);
         while (!g_sn.busy)
             pthread_cond_wait(&g_sn.go, &g_sn.lock);
+        g_sn.in_flight = 1;
         const int card = g_sn.on;
         const int sign = g_sn.sign;
         const enum sn_work work = g_sn.work;
@@ -2485,12 +2492,15 @@ static void* sn_thread(void* arg)
         if (work == SN_WORK_HW && rb_have <= 0) {
             pthread_mutex_lock(&g_sn.lock);
             sn_off();
-            if (g_sn.hw_slot.has_pending) {
+            if (g_sn.hw_slot.has_pending && sn_readback_active()) {
                 g_sn.work = SN_WORK_HW;
                 g_sn.busy = 1;
             } else {
+                if (g_sn.hw_slot.has_pending)
+                    sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
                 g_sn.work = SN_WORK_NONE;
                 g_sn.busy = 0;
+                g_sn.in_flight = 0;
             }
             pthread_mutex_unlock(&g_sn.lock);
             continue;
@@ -2533,19 +2543,24 @@ static void* sn_thread(void* arg)
         }
         int ok = 0;
         if (card && pic && !other) {
-            const long long t_sn = now_ms();
-            sn_card_sig_compute(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &cur_sig);
-            if (same != 1 && t_sn - prev_full_sn_ms < SN_RB_SIG_REFRESH_MS &&
-                sn_card_sig_same(&prev_sig, &cur_sig, SN_RB_SIG_TOL)) {
-                ++rb_st.skipped_static;
-                ok = prev_ok;
-                r = prev_r;
+            if (work == SN_WORK_HW) {
+                const long long t_sn = now_ms();
+                sn_card_sig_compute(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &cur_sig);
+                if (same != 1 && t_sn - prev_full_sn_ms < SN_RB_SIG_REFRESH_MS &&
+                    sn_card_sig_same(&prev_sig, &cur_sig, SN_RB_SIG_TOL)) {
+                    ++rb_st.skipped_static;
+                    ok = prev_ok;
+                    r = prev_r;
+                } else {
+                    ok = sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
+                    prev_sig = cur_sig;
+                    prev_ok = ok;
+                    prev_r = r;
+                    prev_full_sn_ms = t_sn;
+                }
             } else {
+                prev_sig.valid = 0;
                 ok = sn_read(g_sn.y, g_sn.w, g_sn.h, g_sn.w, &r);
-                prev_sig = cur_sig;
-                prev_ok = ok;
-                prev_r = r;
-                prev_full_sn_ms = t_sn;
             }
         }
         const long long now = now_ms(), us = now_us() - t0;
@@ -2634,6 +2649,7 @@ static void* sn_thread(void* arg)
                 sn_hw_slot_clear(&g_sn.hw_slot, sn_av_unref);
             g_sn.work = SN_WORK_NONE;
             g_sn.busy = 0;
+            g_sn.in_flight = 0;
         }
         pthread_mutex_unlock(&g_sn.lock);
     }

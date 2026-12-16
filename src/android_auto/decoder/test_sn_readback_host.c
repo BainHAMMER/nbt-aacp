@@ -258,12 +258,51 @@ static void test_stats(void)
           "stats: fast_ok tracked separately");
 }
 
+static void test_canary(void)
+{
+    uint8_t buf[64 * 16];
+    memset(buf, 0x20, sizeof(buf));
+    sn_rb_canary_fill(buf, 64, 16);
+    check(sn_rb_canary_written(buf, 64, 16) == 0, "canary: untouched buffer detected as failed");
+
+    /* Overwrite even rows only (top field only): bottom field still has canary -> fail */
+    for (int r = 0; r < 16; r += 2)
+        memset(buf + r * 64, 0x10, 64);
+    check(sn_rb_canary_written(buf, 64, 16) == 0, "canary: top-field-only write detected as failed");
+
+    /* Overwrite odd rows only (bottom field only): top field still has canary -> fail */
+    sn_rb_canary_fill(buf, 64, 16);
+    for (int r = 1; r < 16; r += 2)
+        memset(buf + r * 64, 0x10, 64);
+    check(sn_rb_canary_written(buf, 64, 16) == 0, "canary: bottom-field-only write detected as failed");
+
+    /* Partial copy (first 2 rows only, last 2 rows untouched) -> fail */
+    sn_rb_canary_fill(buf, 64, 16);
+    memset(buf, 0x10, 2 * 64);
+    check(sn_rb_canary_written(buf, 64, 16) == 0, "canary: partial-height write detected as failed");
+
+    /* Full ROI overwritten with black (0x10) or white (0xeb) -> pass */
+    sn_rb_canary_fill(buf, 64, 16);
+    memset(buf, 0x10, sizeof(buf));
+    check(sn_rb_canary_written(buf, 64, 16) == 1, "canary: all-black DMA write passes");
+
+    sn_rb_canary_fill(buf, 64, 16);
+    memset(buf, 0xeb, sizeof(buf));
+    check(sn_rb_canary_written(buf, 64, 16) == 1, "canary: all-white DMA write passes");
+
+    /* Degenerate arguments */
+    check(sn_rb_canary_written(0, 64, 16) == 0, "canary: NULL buffer fails");
+    check(sn_rb_canary_written(buf, 8, 16) == 0, "canary: stride < 16 fails");
+    check(sn_rb_canary_written(buf, 64, 1) == 0, "canary: top_rows < 2 fails");
+}
+
 int main(void)
 {
     test_switches();
     test_snapshot_slot();
     test_chroma_and_luma();
     test_stats();
+    test_canary();
     printf("%d of %d checks failed\n", g_bad, g_n);
     return g_bad != 0;
 }

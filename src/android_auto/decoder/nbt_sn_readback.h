@@ -233,6 +233,44 @@ static inline int sn_card_sig_same(const struct sn_card_sig* a, const struct sn_
     return 1;
 }
 
+/* Write a 16-byte non-natural canary at the midpoint of four rows spanning both fields (even/odd) and top/bottom of
+ * the top-half ROI before nvvaMemfetch2D (which returns void). */
+static inline void sn_rb_canary_bytes(uint8_t out[16])
+{
+    static const uint8_t pat[16] = {0xa5, 0x5a, 0xc3, 0x3c, 0x96, 0x69, 0xf0, 0x0f,
+                                    0x55, 0xaa, 0x33, 0xcc, 0x0f, 0xf0, 0x69, 0x96};
+    memcpy(out, pat, 16);
+}
+
+static inline void sn_rb_canary_fill(uint8_t* y, int stride, int top_rows)
+{
+    if (!y || stride < 16 || top_rows < 2)
+        return;
+    uint8_t pat[16];
+    sn_rb_canary_bytes(pat);
+    const int x = (stride - 16) / 2;
+    const int rows[4] = {0, 1, (top_rows - 2) & ~1, top_rows - 1};
+    for (int i = 0; i < 4; ++i)
+        memcpy(y + (size_t)rows[i] * (size_t)stride + (size_t)x, pat, 16);
+}
+
+/* Verify that nvvaMemfetch2D overwrote all four canary slots (both top and bottom fields). Returns 1 if written,
+ * 0 if any slot still matches the sentinel (silent DMA failure or single-field failure). */
+static inline int sn_rb_canary_written(const uint8_t* y, int stride, int top_rows)
+{
+    if (!y || stride < 16 || top_rows < 2)
+        return 0;
+    uint8_t pat[16];
+    sn_rb_canary_bytes(pat);
+    const int x = (stride - 16) / 2;
+    const int rows[4] = {0, 1, (top_rows - 2) & ~1, top_rows - 1};
+    for (int i = 0; i < 4; ++i) {
+        if (memcmp(y + (size_t)rows[i] * (size_t)stride + (size_t)x, pat, 16) == 0)
+            return 0;
+    }
+    return 1;
+}
+
 /* Readback statistics (per 60 s log window) and consecutive-failure counter. */
 struct sn_rb_stats {
     int ok, fast_ok, fail, fail_streak, skipped_static;
