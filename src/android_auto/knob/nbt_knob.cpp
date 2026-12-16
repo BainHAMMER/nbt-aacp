@@ -3860,8 +3860,9 @@ void step(nbt::most::Client& most) {
     }
     if (hmi > g_cur.sentMs && now - hmi >= kHmiAfterMs) {
         // the HMI's close cleared our track list too; sent again, it blinked back, more than once when the HMI opened and
-        // closed its own again (SFGtoha and jacksonattwood, discussion 58, F15 6WA + HUD): it ends with the HMI's
-        if (g_cur.kind == kMedia && hmiClosed) close(most, "with the HMI's");
+        // closed its own again (SFGtoha and jacksonattwood, discussion 58, F15 6WA + HUD): it ends with the HMI's. The
+        // phone lists the same (SFGtoha, discussion 58, 2026-12-16: recent calls blinked back 4-6 s after the last turn)
+        if ((g_cur.kind == kMedia || g_cur.kind == kRecents || g_cur.kind == kFavs) && hmiClosed) close(most, "with the HMI's");
         else show(most, "again, over the HMI's");
         return;
     }
