@@ -6,6 +6,10 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
+  and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
+  from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`
+  automatically so they no longer need to be placed in `local/wifi/` or `local.7z` by hand.
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
   stops it.

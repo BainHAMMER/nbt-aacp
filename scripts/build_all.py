@@ -209,6 +209,7 @@ def main():
         emulator.check(args.emulator.resolve())
     car = car_login(args.car) if args.install else None
     local_setup.use_mingit()
+    local_setup.fetch_wifi_firmware()
     # before the build: +CLEAN / +DIRTY describe the sources it starts from
     sys.path.insert(0, str(ROOT / "installer"))
     from make_payload import build_version

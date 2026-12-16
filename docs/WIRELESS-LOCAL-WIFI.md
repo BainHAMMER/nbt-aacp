@@ -185,23 +185,23 @@ The head unit's own Bluetooth address (iAP2's Bluetooth transport component) com
 
 ## Firmware
 
-Realtek's `rtl8821aufw.bin` (27804 bytes, SHA-256 `3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3`,
-header version 0x16) and its licence text are **not in the repository**. Put both into `local\wifi\` before building:
+Realtek's firmware binaries and their licence texts are **not in the repository**. `scripts/local_setup.py`
+(`fetch_wifi_firmware()`, called automatically by `scripts/build_all.py` and `installer/make_payload.py`) downloads
+both into `local\wifi\` once from pinned upstream commits and checks their size and SHA-256:
 
-```
-local\wifi\rtl8821aufw.bin
-local\wifi\rtl8821aufw.bin.licence.txt
-```
+- **RTL8821AU (Archer T2U Nano):** `rtl8821aufw.bin` (27804 bytes, SHA-256
+  `3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3`, header version 0x16) decoded from FreeBSD's
+  `sys/contrib/dev/rtwn/rtwn-rtl8821aufw.fw.uu` at commit `c87fbaa73f68`, with `sys/contrib/dev/rtwn/LICENSE` as
+  `rtl8821aufw.bin.licence.txt`.
+- **RTL8812BU / RTL8822BU (Archer T3U):** `rtw8822b_fw.bin` (161240 bytes, SHA-256
+  `a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418`, "30.20.0") from `linux-firmware`
+  (`rtw88/rtw8822b_fw.bin` at commit `6d3be873e5c1`), with `LICENSES/LICENCE.rtlwifi-firmware.txt` as
+  `rtw8822b_fw.bin.licence.txt`.
 
-For the Archer T3U also Realtek's `rtw8822b_fw.bin` from linux-firmware (`rtw88/rtw8822b_fw.bin`, 161240 bytes, SHA-256
-`a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418`, "30.20.0") with linux-firmware's
-`LICENSES/LICENCE.rtlwifi-firmware.txt` as `rtw8822b_fw.bin.licence.txt`, both in `local\wifi\`: optional, in the
-package when they are there (checked the same way).
-
-`scripts\build_all.py` lists them with the other local files (and stops when they are missing or another file);
-`installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`; without
-`rtl8821aufw.bin` (a GitHub build's output on a clone without `local\`) it leaves nbt_wifi and nbt_iapgate out.
-nbt_wifi checks size and SHA-256 again before loading it. For CI, add `wifi\` to `local.7z` ([DEVELOPMENT.md](DEVELOPMENT.md)).
+`installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`; if offline on a
+fresh clone without `local\wifi\`, `make_payload.py` leaves `nbt_wifi` and `nbt_iapgate` out instead of failing.
+`nbt_wifi` checks size and SHA-256 again before loading them. Nothing needs to be placed in `local\wifi\` or `local.7z`
+by hand (files already present there are kept and verified).
 
 ## The link socket
 

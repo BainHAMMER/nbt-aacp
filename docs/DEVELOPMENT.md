@@ -27,8 +27,11 @@ check: there, red cross: missing) and stops. CI takes the same files from `local
 | `hmi-libs\libAppFramework.A.so`, `hmi-libs\libCoreFramework.A.so` | the two HMI libraries from your car |
 | `pem\cert.pem`, `pem\key.pem`, `pem\ca.pem` | the Android Auto TLS identity, for the installer payload |
 | `password.txt` | the car's SSH password, for `--install` |
-| `wifi\rtl8821aufw.bin`, `wifi\rtl8821aufw.bin.licence.txt` | Realtek's RTL8821AU firmware and its licence text for `nbt_wifi` (local wireless mode), unmodified; the build checks size and SHA-256 ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md#firmware)) |
-| `wifi\rtw8822b_fw.bin`, `wifi\rtw8822b_fw.bin.licence.txt` | optional: the RTL8812BU's (TP-Link Archer T3U) firmware and its licence text, checked the same way |
+
+Realtek's Wi-Fi firmwares and their licences (`wifi\rtl8821aufw.bin` and `wifi\rtw8822b_fw.bin`) are fetched
+automatically into `local\wifi\` by `scripts\local_setup.py` from pinned FreeBSD / `linux-firmware` commits and
+verified by size and SHA-256 ([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md#firmware)); nothing needs to be placed
+there by hand.
 
 Set the SSH shortcut of [WORKFLOW.md](WORKFLOW.md#ssh-shortcut) (`%CAR%`) for the commands below, and run them in
 `cmd` in the repository folder.
@@ -136,7 +139,8 @@ programs, the plugin resources and the build log as an artifact (the run's page,
 `local/` from one encrypted archive, `local.7z`, and runs `scripts/build_all.py`, as on a PC.
 
 `local.7z` holds the files of [The local folder](#the-local-folder) (not in the repository; at the top of the
-archive or in one folder): `QNX650\`, `qnxconfig\`, `hmi-libs\`, `pem\`, `wifi\` and `password.txt`. An installed toolchain and license are copied into `local\` first (the `robocopy` lines
+archive or in one folder): `QNX650\`, `qnxconfig\`, `hmi-libs\`, `pem\` and `password.txt` (Wi-Fi firmwares are fetched
+automatically by the build). An installed toolchain and license are copied into `local\` first (the `robocopy` lines
 above). Packed in `local\` with 7-Zip into `local.7z` next to it (ignored by git), AES-encrypted, file names hidden too
 (`-mhe=on`; `-p` asks for the password):
 
@@ -144,7 +148,7 @@ above). Packed in `local\` with 7-Zip into `local.7z` next to it (ignored by git
 cd local
 ```
 ```
-"C:\Program Files\7-Zip\7z.exe" a -mhe=on -p ..\local.7z QNX650 qnxconfig hmi-libs pem wifi password.txt
+"C:\Program Files\7-Zip\7z.exe" a -mhe=on -p ..\local.7z QNX650 qnxconfig hmi-libs pem password.txt
 ```
 
 Upload it where the runner can download it, e.g. as an asset of a release. To use it on a PC: extract it into
