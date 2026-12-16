@@ -152,10 +152,13 @@ def main():
     if wifi and wifi.is_file():
         sys.path.insert(0, str(REPO / 'scripts'))
         import local_setup
-        if not local_setup.WIFI_FIRMWARE.is_file():   # a CI artifact on a clone without local/wifi/: no local wireless
-            print('leaving out', wifi, '(local wireless mode): no', local_setup.WIFI_FIRMWARE)
-            wifi = None
-        elif not local_setup.wifi_firmware_ok():
+        if not local_setup.WIFI_FIRMWARE.is_file():
+            try:
+                local_setup.fetch_wifi_firmware()
+            except OSError as error:   # offline clone without local/wifi/: leave local wireless out
+                print('leaving out', wifi, '(local wireless mode): could not fetch firmware:', error)
+                wifi = None
+        if wifi and not local_setup.wifi_firmware_ok():
             sys.exit('nbt_wifi needs %s (%d bytes, SHA-256 %s) and %s next to it: see docs/WIRELESS-LOCAL-WIFI.md'
                      % (local_setup.WIFI_FIRMWARE, local_setup.WIFI_FIRMWARE_SIZE, local_setup.WIFI_FIRMWARE_SHA256,
                         local_setup.WIFI_LICENCE.name))
