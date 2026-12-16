@@ -1226,8 +1226,9 @@ void btEnsureIfNeeded(nbt::most::Client& most) {
     if (userNew) {
         uint8_t h[6], k[6];
         unsigned ksel = 0;
-        const bool held = (g_btOff && !memcmp(g_btOffAddr, ua, 6)) || (g_btOn && !memcmp(g_btOnAddr, ua, 6)) ||
-                          (readBtAddr(kBtOff, h) && !memcmp(h, ua, 6));
+        // held: nbt_knob set this selection itself and has not given it back, which is what kBtRestore says (written
+        // before the off, removed once it is on again); not g_btOn alone, which every start sets for the kept phone
+        const bool held = readBtAddr(kBtRestore, h) && !memcmp(h, ua, 6);
         choice = btuser::isChoice(usel & 0x17, held, g_btSelOff & 0x17, readBtUser(k, &ksel) && memcmp(k, ua, 6));
         if (!choice) printf("[BT] selection %02X from iDrive: %s, not the driver's choice\n", usel,
                             held ? "what CarPlay has set" : "another phone's");
