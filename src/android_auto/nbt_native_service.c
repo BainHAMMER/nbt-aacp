@@ -360,6 +360,9 @@ static void keep_reported(unsigned session)
 #define USB_VENDOR_TPLINK 0x2357
 #define WIFI_STICK_PRODUCT 0x011e  /* Archer T2U Nano */
 #define WIFI_STICK_PRODUCT2 0x012d /* Archer T3U */
+#define USB_VENDOR_MERCUSYS 0x2c4e
+#define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
+#define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
 static int g_local_wifi;    /* nbt_wifi and nbt_iapgate are there and CarPlay mode is on */
 
@@ -456,7 +459,8 @@ static int find_phone(int* bus, int* device)
         UsbDev* u = &dev[i];
         int type = PHONE_NONE;
         unsigned c = cls[i];
-        if (u->v == USB_VENDOR_TPLINK && (u->p == WIFI_STICK_PRODUCT || u->p == WIFI_STICK_PRODUCT2)) {
+        if ((u->v == USB_VENDOR_TPLINK && (u->p == WIFI_STICK_PRODUCT || u->p == WIFI_STICK_PRODUCT2)) ||
+            (u->v == USB_VENDOR_MERCUSYS && u->p == WIFI_STICK_PRODUCT3)) {
             g_stick_present = 1;
             continue;
         }
@@ -1361,14 +1365,15 @@ int main(int argc, char** argv)
         type = held ? PHONE_CARPLAY : find_phone(&bus, &device);
         /* Local wireless mode: the stick, and no phone or board (which come first) */
         if (g_local_wifi && g_stick_present && !type) {
+            const int wifi_aa = access(WIFI_AA_FLAG, F_OK) == 0;
             char* args[8];
             int na = 0;
-            char cpname[40];
+            char logname[40];
             long long next_poll;
             absent_since = 0;
             attempts = 0;
             g_phone_present = 1;   /* the page shows the session as for the board */
-            g_phone_kind = 2;
+            g_phone_kind = wifi_aa ? 1 : 2;
             local_wifi_up(&wifi, &iapgate);
             ++session;
             report("starting_decoder", session);
@@ -1378,7 +1383,45 @@ int main(int argc, char** argv)
                 sleep(2);
                 continue;
             }
-            snprintf(cpname, sizeof(cpname), "carplay-%u.log", session);
+            unlink("/fs/ram3/nbt-aa-media");
+            unlink("/fs/ram3/nbt-aa-nowplaying");
+            drive_side();
+            if (wifi_aa) {
+                interface_dpi();
+                if (dmode && dmode_sharp)
+                    setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
+                                                 ? "0,240,40,40" : "0,240,0,0", 1);
+                snprintf(logname, sizeof(logname), "capture-%u.log", session);
+                args[na++] = "./oneplus_native";
+                args[na++] = "--wireless-local";
+                args[na] = 0;
+                step("Wireless: waiting for Android Auto");
+                capture = spawn(args, 0, logname);
+                report("running", session);
+                next_poll = ms() + 2000;
+                while (!stopping && alive(&capture) && alive(&ndec)) {
+                    usleep(200000);
+                    if (ms() >= next_poll) {
+                        int b2 = -1, d2 = -1;
+                        const int t2 = find_phone(&b2, &d2);
+                        next_poll = ms() + 2000;
+                        if (t2 || !g_stick_present || access(WIFI_AA_FLAG, F_OK) != 0) {
+                            printf("[native] local wireless AA: session %u ended\n", session);
+                            break;
+                        }
+                        g_phone_present = 1;
+                        g_phone_kind = 1;
+                        local_wifi_up(&wifi, &iapgate);
+                    }
+                    keep_reported(session);
+                }
+                report("draining", session);
+                end(&capture);
+                if (!stopping)
+                    sleep(2);
+                continue;
+            }
+            snprintf(logname, sizeof(logname), "carplay-%u.log", session);
             args[na++] = "./nbt_carplay";
             args[na++] = "--wireless-local";   /* waits for nbt_wifi's access point and the iPhone, one session per run */
             if (!dmode_sharp) {
@@ -1390,12 +1433,9 @@ int main(int argc, char** argv)
                 args[na++] = "30";
             }
             args[na] = 0;
-            unlink("/fs/ram3/nbt-aa-media");
-            unlink("/fs/ram3/nbt-aa-nowplaying");
-            drive_side();
             setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
             step("Wireless: starting CarPlay");
-            carplay = spawn(args, 0, cpname);
+            carplay = spawn(args, 0, logname);
             setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
             report("running", session);
             next_poll = ms() + 2000;

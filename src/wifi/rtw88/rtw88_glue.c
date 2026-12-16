@@ -402,10 +402,15 @@ int rtw88_nbt_start(struct wusb* u, const unsigned char* fw, unsigned fw_size, u
             ;
         rc = sb && i < (unsigned)sb->n_channels ? 0 : -EINVAL;
     }
-    if (!rc) {   /* HT 20 MHz */
+    if (!rc) {   /* HT 40 MHz on ch 36 (36+40, 5190 MHz center) for 2x2 RTL8812BU, else HT 20 MHz */
         g.hw->conf.chandef.chan = &sb->channels[i];
-        g.hw->conf.chandef.width = NL80211_CHAN_WIDTH_20;
-        g.hw->conf.chandef.center_freq1 = sb->channels[i].center_freq;
+        if (channel == 36) {
+            g.hw->conf.chandef.width = NL80211_CHAN_WIDTH_40;
+            g.hw->conf.chandef.center_freq1 = sb->channels[i].center_freq + 10;
+        } else {
+            g.hw->conf.chandef.width = NL80211_CHAN_WIDTH_20;
+            g.hw->conf.chandef.center_freq1 = sb->channels[i].center_freq;
+        }
         rc = rtw_ops.config(g.hw, -1, IEEE80211_CONF_CHANGE_CHANNEL);
         memcpy(mac, g.vif->addr, ETH_ALEN);
     }
@@ -509,11 +514,15 @@ void rtw88_nbt_sta(const struct ap_sta* s, int joined)
         sta->deflink.sta = sta;
         memcpy(sta->deflink.addr, s->mac, ETH_ALEN);
         sta->deflink.supp_rates[g.band] = ether_addr_equal(g.peer, s->mac) ? g.peer_rates : 0;
-        sta->deflink.bandwidth = IEEE80211_STA_RX_BW_20;
-        if (s->ht) {   /* as wifi_ap's HT element: 20 MHz, MCS 0..7 (every HT station has them), short GI if both */
+        sta->deflink.bandwidth = s->ht40 ? IEEE80211_STA_RX_BW_40 : IEEE80211_STA_RX_BW_20;
+        if (s->ht) {   /* HT 20/40 MHz, 1x1 or 2x2 MIMO */
             sta->deflink.ht_cap.ht_supported = 1;
-            sta->deflink.ht_cap.cap = s->sgi20 ? IEEE80211_HT_CAP_SGI_20 : 0;
+            sta->deflink.ht_cap.cap = (s->sgi20 ? IEEE80211_HT_CAP_SGI_20 : 0) |
+                                      (s->ht40 ? IEEE80211_HT_CAP_SUP_WIDTH_20_40 : 0) |
+                                      (s->sgi40 ? IEEE80211_HT_CAP_SGI_40 : 0);
             sta->deflink.ht_cap.mcs.rx_mask[0] = 0xff;
+            if (s->ht2ss)
+                sta->deflink.ht_cap.mcs.rx_mask[1] = 0xff;
         }
         if (rtw_ops.sta_add(g.hw, g.vif, sta))
             free(sta);

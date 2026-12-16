@@ -451,11 +451,36 @@ def compile_all(b, work, out, hmi_libs):
     b.must([b.ar, "rcs", "libnbt_aa_core.a", *core_objects], w)
 
     b.section("oneplus_native (USB/AOA + TLS + Android Auto session)")
-    b.must(b.cc("-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", "-c", "oneplus_aoa.c",
+    aa_wifi_objs = []
+    aa_wifi_defs = []
+    if (w / "lwip" / "src").is_dir():
+        lw_obj = w / "aa-lwip-obj"
+        lw_obj.mkdir(exist_ok=True)
+        lw_inc = ["-I" + p.as_posix() for p in (w / "src/carplay", w / "src/carplay/lwip_port", w / "lwip/src/include")]
+        lw_jobs = [(b.cc("-O2", "-w", "-Wc,-std=gnu99", *lw_inc, "-c", (w / "lwip/src" / name).as_posix(),
+                         "-o", (lw_obj / (Path(name).stem + ".o")).as_posix()), w) for name in LWIP]
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
+                             (w / "src/carplay/lwip_port/sys_arch.c").as_posix(),
+                             "-o", (lw_obj / "sys_arch.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I" + (w / "src/wifi").as_posix(), "-c",
+                             (w / "src/wifi/wifi_link.c").as_posix(),
+                             "-o", (lw_obj / "wifi_link.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-I" + a.as_posix(), "-c",
+                             (a / "aa_wifi.c").as_posix(),
+                             "-o", (lw_obj / "aa_wifi.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
+                             (a / "aa_wifi_tcp.c").as_posix(),
+                             "-o", (lw_obj / "aa_wifi_tcp.o").as_posix()), w))
+        b.must_all(lw_jobs, quiet=True)
+        b.must([b.ar, "rcs", (w / "libaa_lwip.a").as_posix(),
+                *[p.as_posix() for p in sorted(lw_obj.glob("*.o"))]], w, quiet=True)
+        aa_wifi_objs = [(w / "libaa_lwip.a").as_posix()]
+        aa_wifi_defs = ["-DNBT_AA_WIFI"]
+    b.must(b.cc("-Wall", "-Wextra", "-DNBT_AA_TLS_HANDSHAKE", "-DNBT_AA_CAPTURE", *aa_wifi_defs, "-c", "oneplus_aoa.c",
                 "-o", (w / "oneplus_aoa.o").as_posix()), a)
     b.must(b.cxx(*aainc, "aa_video_capture.cpp", "aa_media_out.cpp", "aa_mic.cpp", "tls_usb_probe.cpp",
                  (w / "oneplus_aoa.o").as_posix(), (w / "core/aa_cryptor.o").as_posix(),
-                 (w / "libnbt_aa_core.a").as_posix(), *tlslibs, "-lsocket", "-lm", "-lusbdi",
+                 (w / "libnbt_aa_core.a").as_posix(), *aa_wifi_objs, *tlslibs, "-lsocket", "-lm", "-lusbdi",
                  "-o", o("oneplus_native")), a)
 
     b.section("native_service, decode_runner, fifo_http, accessory_window")

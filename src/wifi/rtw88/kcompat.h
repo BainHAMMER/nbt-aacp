@@ -143,6 +143,12 @@ unsigned long rtw88_find_bit(const unsigned long* a, unsigned long n, unsigned l
 #define find_next_zero_bit(a, n, from) rtw88_find_bit(a, n, from, 0)
 
 /* ---- byte order (x86: little endian) ---- */
+#ifndef __LITTLE_ENDIAN
+#define __LITTLE_ENDIAN 1234
+#endif
+#ifndef __LITTLE_ENDIAN_BITFIELD
+#define __LITTLE_ENDIAN_BITFIELD
+#endif
 #define cpu_to_le16(x) ((__le16)(x))
 #define cpu_to_le32(x) ((__le32)(x))
 #define cpu_to_le64(x) ((__le64)(x))

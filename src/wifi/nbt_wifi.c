@@ -47,6 +47,7 @@
 const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x011e, "RTL8821AU", 0},   /* TP-Link Archer T2U Nano (FreeBSD rtwn: RTL8821AU) */
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
+    {0x2c4e, 0x010a, "RTL8812BU", 1},   /* Mercusys MA30N AC1300 Nano (Linux rtw88: rtw8822bu) */
     {0, 0, 0, 0}};
 /* the firmware: rtwn's, rtw88's (WUSB_IDS[].rtw88) */
 #define FIRMWARE_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-firmware/"
@@ -186,6 +187,10 @@ static pthread_mutex_t g_link_m = PTHREAD_MUTEX_INITIALIZER;
 static int g_client = -1;
 static struct wl_up g_up;          /* the access point's data while it is up */
 static volatile int g_up_valid;
+static unsigned char g_sta_mac[6];
+static volatile int g_sta_joined;
+static unsigned char g_lease[10];
+static volatile int g_lease_valid;
 
 static void link_send(unsigned type, const void* p, unsigned n)
 {
@@ -298,6 +303,10 @@ static void ap_to_stack(void* ctx, const unsigned char* eth, unsigned n)
             unsigned char l[10];
             memcpy(l, eth + 6, 6);
             memcpy(l + 6, leased, 4);
+            pthread_mutex_lock(&g_link_m);
+            memcpy(g_lease, l, 10);
+            g_lease_valid = 1;
+            pthread_mutex_unlock(&g_link_m);
             link_send(WL_LEASE, l, 10);
         }
         return;
@@ -320,9 +329,17 @@ static void ap_event(void* ctx, int ev, const unsigned char mac[6], unsigned arg
             rtwn_r21au_media_status(&g_sc, 2, 1);   /* rtwn_newassoc(): the firmware's MSR report for its macid */
     } else if (ev == AP_CONNECTED) {
         say("wifi: station %s joined, handshake done", mac_text(mac, m));
+        pthread_mutex_lock(&g_link_m);
+        memcpy(g_sta_mac, mac, 6);
+        g_sta_joined = 1;
+        pthread_mutex_unlock(&g_link_m);
         link_send(WL_STA_JOINED, mac, 6);
     } else if (ev == AP_LEFT) {
         say("wifi: station %s left (reason %u)", mac_text(mac, m), arg);
+        pthread_mutex_lock(&g_link_m);
+        g_sta_joined = 0;
+        g_lease_valid = 0;
+        pthread_mutex_unlock(&g_link_m);
         if (g_rtw88)
             rtw88_nbt_sta(&g_ap.sta, 0);
         else if (!g_sc.gone)
@@ -450,6 +467,11 @@ static void* link_thread(void* arg)
                 continue;
             }
         }
+        {
+            const int sbuf = 262144;
+            setsockopt(c, SOL_SOCKET, SO_SNDBUF, &sbuf, sizeof(sbuf));
+            setsockopt(c, SOL_SOCKET, SO_RCVBUF, &sbuf, sizeof(sbuf));
+        }
         pthread_mutex_lock(&g_link_m);
         if (g_client >= 0) {
             say("link: a new nbt_carplay replaces the old one");
@@ -459,6 +481,22 @@ static void* link_thread(void* arg)
         pthread_mutex_unlock(&g_link_m);
         say("link: nbt_carplay connected");
         link_up_send();
+        {
+            unsigned char mac[6], lease[10];
+            int joined, leased;
+            pthread_mutex_lock(&g_link_m);
+            joined = g_sta_joined;
+            if (joined)
+                memcpy(mac, g_sta_mac, 6);
+            leased = g_lease_valid;
+            if (leased)
+                memcpy(lease, g_lease, 10);
+            pthread_mutex_unlock(&g_link_m);
+            if (joined)
+                link_send(WL_STA_JOINED, mac, 6);
+            if (leased)
+                link_send(WL_LEASE, lease, 10);
+        }
         wl_init(&r);
         for (;;) {
             const ssize_t n = recv(c, buf, sizeof(buf), 0);
@@ -645,6 +683,11 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     cfg.channel = conf->channel;
     memcpy(cfg.bssid, mac, 6);
     cfg.beacon_tu = 100;
+    if (g_rtw88) {
+        cfg.ht_2ss = 1;
+        if (conf->channel == 36)
+            cfg.ht_40 = 1;
+    }
     memset(&io, 0, sizeof(io));
     io.send = ap_send;
     io.to_stack = ap_to_stack;
@@ -720,6 +763,10 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     health.unplugged = g_sc.gone || wusb_gone(g_usb);
     health.usb_wedged = wusb_wedged(g_usb);
     g_up_valid = 0;
+    pthread_mutex_lock(&g_link_m);
+    g_sta_joined = 0;
+    g_lease_valid = 0;
+    pthread_mutex_unlock(&g_link_m);
     ap_file(0);
     {
         const unsigned char reason = (unsigned char)(g_stop ? WL_DOWN_STOP

@@ -42,7 +42,7 @@ WIFI_FIRMWARE_URL = ("https://raw.githubusercontent.com/freebsd/freebsd-src/"
 WIFI_LICENCE_URL = ("https://raw.githubusercontent.com/freebsd/freebsd-src/"
                     "c87fbaa73f684022d4b0f3cce09442ff9634bf1b/sys/contrib/dev/rtwn/LICENSE")
 WIFI_LICENCE_SHA256 = "05aaa95b79e64dd245d41147bca02bc01db43e5350fdb9b9708ca4dbd041a283"
-# the RTL8812BU / RTL8822BU firmware (TP-Link Archer T3U, Linux's rtw88, from linux-firmware)
+# the RTL8812BU / RTL8822BU firmware (TP-Link Archer T3U / Mercusys MA30N, Linux's rtw88, from linux-firmware)
 WIFI_FIRMWARE_8822B = WIFI / "rtw8822b_fw.bin"
 WIFI_LICENCE_8822B = WIFI / "rtw8822b_fw.bin.licence.txt"
 WIFI_FIRMWARE_8822B_SIZE = 161240

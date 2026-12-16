@@ -15,6 +15,8 @@ struct ap_cfg {
     unsigned channel;           /* 36 (5 GHz) or 1..13 */
     unsigned char bssid[6];
     unsigned beacon_tu;         /* the beacon interval (100) */
+    int ht_40;                  /* 40 MHz HT40+ (ch 36+40) on 2x2 RTL8812BU */
+    int ht_2ss;                 /* 2 spatial streams (MCS 0..15) on 2x2 RTL8812BU */
 };
 
 enum { AP_JOINED = 1,     /* associated (WPA2 starts) */
@@ -46,7 +48,7 @@ struct ap_sta {
     int state;                       /* 0 none, 1 authenticated, 2 associated (handshake), 3 connected */
     unsigned char mac[6];
     unsigned aid;
-    int qos, ht, sgi20;              /* WMM, HT capabilities, short GI at 20 MHz */
+    int qos, ht, sgi20, ht40, sgi40, ht2ss;  /* WMM, HT capabilities, 40 MHz, 2x2 MIMO */
     unsigned char rsn_ie[64];        /* the station's RSN element (association request), for message 2 */
     unsigned rsn_ie_n;
     unsigned char anonce[32], snonce[32];

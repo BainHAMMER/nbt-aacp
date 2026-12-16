@@ -145,10 +145,30 @@ static unsigned ccm_parts(const unsigned char* h, unsigned hl, unsigned long lon
     return at;
 }
 
+static mbedtls_ccm_context* ccm_for_key(const unsigned char tk[16])
+{
+    static mbedtls_ccm_context ctx;
+    static unsigned char last_tk[16];
+    static int ready;
+    if (ready && !memcmp(last_tk, tk, 16))
+        return &ctx;
+    if (ready)
+        mbedtls_ccm_free(&ctx);
+    mbedtls_ccm_init(&ctx);
+    if (mbedtls_ccm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, tk, 128)) {
+        mbedtls_ccm_free(&ctx);
+        ready = 0;
+        return 0;
+    }
+    memcpy(last_tk, tk, 16);
+    ready = 1;
+    return &ctx;
+}
+
 int ccmp_encrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned hl, unsigned n, unsigned long long pn,
                  unsigned keyid, unsigned char* out)
 {
-    mbedtls_ccm_context ccm;
+    mbedtls_ccm_context* ccm;
     unsigned char nonce[13], aad[32];
     unsigned alen;
     int r;
@@ -165,18 +185,17 @@ int ccmp_encrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned
     out[hl + 6] = (unsigned char)(pn >> 32);
     out[hl + 7] = (unsigned char)(pn >> 40);
     alen = ccm_parts(out, hl, pn, nonce, aad);
-    mbedtls_ccm_init(&ccm);
-    r = mbedtls_ccm_setkey(&ccm, MBEDTLS_CIPHER_ID_AES, tk, 128);
-    if (!r)
-        r = mbedtls_ccm_encrypt_and_tag(&ccm, n - hl, nonce, 13, aad, alen, mpdu + hl, out + hl + 8, out + n + 8, 8);
-    mbedtls_ccm_free(&ccm);
+    ccm = ccm_for_key(tk);
+    if (!ccm)
+        return -1;
+    r = mbedtls_ccm_encrypt_and_tag(ccm, n - hl, nonce, 13, aad, alen, mpdu + hl, out + hl + 8, out + n + 8, 8);
     return r ? -1 : (int)(n + 16);
 }
 
 int ccmp_decrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned hl, unsigned n, unsigned char* out,
                  unsigned long long* pn)
 {
-    mbedtls_ccm_context ccm;
+    mbedtls_ccm_context* ccm;
     unsigned char nonce[13], aad[32];
     const unsigned char* c = mpdu + hl;
     unsigned long long p;
@@ -187,11 +206,10 @@ int ccmp_decrypt(const unsigned char tk[16], const unsigned char* mpdu, unsigned
     p = (unsigned long long)c[0] | (unsigned long long)c[1] << 8 | (unsigned long long)c[4] << 16 |
         (unsigned long long)c[5] << 24 | (unsigned long long)c[6] << 32 | (unsigned long long)c[7] << 40;
     alen = ccm_parts(mpdu, hl, p, nonce, aad);
-    mbedtls_ccm_init(&ccm);
-    r = mbedtls_ccm_setkey(&ccm, MBEDTLS_CIPHER_ID_AES, tk, 128);
-    if (!r)
-        r = mbedtls_ccm_auth_decrypt(&ccm, n - hl - 16, nonce, 13, aad, alen, c + 8, out + hl, mpdu + n - 8, 8);
-    mbedtls_ccm_free(&ccm);
+    ccm = ccm_for_key(tk);
+    if (!ccm)
+        return -1;
+    r = mbedtls_ccm_auth_decrypt(ccm, n - hl - 16, nonce, 13, aad, alen, c + 8, out + hl, mpdu + n - 8, 8);
     if (r)
         return -1;
     memcpy(out, mpdu, hl);

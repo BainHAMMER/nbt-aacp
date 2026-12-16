@@ -118,14 +118,22 @@ static unsigned ext_rates_ie(struct ap* ap, unsigned char* p, unsigned at)
 static unsigned ht_ies(struct ap* ap, unsigned char* p, unsigned at)
 {
     unsigned char cap[26], op[22];
+    const int use40 = ap->cfg.ht_40 && ap->five_ghz && ap->cfg.channel == 36;
+    unsigned cap_info = 0x000c | 0x0020;   /* SM power save disabled, short GI at 20 MHz */
+    if (use40)
+        cap_info |= 0x0002 | 0x0040;       /* 20/40 MHz + short GI at 40 MHz */
     memset(cap, 0, sizeof(cap));
-    put16le(cap, 0x000c | 0x0020);   /* SM power save disabled, short GI at 20 MHz; 20 MHz only, no LDPC, no STBC */
-    cap[2] = 0x03;                   /* A-MPDU: 64 KiB, no spacing (aggregation is declined anyway) */
-    cap[3] = 0xff;                   /* MCS 0..7 received */
-    cap[15] = 0x01;                  /* the Tx MCS set is defined (= the Rx set) */
+    put16le(cap, cap_info);
+    cap[2] = 0x03;                         /* A-MPDU: 64 KiB, no spacing */
+    cap[3] = 0xff;                         /* MCS 0..7 received */
+    if (ap->cfg.ht_2ss)
+        cap[4] = 0xff;                     /* MCS 8..15 received (2x2 MIMO) */
+    cap[15] = 0x01;                        /* the Tx MCS set is defined (= the Rx set) */
     at = ie(p, at, 45, cap, sizeof(cap));
     memset(op, 0, sizeof(op));
-    op[0] = (unsigned char)ap->cfg.channel;   /* primary channel; no secondary, 20 MHz */
+    op[0] = (unsigned char)ap->cfg.channel;   /* primary channel */
+    if (use40)
+        op[1] = 0x01 | 0x04;                  /* secondary channel above (ch 40), any channel width (20/40) */
     return ie(p, at, 61, op, sizeof(op));
 }
 
@@ -616,9 +624,12 @@ static void assoc_req(struct ap* ap, const unsigned char* f, unsigned n, int re)
         ht = find_ie(f + ies, n - ies, 45, &len);
         s->ht = ht && len >= 26;
         s->sgi20 = s->ht && (get16le(ht) & 0x0020);
+        s->ht40 = s->ht && ap->cfg.ht_40 && ap->five_ghz && ap->cfg.channel == 36 && (get16le(ht) & 0x0002);
+        s->sgi40 = s->ht40 && (get16le(ht) & 0x0040);
+        s->ht2ss = s->ht && ap->cfg.ht_2ss && ht[4] != 0;
         s->qos = has_vendor_ie(f + ies, n - ies, WMM_OUI);
         if (s->ht && !s->qos)
-            s->ht = 0;   /* HT rates only with QoS */
+            s->ht = s->ht40 = s->sgi40 = s->ht2ss = 0;   /* HT rates only with QoS */
         s->aid = 1;
         s->state = 2;
         s->assoc_ms = s->last_rx_ms = now(ap);
@@ -640,8 +651,8 @@ static void assoc_req(struct ap* ap, const unsigned char* f, unsigned n, int re)
     send_mgmt(ap, r, k);
     if (status)
         return;
-    say(ap, "%s associated (AID %u%s%s), starting the WPA2 handshake", mac_text(s->mac, m), s->aid,
-        s->ht ? ", HT" : "", s->qos ? ", WMM" : "");
+    say(ap, "%s associated (AID %u%s%s%s), starting the WPA2 handshake", mac_text(s->mac, m), s->aid,
+        s->ht40 ? ", HT40" : s->ht ? ", HT" : "", s->ht2ss ? ", 2x2" : "", s->qos ? ", WMM" : "");
     if (ap->io.event)
         ap->io.event(ap->io.ctx, AP_JOINED, s->mac, s->aid);
     s->tries = 0;
