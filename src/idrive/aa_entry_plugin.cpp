@@ -2132,6 +2132,58 @@ static int oeCmdIdByTrace(const OeMap* m,int n,const char* fmt,int* sites){
     }
     return *sites==1?id:-1;
 }
+// Fallback for older HmiMain3D (e.g. NBT_B13185A) whose OE provisioning traces omit "-> addMainTableState(%d, ...)":
+// decode the command id from the `push imm8; lea eax,[ebx+selBase]; push eax; call ...` sequence right after the trace.
+static int oeCmdIdByShortTrace(const OeMap* m,int n,const char* fmt,unsigned long add,long selBase,bool wantAdd){
+    if(!add||selBase<0)return -1;
+    const unsigned long s=oeFindStr(m,n,fmt); if(!s)return -1;
+    const unsigned long site=oeFindPushSite(m,n,s); if(!site)return -1;
+    static const size_t kScan=110;
+    if(!oeInMaps(m,n,site,1)||!oeInMaps(m,n,site+5+kScan-1,1))return -1;
+    return oeDecodeShortTraceCmdId((const unsigned char*)(site+5),kScan,site+5,add,selBase,wantAdd);
+}
+static unsigned long oeFindCode(const OeMap* m,int n,const unsigned char* pat,size_t L){
+    for(int i=0;i<n;++i){
+        if(!m[i].x||m[i].start>=0x10000000ULL)continue;
+        const unsigned char* hit=oeFindBytes((const unsigned char*)(unsigned long)m[i].start,
+                                             (const unsigned char*)(unsigned long)m[i].end,pat,L);
+        if(hit)return (unsigned long)hit;
+    }
+    return 0;
+}
+// Resolve the Multimedia source list's StateId (0x269) two independent ways and use it only when both agree:
+//  (1) CMultimediaActivitySelection's getters right after its `getName()` returning "CMultimediaActivitySelection";
+//  (2) CMultimediaMainController::getEntryState's comparison against lastState right after its trace.
+// Note: in .rodata the plain "CMultimediaActivitySelection\0" string can sit directly after a pointer (not a NUL byte),
+// so we test every read-only occurrence against `oeFindCode(getName)` rather than requiring hit[-1] == 0.
+static int oeResolveSelectionStateId(const OeMap* m,int n){
+    int viaGetters=-1,viaEntry=-1;
+    static const char kSelName[]="CMultimediaActivitySelection";
+    for(int i=0;i<n&&viaGetters<0;++i){
+        if(m[i].w||m[i].start>=0x10000000ULL)continue;
+        const unsigned char* p=(const unsigned char*)(unsigned long)m[i].start;
+        const unsigned char* const e=(const unsigned char*)(unsigned long)m[i].end;
+        while(p<e&&viaGetters<0){
+            const unsigned char* hit=oeFindBytes(p,e,(const unsigned char*)kSelName,sizeof kSelName);
+            if(!hit)break;
+            const unsigned long name=(unsigned long)hit;
+            const unsigned char getName[10]={0x55,0x89,0xe5,0xb8,(unsigned char)name,(unsigned char)(name>>8),
+                                             (unsigned char)(name>>16),(unsigned char)(name>>24),0x5d,0xc3};
+            const unsigned long f=oeFindCode(m,n,getName,sizeof getName);
+            if(f&&oeInMaps(m,n,f+10+57,1))
+                viaGetters=oeDecodeSelGettersStateId((const unsigned char*)(f+10),58);
+            p=hit+1;
+        }
+    }
+    const unsigned long tr=oeFindStr(m,n,"[CMultimediaMainController::%s] last state is [StateId] %d");
+    const unsigned long site=tr?oeFindPushSite(m,n,tr):0;
+    if(site&&oeInMaps(m,n,site+5+70,1))
+        viaEntry=oeDecodeEntryStateId((const unsigned char*)(site+5),71,viaGetters);
+    char msg[160];
+    snprintf(msg,sizeof msg,"oe resolve: Multimedia list [StateId] via getters 0x%x, via getEntryState 0x%x",viaGetters,viaEntry);
+    plog(msg,0);
+    return (viaGetters>0&&viaGetters==viaEntry)?viaGetters:-1;
+}
 static unsigned long oeClassTi(const OeMap* m,int n,unsigned long x){
     if(!oeInMaps(m,n,x,0)||!oeInMaps(m,n,x+3,0))return 0;
     const unsigned long vt=*(volatile unsigned int*)x;
@@ -2184,6 +2236,7 @@ static long g_oeSvcBspOff=-1,g_oeSvcProvOff=-1,g_oeSvcCtxOff=-1;
 static long g_oeRemIdsOff=152,g_oeStateMapOff=128;
 static int g_oeMacroApps[3]={10,11,12};
 static int g_oeCmdId=-1;
+static int g_oeSelStateId=-1;   // Multimedia source list's StateId (oeResolveSelectionStateId), -1: unknown -> BACK
 
 static unsigned long g_oeSelObj=0,g_oeSvcObj=0,g_oeModelQ=0,g_oeAppMgrObj=0;
 static unsigned long g_oeHoldHmiId=0;       // global HmiId for our hold state 13 (e.g., 70001)
@@ -2295,7 +2348,15 @@ static int oeResolve(){
                                        "addMainTableState(%d, [StateId] %d) and setRowVisible(%d)",&addSites);
         const int idRm=oeCmdIdByTrace(maps,n,"[CMultimediaActivitySelection::%s] OE NOT provisioned -> "
                                       "removeMainTableState(%d) and setRowVisible(%d)",&rmSites);
-        const int cmdId=(idAdd>=0&&idAdd==idRm)?idAdd:-1;
+        int cmdId=(idAdd>=0&&idAdd==idRm)?idAdd:-1;
+        if(cmdId<0&&addSites==0&&rmSites==0){
+            // no long traces at all (older HmiMain3D such as B13185A): read the id from the calls after the short ones
+            const int sAddId=oeCmdIdByShortTrace(maps,n,"[CMultimediaActivitySelection::%s] OE provisioned",add,selBase,true);
+            const int sRmId=oeCmdIdByShortTrace(maps,n,"[CMultimediaActivitySelection::%s] OE NOT provisioned",add,selBase,false);
+            if(sAddId>=0&&sAddId==sRmId)cmdId=sAddId;
+            snprintf(msg,sizeof msg,"oe resolve: short OE traces: add id %d, remove id %d -> cmd %d",sAddId,sRmId,cmdId);
+            plog(msg,0);
+        }
 
         // Resolve CMultimediaActivitySelection::getCommandIdForCurrentAudioSource() vtable slot (slot 66, +0x108)
         // from CHmiActivityEntertainmentSelection::updateSelectionMark's first `call *disp32(%eax)` (ff 90 <disp32>).
@@ -2327,6 +2388,7 @@ static int oeResolve(){
             g_oeRemIdsOff=remIdsOff; g_oeStateMapOff=stateMapOff;
             g_oeCmdId=cmdId;
             g_oeAudioCmdSlot=audioCmdSlot;
+            g_oeSelStateId=oeResolveSelectionStateId(maps,n);
             ok=1;
         }
         snprintf(msg,sizeof msg,"oe resolve: selVt=0x%lx svcVt=0x%lx descVt=0x%lx appMgrVt=0x%lx add=0x%lx setVal=0x%lx cmd=%d audioSlot=%d -> %s (%lld ms)",
@@ -2674,6 +2736,23 @@ static void oeHookRequestBestState(void* self,unsigned /*userParam*/,int request
         }
         if(now-g_oeLeaveBackAtMs>=1000){
             g_oeLeaveBackAtMs=now;
+            // Open the Multimedia source list directly when its StateId is known (works on older builds where
+            // Multimedia/MEDIA jump straight into our hold page, and when MEDIA was pressed from another menu).
+            const int selState=g_oeSelStateId;
+            const long ctxOff=g_oeSvcCtxOff;
+            if(selState>0&&self&&ctxOff>=0){
+                const unsigned long ctx=(unsigned long)self+(unsigned long)ctxOff;
+                const unsigned long ctxVt=*(unsigned int*)ctx;
+                void* const sm=((void*(*)(unsigned long,int))(*(unsigned int*)(ctxVt+16)))(ctx,10);
+                if(sm){
+                    const unsigned long smVt=*(unsigned int*)sm;
+                    ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,(unsigned long)selState);
+                    entry.showUntilMs=0;
+                    g_driverLeftMs=now;
+                    plog("oe hook: MEDIA while hold focused -> Multimedia list [StateId]",selState);
+                    return;
+                }
+            }
             g_oeLeaveBack=1;
             plog("oe hook: MEDIA while hold focused -> BACK to Multimedia",1);
         }

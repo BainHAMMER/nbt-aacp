@@ -107,4 +107,88 @@ inline bool oeIsMacroApp(int app, const int macroApps[3])
     return macroApps && (app == macroApps[0] || app == macroApps[1] || app == macroApps[2]);
 }
 
+// Older HmiMain3D (e.g. F31 NBT_B13185A): CMultimediaActivitySelection's provisioning traces are only
+// "[CMultimediaActivitySelection::%s] OE provisioned" / "... OE NOT provisioned", without the "-> addMainTableState(%d,
+// ...)" part, so oeCmdIdByTrace finds nothing. Right after each trace the call still carries the command id:
+//   6a XX           push XX                (command id, 4)
+//   8d 83 <disp32>  lea eax,[ebx+selBase]  (CHmiSelectionActivityBase subobject, +0x90 on B13185A)
+//   50              push eax
+//   e8 <rel32>      call addMainTableState / removeMainTableState
+// wantAdd: the call target must equal addAddr (add side) or differ from it (remove side). Returns XX or -1.
+inline int oeDecodeShortTraceCmdId(const unsigned char* code, size_t len, unsigned long codeAddr,
+                                   unsigned long addAddr, long selBase, bool wantAdd)
+{
+    if (!code || len < 14 || !addAddr || selBase < 0)
+        return -1;
+    for (size_t k = 0; k + 14 <= len; ++k) {
+        if (code[k] != 0x6a || code[k + 2] != 0x8d || code[k + 3] != 0x83 ||
+            code[k + 8] != 0x50 || code[k + 9] != 0xe8)
+            continue;
+        const long disp = (long)(int)oeReadU32LE(code + k + 4);
+        if (disp != selBase)
+            continue;
+        const int rel = (int)oeReadU32LE(code + k + 10);
+        const unsigned long target = codeAddr + (unsigned long)(k + 14) + (unsigned long)(long)rel;
+        if ((target == addAddr) != wantAdd)
+            continue;
+        return (int)(signed char)code[k + 1];
+    }
+    return -1;
+}
+
+// Extract the Multimedia source list's StateId (0x269) from the two tiny getters `55 89 e5 b8 <imm32> 5d c3`
+// immediately following CMultimediaActivitySelection's name getter (first returns 0x6d39/0x6d44, second returns 0x269).
+inline int oeDecodeSelGettersStateId(const unsigned char* code, size_t len)
+{
+    if (!code || len < 20)
+        return -1;
+    int found = 0;
+    unsigned int imm = 0;
+    for (size_t k = 0; k + 10 <= len && found < 2; ++k) {
+        if (code[k] == 0x55 && code[k + 1] == 0x89 && code[k + 2] == 0xe5 &&
+            code[k + 3] == 0xb8 && code[k + 8] == 0x5d && code[k + 9] == 0xc3) {
+            imm = oeReadU32LE(code + k + 4);
+            ++found;
+            k += 9;
+        }
+    }
+    return (found == 2 && imm > 0 && imm < 0x10000) ? (int)imm : -1;
+}
+
+// Extract the Multimedia source list's StateId compared against `lastState` in CMultimediaMainController::getEntryState
+// right after `push $"[CMultimediaMainController::%s] last state is [StateId] %d"`:
+//   - `81 f8..ff <imm32>`      cmp $imm32, %reg          (B13185A, B13322A: cmp $0x269, %ebx)
+//   - `81 7d <disp8> <imm32>`  cmpl $imm32, disp8(%ebp)  (newer HmiMain3D: cmpl $0x269, -0x30(%ebp))
+//   - `3d <imm32>`             cmp $imm32, %eax
+// When `expected > 0`, returns `expected` if any matching comparison equals it (avoiding false-break on a stray 0x3d
+// byte inside an earlier call/push operand); otherwise returns the first 2-byte `81 ...` comparison immediate found.
+inline int oeDecodeEntryStateId(const unsigned char* code, size_t len, int expected = -1)
+{
+    if (!code || len < 5)
+        return -1;
+    int firstCmp = -1;
+    for (size_t k = 0; k < len; ++k) {
+        unsigned int imm = 0;
+        bool isTwoByte = false;
+        if (k + 6 <= len && code[k] == 0x81 && code[k + 1] >= 0xf8) {
+            imm = oeReadU32LE(code + k + 2);
+            isTwoByte = true;
+        } else if (k + 7 <= len && code[k] == 0x81 && code[k + 1] == 0x7d) {
+            imm = oeReadU32LE(code + k + 3);
+            isTwoByte = true;
+        } else if (k + 5 <= len && code[k] == 0x3d) {
+            imm = oeReadU32LE(code + k + 1);
+        } else {
+            continue;
+        }
+        if (imm > 0 && imm < 0x10000) {
+            if (expected > 0 && (int)imm == expected)
+                return expected;
+            if (isTwoByte && firstCmp < 0)
+                firstCmp = (int)imm;
+        }
+    }
+    return firstCmp;
+}
+
 #endif
