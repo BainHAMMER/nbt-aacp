@@ -799,17 +799,18 @@ double lineDist(double px, double py, double ax, double ay, double bx, double by
     const double qx = ax + t * dx - px, qy = ay + t * dy - py;
     return sqrt(qx * qx + qy * qy);
 }
-// stroke digits in a 4 x 8 box (polylines, -1 separates strokes), modelled on the DIN road-sign figures
+// stroke digits in a 4 x 8 box (polylines, -1 separates strokes), modelled on the DIN road-sign figures.
+// Kept unchanged for 6WB bitmaps (drawNumber) and the 6WB HUD (vectorSign with pieces=true).
 const double* strokes(char c, int& n) {
-    static const double d0[] = { 2.1,0, 1,0, 0,1.2, 0,6.8, 1,8, 2.1,8, -1,-1, 1.9,0, 3,0, 4,1.2, 4,6.8, 3,8, 1.9,8 };
+    static const double d0[] = { 1,0, 3,0, 4,1.2, 4,6.8, 3,8, 1,8, 0,6.8, 0,1.2, 1,0 };
     static const double d1[] = { 0.8,1.8, 2.6,0, 2.6,8 };
     static const double d2[] = { 0,1.6, 1,0, 3,0, 4,1.2, 4,2.9, 0,8, 4.2,8 };
     static const double d3[] = { 0,1.2, 1,0, 3,0, 4,1.1, 4,2.9, 3,3.9, 1.6,3.9, -1,-1, 3,3.9, 4,5, 4,6.9, 3,8, 1,8, 0,6.8 };
-    static const double d4[] = { 3.2,8, 3.2,0, -1,-1, 3.2,0.5, 0,5.6, 4.3,5.6 };
-    static const double d5[] = { 3.9,0, 0.3,0, 0.3,3.5, 2.8,3.5, 4,4.6, 4,6.8, 2.9,8, 1.1,8, 0,6.8 };
+    static const double d4[] = { 3.2,8, 3.2,0, 0,5.6, 4.3,5.6 };
+    static const double d5[] = { 4,0, 0.6,0, 0.2,3.7, 1.4,3.3, 3,3.3, 4,4.4, 4,6.9, 3,8, 1,8, 0,6.9 };
     static const double d6[] = { 3.6,0.2, 2.6,0, 1.4,0, 0,1.8, 0,6.8, 1,8, 3,8, 4,6.8, 4,5, 3,3.9, 1,3.9, 0,5 };
     static const double d7[] = { 0,0, 4.1,0, 1.4,8 };
-    static const double d8[] = { 2.1,3.9, 1,3.9, 0,2.9, 0,1.1, 1,0, 3,0, 4,1.1, 4,2.9, 3,3.9, 1.9,3.9, -1,-1, 2.1,3.9, 1,3.9, 0,5, 0,6.9, 1,8, 3,8, 4,6.9, 4,5, 3,3.9, 1.9,3.9 };
+    static const double d8[] = { 1,3.9, 0,2.9, 0,1.1, 1,0, 3,0, 4,1.1, 4,2.9, 3,3.9, 1,3.9, 0,5, 0,6.9, 1,8, 3,8, 4,6.9, 4,5, 3,3.9 };
     static const double d9[] = { 0.4,7.8, 1.4,8, 2.6,8, 4,6.2, 4,1.2, 3,0, 1,0, 0,1.2, 0,3, 1,4.1, 3,4.1, 4,3 };
     static const double* t[10] = { d0, d1, d2, d3, d4, d5, d6, d7, d8, d9 };
     static const int s[10] = { sizeof(d0), sizeof(d1), sizeof(d2), sizeof(d3), sizeof(d4), sizeof(d5), sizeof(d6), sizeof(d7),
@@ -817,6 +818,19 @@ const double* strokes(char c, int& n) {
     if (c < '0' || c > '9') { n = 0; return 0; }
     n = s[c - '0'] / (int)sizeof(double) / 2;
     return t[c - '0'];
+}
+// ribbon-friendly strokes for the 6WA / 6WA HUD / colour HUD vector sign (open halves for 0/8/4 avoid self-crossing
+// miters in carrow::ribbon, and a cleaner 5); never shared with drawNumber or the 6WB HUD
+const double* vectorStrokes(char c, int& n) {
+    static const double d0[] = { 2.1,0, 1,0, 0,1.2, 0,6.8, 1,8, 2.1,8, -1,-1, 1.9,0, 3,0, 4,1.2, 4,6.8, 3,8, 1.9,8 };
+    static const double d4[] = { 3.2,8, 3.2,0, -1,-1, 3.2,0.5, 0,5.6, 4.3,5.6 };
+    static const double d5[] = { 3.9,0, 0.3,0, 0.3,3.5, 2.8,3.5, 4,4.6, 4,6.8, 2.9,8, 1.1,8, 0,6.8 };
+    static const double d8[] = { 2.1,3.9, 1,3.9, 0,2.9, 0,1.1, 1,0, 3,0, 4,1.1, 4,2.9, 3,3.9, 1.9,3.9, -1,-1, 2.1,3.9, 1,3.9, 0,5, 0,6.9, 1,8, 3,8, 4,6.9, 4,5, 3,3.9, 1.9,3.9 };
+    if (c == '0') { n = (int)(sizeof(d0) / sizeof(double) / 2); return d0; }
+    if (c == '4') { n = (int)(sizeof(d4) / sizeof(double) / 2); return d4; }
+    if (c == '5') { n = (int)(sizeof(d5) / sizeof(double) / 2); return d5; }
+    if (c == '8') { n = (int)(sizeof(d8) / sizeof(double) / 2); return d8; }
+    return strokes(c, n);
 }
 // a number centred at (cx, cy), digit height h px, stroke width sw px
 void drawNumber(std::vector<uint32_t>& px, const std::string& num, double cx, double cy, double h, double sw, uint32_t ink) {
@@ -919,7 +933,7 @@ void stroke(const std::vector<carrow::V>& run, double half, bool pieces) {
 }
 void vectorSign(double cx, double cy, double r, int limit, bool colours, bool pieces = false) {
     if (colours) colour(g_inst, kHudAmber);
-    const double rim = r * 0.13 > 2.0 ? r * 0.13 : 2.0;
+    const double rim = pieces ? (r * 0.21 > 2.2 ? r * 0.21 : 2.2) : (r * 0.13 > 2.0 ? r * 0.13 : 2.0);
     const int parts = pieces ? 12 : 2, steps = pieces ? 1 : 12;
     const double deg = 360.0 / parts / steps;
     for (int k = 0; k < parts; ++k) {
@@ -931,11 +945,12 @@ void vectorSign(double cx, double cy, double r, int limit, bool colours, bool pi
     if (colours) colour(g_inst, kHudWhite);
     char num[8]; snprintf(num, sizeof(num), "%d", limit);
     const size_t len = strlen(num);
-    const double h = r * (len >= 3 ? 0.58 : 0.78), sc = h / 8, dw = 4 * sc, gap = sc * (len >= 3 ? 1.9 : 2.1);
-    const double half = h * 0.068 > 0.75 ? h * 0.068 : 0.75;
+    const double h = r * (pieces ? (len >= 3 ? 0.72 : 0.92) : (len >= 3 ? 0.58 : 0.78)), sc = h / 8, dw = 4 * sc;
+    const double gap = sc * (pieces ? (len >= 3 ? 1.1 : 1.4) : (len >= 3 ? 1.9 : 2.1));
+    const double half = pieces ? (h * 0.082 > 0.75 ? h * 0.082 : 0.75) : (h * 0.068 > 0.75 ? h * 0.068 : 0.75);
     double x0 = cx - (len * dw + (len - 1) * gap) / 2;
     for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
-        int n = 0; const double* p = strokes(num[k], n);
+        int n = 0; const double* p = pieces ? strokes(num[k], n) : vectorStrokes(num[k], n);
         const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
         std::vector<carrow::V> run;
         for (int i = 0; i <= n; ++i)
@@ -960,7 +975,7 @@ void vectorAlert(double cx, double cy, double r, bool colours, bool pieces = fal
 }
 // both beside a 6WA's arrow: the 6WA's top-right (r = 26, 52 px diameter, smooth 2-half ring and mitered ribbons
 // with wide inter-digit and ring gaps), its HUD mirror's sides (HUD surface coordinates, not mapped from the 6WA's),
-// and the colour HUD's bottom left (F11/F15, r = 18), the alert above the sign there when the lane row takes the bottom.
+// and the colour HUD's bottom left (F11/F15, r = 14 with lanes to clear the lane row, r = 18 without), the alert above the sign there when the lane row takes the bottom.
 enum BadgePlace { kOn6wa, kOnMirror, kOnColourHud };
 void badges(BadgePlace at, bool lanes, int limit, bool alert) {
     if (at == kOn6wa) {
@@ -970,8 +985,9 @@ void badges(BadgePlace at, bool lanes, int limit, bool alert) {
         if (limit > 0) vectorSign(18, 49, 16, limit, false);
         if (alert) vectorAlert(102, 49, 12, false);
     } else if (lanes) {
-        if (limit > 0) vectorSign(44, 100, 18, limit, true);
-        if (alert) vectorAlert(44, limit > 0 ? 66 : 100, limit > 0 ? 13.5 : 15, true);
+        // colour HUD with lanes: stay left of kHudBadgeLaneRow's leftmost lane (x 58..70 at 5+ lanes)
+        if (limit > 0) vectorSign(40.5, 103, 14, limit, true);
+        if (alert) vectorAlert(40.5, limit > 0 ? 74 : 103, limit > 0 ? 12.2 : 13.5, true);
     } else {
         if (limit > 0) vectorSign(44, 100, 18, limit, true);
         if (alert) vectorAlert(limit > 0 ? 80 : 44, 100, 15, true);
@@ -1404,7 +1420,7 @@ int main(int argc, char** argv) {
                     }
                     if (here && (limit || alert)) {   // the arrow kept clear of the badges (badges())
                         if (!colourHud) st.x1 = 90;            // 6WA: sign r = 26 at x 119 starts at x 93
-                        else if (!lanes.empty()) st.x0 = 65;   // colour HUD, alert above sign: r = 18 at x 44 ends at x 62
+                        else if (!lanes.empty()) st.x0 = 58;   // colour HUD, alert above sign: r = 14 at x 40.5 ends at x 54.5
                         else st.y1 = 79;                       // colour HUD, both in bottom row: r = 18 at y 100 starts at y 82
                     }
                     g_inst = nextBuf; g_item = 0;

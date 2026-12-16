@@ -146,7 +146,8 @@ int main() {
     // 6WA and colour HUD arrow boxes narrowed to clear the enlarged speed-limit sign / alert badges
     carrow::Style badgeBoxes[3] = { carrow::style6wa(), carrow::styleColourHud(), carrow::styleColourHud() };
     badgeBoxes[0].x1 = 90;
-    badgeBoxes[1].x0 = 65;
+    badgeBoxes[1].x0 = 58;
+    badgeBoxes[1].y1 = 96 - 7 - 2;   // colour HUD with lanes (kHudBadgeLaneRow: yTop 96, head 7)
     badgeBoxes[2].y1 = 79;
     const char* const badgeNames[3] = { "6WA+badge", "colourHUD+lanes+badge", "colourHUD+badge" };
     for (int bi = 0; bi < 3; ++bi) {
@@ -159,6 +160,15 @@ int main() {
             snprintf(what, sizeof(what), "%s type %d: legible height (>= 40%% box)", badgeNames[bi], type);
             check(what, (t.y1 - t.y0) * 10 >= (int)(s.y1 - s.y0) * 4);
         }
+    }
+    // colour HUD with 5..9 lanes (kHudBadgeLaneRow: cx 100.5, span 73, headHalf 6.0): leftmost straight lane must stay
+    // clear of the speed-limit sign (cx 40.5, r 14 -> x 26.5..54.5) and alert (cx 40.5, r 13.5 -> x <= 53.46)
+    for (int n = 5; n <= 9; ++n) {
+        const double step = 73.0 / (n - 1);
+        const double x0 = 100.5 - step * (n - 1) / 2.0;
+        const double laneLeft = x0 - 6.0;
+        snprintf(what, sizeof(what), "colourHUD %d lanes: leftmost straight lane clear of sign and alert", n);
+        check(what, laneLeft >= 40.5 + 14.0 + 2.0 && laneLeft >= 40.5 + 13.5 * 0.96 + 2.0);
     }
     // the distance bar: a countdown over the last 300 m, full at 300 and empty at the maneuver, no bar further out
     check("bar: none beyond 300 m", carrow::barValue(301) < 0 && carrow::barValue(1000) < 0 && carrow::barValue(999999999999LL) < 0);
