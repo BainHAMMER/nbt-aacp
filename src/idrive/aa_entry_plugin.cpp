@@ -26,6 +26,7 @@
 // TextID(unsigned) = ID(id, 0x28) (libCoreFramework.A.so); focusEvent/parentId are known to this HmiMain3D.
 #include "nbt_image_abi.hpp"
 #include "pdc_state.hpp"
+#include "oe_audio_probe.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -329,9 +330,10 @@ const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,91
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
 const int kChoiceSlots=3+3+3+2+2;
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
-// or F6 (input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6. native_service reads the
-// package file audio-source once at its start (so: * after a reboot). With F6 this plugin leaves Multimedia's Online
-// Entertainment row alone (oeDeferredTick): that row's source is F3, which nothing would play.
+// or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
+// native_service reads the package file audio-source once at its start (so: * after a reboot). With F6 this plugin
+// still takes over Multimedia's Online Entertainment row and registers OE_2 (F6) with CHmiBestStateService so PDC
+// return, MEDIA, and the Multimedia checkmark behave identically to F3.
 const int kAudioSourceChoice=4;   // its index in kChoices
 // "Audio gain" (Advanced, user 2026-12-08): a gauge (component 930) in place of the row and its selection page 47.
 // Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
@@ -1870,13 +1872,15 @@ Entry entry;
 bool created=false;
 
 // --- Online Entertainment (OE) service takeover -----------------------------------------------------------------------
-// Takes over BMW's Online Entertainment row in Multimedia (command id 4, audio source f3) so it becomes
-// "CarPlay / Android Auto" (translated via text id kTxtTitleAny = 1), opens our hold state (remote id 13, global HmiId
-// resolved dynamically from CRemoteApplicationIds), keeps native command id 4 so updateSelectionMark ticks it when f3
-// is active, and handles MEDIA presses via our replaced CMultimediaOEService::requestBestState. Works identically
-// whether OE is provisioned or not. No BMW binary is modified on disk; only vtable pointers in writable heap objects
-// are swapped to replacement vtables in our .data section. All addresses and offsets are resolved at runtime by name
-// strings and Itanium C++ ABI RTTI (no hardcoded build addresses).
+// Takes over BMW's Online Entertainment row in Multimedia (command id 4; audio sources f3 / OE_1 and f6 / OE_2) so it
+// becomes "CarPlay / Android Auto" (translated via text id kTxtTitleAny = 1), opens our hold state (remote id 13, global
+// HmiId resolved dynamically from CRemoteApplicationIds), keeps native command id 4 so updateSelectionMark ticks it when
+// f3 or f6 is active, and handles MEDIA / PDC return via our replaced CMultimediaOEService::requestBestState and
+// CHmiApplicationManager::activateMacroApplication. When Audio source = F6 is selected, also registers OE_2 (F6) with
+// CHmiBestStateService via CBestStateProviderAbstract::registerForAudioSource (slot 9). Works identically whether OE is
+// provisioned or not. No BMW binary is modified on disk; only vtable pointers in writable heap objects are swapped to
+// replacement vtables in our .data section. All addresses and offsets are resolved at runtime by name strings and
+// Itanium C++ ABI RTTI (no hardcoded build addresses).
 static sigjmp_buf g_oeJump;
 static void oeSegvGuard(int) { siglongjmp(g_oeJump,1); }
 static pthread_mutex_t g_oeMu=PTHREAD_MUTEX_INITIALIZER;
@@ -2178,6 +2182,8 @@ static int g_oeMacroSavedHold=0;
 static int g_oeAudioCmdSlot=-1;
 static unsigned long g_oeGetAudioCmdFn=0;
 static unsigned long g_oeGetAudioDevFn=0,g_oeGetActiveSrcFn=0,g_oeIsMmSrcFn=0;
+static int g_oeAudioF6=-1;                  // -1 = unchecked, 0 = F3, 1 = F6 (decided once per HMI start)
+static bool g_oeF6Registered=false;         // true once OE_2 (F6) was registered with CHmiBestStateService
 
 // Replacement vtables in writable .data (each starts with [0]=offset_to_top, [1]=type_info*, [2..]=slots)
 static unsigned long g_oeSvcVtNew[2+64];
@@ -2951,6 +2957,33 @@ static void oeTakeoverAttempt(){
                     snprintf(msg,sizeof msg,"oe takeover: vtables swapped (svc=%d bsp=%d prov=%d sel=%d selProv=%d conn=%d slots=%d,%d,%d,%d connSlots=%d,%d audioFn=0x%lx), row visible (%lld ms)",
                              nSvc,nSvcBsp,nSvcProv,nSel,nSelProv,nSelConn,sReq,sBest,sSvcProv,sSelProv,sSelConn0,sSelConn1,g_oeGetAudioCmdFn,now_ms()-t0);
                     plog(msg,0);
+
+                    // When Audio source = F6 (Online Entertainment 2 / OE_2) is active, also register OE_2 with
+                    // CHmiBestStateService via CBestStateProviderAbstract::registerForAudioSource (slot 9). On the front
+                    // head unit (display zone 1) HmiMain3D only registers OE_1 (F3) at startup (OE_2 is normally RSE
+                    // left), even though isMultimediaAudioSource / isOnlineEntertainmentAudioSource already accept OE_2.
+                    if(g_oeAudioF6==1&&!g_oeF6Registered){
+                        unsigned long isOeFn=0;
+                        int oe1=-1,oeCnt=0;
+                        const unsigned long regFn=(nSvcBsp>16)?g_oeSvcBspVtNew[2+9]:0;
+                        if(g_oeGetAudioCmdFn&&oeInMaps(maps,nmaps,g_oeGetAudioCmdFn+255,1))
+                            isOeFn=oeDecodeIsOeAudioSrcFn((const unsigned char*)g_oeGetAudioCmdFn,256,g_oeGetAudioCmdFn,g_oeCmdId);
+                        if(isOeFn&&oeInMaps(maps,nmaps,isOeFn,1)&&oeInMaps(maps,nmaps,isOeFn+39,1))
+                            oeDecodeOeAudioSourceBase((const unsigned char*)isOeFn,40,&oe1,&oeCnt);
+                        if(oe1>0&&oeCnt>=2&&regFn&&oeInMaps(maps,nmaps,regFn,1)&&oeInMaps(maps,nmaps,regFn+39,1)&&
+                           oeIsBspRegisterAudioSrcFn((const unsigned char*)regFn,40)){
+                            const int oe2=oe1+1;
+                            const unsigned char ok=((unsigned char(*)(unsigned long,int))regFn)(svcObj+(unsigned long)g_oeSvcBspOff,oe2);
+                            g_oeF6Registered=true;
+                            snprintf(msg,sizeof msg,"oe takeover: registered F6 (EAudioSource %d, OE_1=%d cnt=%d, isOe=0x%lx, regFn=0x%lx) with CHmiBestStateService (ok=%d)",
+                                     oe2,oe1,oeCnt,isOeFn,regFn,ok?1:0);
+                            plog(msg,0);
+                        } else {
+                            snprintf(msg,sizeof msg,"oe takeover: F6 BestState registration skipped (isOe=0x%lx oe1=%d cnt=%d nSvcBsp=%d regFn=0x%lx)",
+                                     isOeFn,oe1,oeCnt,nSvcBsp,regFn);
+                            plog(msg,0);
+                        }
+                    }
                 } else {
                     snprintf(msg,sizeof msg,"oe takeover: unexpected vtable sizes (%d,%d,%d,%d,%d) slots (%d,%d,%d,%d)",
                              nSvc,nSvcBsp,nSvcProv,nSel,nSelProv,sReq,sBest,sSvcProv,sSelProv);
@@ -3011,14 +3044,13 @@ static void oeSyncRowLabel(int kind){
 static void oeDeferredTick(){
     static const int kOeMaxRetries=20;
     static const long long kOeRetryMs=2000;
-    // Audio source F6 (Advanced, kAudioSourceChoice): no takeover of the Online Entertainment row, whose source is F3.
-    // Decided once per HMI start, as native_service decides the source once per start.
-    static int f6=-1;
-    if(f6<0){
-        f6=choiceGet(kChoices[kAudioSourceChoice])==1?1:0;
-        if(f6){g_oeGiveUp=true;plog("oe takeover: off, audio source F6 (Advanced > Audio source)",0);}
+    // Audio source F6 (Advanced, kAudioSourceChoice): decided once per HMI start, as native_service decides the source
+    // once per start. With F6 we still take over Multimedia's Online Entertainment row (OE_2 / F6 is already classified
+    // as an OE multimedia source by HmiMain3D) and additionally register OE_2 with CHmiBestStateService.
+    if(g_oeAudioF6<0){
+        g_oeAudioF6=choiceGet(kChoices[kAudioSourceChoice])==1?1:0;
+        if(g_oeAudioF6) plog("oe takeover: audio source F6 (OE_2), will register with CHmiBestStateService",0);
     }
-    if(f6)return;
     if((g_oeHooked&&g_oeRegistered&&g_oeAppliedTitleKind>=0&&(!g_oeAppMgrVt||g_oeAppMgrHooked))||g_oeGiveUp)return;
     const long long now=now_ms();
     if(g_oeNextTryMs&&now<g_oeNextTryMs)return;
