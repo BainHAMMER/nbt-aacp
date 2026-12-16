@@ -199,8 +199,9 @@ For the Archer T3U also Realtek's `rtw8822b_fw.bin` from linux-firmware (`rtw88/
 package when they are there (checked the same way).
 
 `scripts\build_all.py` lists them with the other local files (and stops when they are missing or another file);
-`installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`. nbt_wifi checks
-size and SHA-256 again before loading it. For CI, add `wifi\` to `local.7z` ([DEVELOPMENT.md](DEVELOPMENT.md)).
+`installer\make_payload.py` puts them, unmodified, into the package: `NbtAndroidAutoRT/wifi-firmware/`; without
+`rtl8821aufw.bin` (a GitHub build's output on a clone without `local\`) it leaves nbt_wifi and nbt_iapgate out.
+nbt_wifi checks size and SHA-256 again before loading it. For CI, add `wifi\` to `local.7z` ([DEVELOPMENT.md](DEVELOPMENT.md)).
 
 ## The link socket
 

@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
+  `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
+  stops it.
 - **Bluetooth after wireless CarPlay (PR #86, car-tested 2026-12-16 with local wireless, the bridge board not):** with
   "Maintain Bluetooth" off, the 00 that iDrive sends back for the iPhone during a session is no longer kept as the
   driver's own choice, so the iPhone is connected again after the session. A selection counts as the plug-in's own only
