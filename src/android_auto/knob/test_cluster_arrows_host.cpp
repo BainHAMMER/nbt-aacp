@@ -143,6 +143,23 @@ int main() {
         snprintf(what, sizeof(what), "%s roundabout, back: left of the way in (counter-clockwise), right (clockwise)", names[si]);
         check(what, ccw.back().p[ccw.back().p.size() / 2].x < 0 && cwS.back().p[cwS.back().p.size() / 2].x > 0);
     }
+    // 6WA and colour HUD arrow boxes narrowed to clear the enlarged speed-limit sign / alert badges
+    carrow::Style badgeBoxes[3] = { carrow::style6wa(), carrow::styleColourHud(), carrow::styleColourHud() };
+    badgeBoxes[0].x1 = 90;
+    badgeBoxes[1].x0 = 65;
+    badgeBoxes[2].y1 = 79;
+    const char* const badgeNames[3] = { "6WA+badge", "colourHUD+lanes+badge", "colourHUD+badge" };
+    for (int bi = 0; bi < 3; ++bi) {
+        const carrow::Style& s = badgeBoxes[bi];
+        for (int type = 0; type <= 46; ++type) {
+            const std::vector<carrow::Poly> v = carrow::maneuver(type, true, 90, "90,180,270", s);
+            snprintf(what, sizeof(what), "%s type %d: inside narrowed box", badgeNames[bi], type);
+            check(what, inside(v, s));
+            const Box t = boxOf(v);
+            snprintf(what, sizeof(what), "%s type %d: legible height (>= 40%% box)", badgeNames[bi], type);
+            check(what, (t.y1 - t.y0) * 10 >= (int)(s.y1 - s.y0) * 4);
+        }
+    }
     // the distance bar: a countdown over the last 300 m, full at 300 and empty at the maneuver, no bar further out
     check("bar: none beyond 300 m", carrow::barValue(301) < 0 && carrow::barValue(1000) < 0 && carrow::barValue(999999999999LL) < 0);
     check("bar: none without a distance", carrow::barValue(-1) < 0);
