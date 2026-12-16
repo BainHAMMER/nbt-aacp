@@ -37,6 +37,14 @@ Settings > About shows it for each slot.
   longer stops the audio request while nbt_carplay waits, and when the telephone comes back first the audio is asked
   for 5 s later. When the audio comes back first and the iPhone does not start CarPlay, its telephone is connected
   30 s later (not car-tested). Car 2026-12-15: back about 5 s after the iPhone returned.
+- **Audio source F6 — Online Entertainment row, MEDIA button and PDC return:** F6 is BMW's Online Entertainment 2
+  (`OE_2`), which `HmiMain3D` already classifies as an Online Entertainment multimedia source (`cmdId 4`), only omitting
+  it from `CHmiBestStateService` on the front head unit (zone 1 registers only `OE_1` / F3). The plugin now keeps the
+  Online Entertainment row takeover and PDC return hook active when `Audio source: F6` is selected, dynamically decodes
+  `OE_2` from `HmiMain3D` (`src/idrive/oe_audio_probe.hpp`), and registers it with `CHmiBestStateService` via
+  `CBestStateProviderAbstract::registerForAudioSource` (slot 9), so leaving PDC, pressing `MEDIA`, and the Multimedia
+  checkmark behave identically to F3 without switching MOST to F3. Host-tested (`src/idrive/test_oe_audio_probe_host.cpp`
+  against both newer `HmiMain3D` and `HmiMain3D_B13322A`); needs car verification.
 - **Log:** the iPhone's power update (`ae01`) is logged when it changes, for the sessions where the iPhone leaves USB
   right after authentication (JayJay #157). No change in behaviour.
 - **Coming back to the phone's picture after more than 5 s** (from a menu, the radio, the camera): the picture is there

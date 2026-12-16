@@ -826,7 +826,8 @@ static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session
  * 2026.12.04 did can try F6 this way, without another build. Package file audio-source: "f6" = F6, else F3 (no file).
  * Read once at the start: the children (the Android Auto core's aa_media_out, nbt_carplay, nbt_knob) take it from the
  * environment set below, so a change applies after a reboot (or a service restart). Variables set by the caller win, as
- * before. With F6 the plugin leaves Multimedia's Online Entertainment row alone (its source is F3). */
+ * before. With F6 (Online Entertainment 2 / OE_2) the plugin still takes over Multimedia's Online Entertainment row and
+ * registers OE_2 with CHmiBestStateService, so PDC return, MEDIA, and the checkmark behave like F3. */
 #define AUDIO_SOURCE_PKG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/audio-source"
 
 static int audio_source_f6(void)
@@ -1076,8 +1077,8 @@ int main(int argc, char** argv)
         if (access("prompts-off", F_OK) != 0) setenv("NBT_AA_PROMPT_OUT", "input_stereo_3", 0);
         else { unsetenv("NBT_AA_PROMPT_OUT"); setenv("NBT_PROMPT_CONN", "0", 1); }
         setenv("NBT_AUX_SOURCE", f6 ? "f6" : "f3", 0);
-        /* F6 has no row in iDrive's Multimedia: choosing it there opens nothing (as 2026.12.04: 0) */
-        setenv("NBT_AUX_OPENS_AA", f6 ? "0" : "1", 0);
+        /* Both F3 (OE_1) and F6 (OE_2) are associated with Multimedia's Online Entertainment row */
+        setenv("NBT_AUX_OPENS_AA", "1", 0);
         printf("[native] audio source %s: %s (package file audio-source%s)\n", f6 ? "F6" : "F3",
                getenv("NBT_AA_MEDIA_OUT"), f6 ? " f6" : ": none, the default");
     } else {
