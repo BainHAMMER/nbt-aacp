@@ -25,6 +25,12 @@ int main() {
     check("connected 1 s later, else the car first", btstart::connectAfter(true) == 1000 && btstart::connectAfter(false) == 5000);
     check("a start without a leftover: the car has 10 s", btstart::firstRound(false) == 10000);
     check("after a session as before", btstart::firstRound(true) == 15000);
+    check("reclaim: fires immediately when busy and idle", btstart::shouldReclaimIap(5000, 0, 0, true, true));
+    check("reclaim: skipped when not busy", !btstart::shouldReclaimIap(5000, 0, 0, false, true));
+    check("reclaim: skipped when BT command already running", !btstart::shouldReclaimIap(5000, 0, 0, true, false));
+    check("reclaim: rate-limited within 20 s", !btstart::shouldReclaimIap(24999, 25000, 1, true, true));
+    check("reclaim: allowed again at 20 s", btstart::shouldReclaimIap(25000, 25000, 1, true, true));
+    check("reclaim: stops after 3 attempts", !btstart::shouldReclaimIap(100000, 25000, 3, true, true));
     printf("%d checks, %d failed\n", g_n, g_fail);
     return g_fail != 0;
 }

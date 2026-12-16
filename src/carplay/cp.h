@@ -248,7 +248,7 @@ int wifi_link_station(unsigned char mac[6]);             /* 1: the iPhone is on 
 long long wifi_link_lease_ms(void);                      /* ms_now() of the latest DHCP ACK for the iPhone (0: none) */
 void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
 /* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
-int bt_open(void);                                       /* 0 = open (a reader thread runs), -1 */
+int bt_open(void);                                       /* 0 = open (a reader thread runs), -2 = EBUSY, -1 = other */
 int bt_write(void* ctx, const unsigned char* b, unsigned n);
 int bt_read(void* ctx, unsigned char* b, unsigned n, unsigned ms);
 void bt_close(void);

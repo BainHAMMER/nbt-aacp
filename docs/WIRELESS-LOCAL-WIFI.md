@@ -326,7 +326,7 @@ after `disableBluetooth`, identification and authentication went through over it
 NowPlaying, calls, recent calls and favourites came over it; nbt_knob switched to F3 each time music started and the
 iPhone paused when another source was chosen, as with the cable.
 
-Car 2026-12-16 (RTL8821AU, same iPhone): two recovery bugs were seen and fixed (host-tested, car test pending):
+Car 2026-12-16 (RTL8821AU, same iPhone): three recovery bugs were seen, fixed, and car-tested:
 - When `DHCP OFFER + ACK` finished *after* `CarPlayStartSession` (`4301`), the iPhone sometimes stayed on Wi-Fi without
   opening port 7000 while `/dev/IAP1` stayed open indefinitely. `cp_mdns.c` now actually re-announces `_airplay._tcp`
   on station join and DHCP lease, and `cp_iap2.c` re-sends `CarPlayStartSession` 3 s after a post-start DHCP lease (and
@@ -336,6 +336,11 @@ Car 2026-12-16 (RTL8821AU, same iPhone): two recovery bugs were seen and fixed (
   dropping outgoing frames and broke `GET /info` until `nbt_wifi` was restarted. `wifi_usb.c` now marks a wedged
   bulk-out abort immediately, and `nbt_wifi` resets on initial beacon failure or 5 consecutive beacon failures and exits
   after unplug/wedge/leaked transfers so QNX `io-usb` releases all handles and `native_service` spawns a fresh process.
+- If the iPhone's Bluetooth connected while `nbt_iapgate` was not running (stick unplugged until Bluetooth reconnected,
+  or plugged in after boot), BMW's `io-fs-media` already held `/dev/IAP1` open (`EBUSY` for `nbt_carplay` even after
+  `nbt_iapgate` started). `nbt_carplay` now writes `"busy"` into `/fs/ram3/nbt-cp-bt-wait`, and `nbt_knob` cycles
+  Bluetooth audio (profile 3: `BTDDisconnectAs` then `BTDConnectAs` 2 s later) so `io-fs-media` drops `/dev/IAP1` and
+  `nbt_iapgate` hands the reopened channel to `nbt_carplay`.
 
 Not known yet:
 - Whether an iPhone that offers `iAPChannel` (newer iOS) sets up stream 130 here, and whether route guidance and

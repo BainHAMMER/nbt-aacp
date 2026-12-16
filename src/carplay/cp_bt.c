@@ -74,11 +74,12 @@ int bt_open(void)
     pthread_t t;
     const int fd = open(IAP1, O_RDWR);
     if (fd < 0) {
-        if (errno != said_errno) {
-            say("bt: %s not open (%s): waiting for the iPhone on the car's Bluetooth", IAP1, strerror(errno));
-            said_errno = errno;
+        const int err = errno;
+        if (err != said_errno) {
+            say("bt: %s not open (%s): waiting for the iPhone on the car's Bluetooth", IAP1, strerror(err));
+            said_errno = err;
         }
-        return -1;
+        return err == EBUSY ? -2 : -1;
     }
     said_errno = -1;
     cond_init_mono(&g_c);
