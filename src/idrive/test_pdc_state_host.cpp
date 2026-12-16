@@ -17,12 +17,16 @@ static void check(bool ok, const char* what)
 struct Car {
     bool early;            // the park display's opening counts (the fix); false = the code before 2026-12-13
     bool focusEnds;        // our focus can end it (the fix)
+    bool pollEnds;         // TargetPoll can end it while our page keeps the focus (2026-12-16)
+    bool focused;          // our page has the focus (holdFocused)
     bool on;               // the plugin's g_pdcActive
     long long onMs;
     int gear;
     bool hidden;           // picture hidden / keys not forwarded
     long long hiddenAt;
-    explicit Car(bool fixed) : early(fixed), focusEnds(fixed), on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1) {}
+    explicit Car(bool fixed)
+        : early(fixed), focusEnds(fixed), pollEnds(fixed), focused(false), on(false), onMs(0), gear(-1), hidden(false),
+          hiddenAt(-1) {}
     void hide(long long t) { if (!hidden) { hidden = true; hiddenAt = t; } }
     void pdcOn(long long t) { if (!on) onMs = t; on = true; hide(t); }
     void gearIs(long long t, int g) { if (g >= 0) gear = g; if (g == kGearReverse) hide(t); }   // nbt_decoder: R hides at once
@@ -30,10 +34,17 @@ struct Car {
     void pdc(long long t, int st) { if (st == 1) pdcOn(t); else if (st == 2) on = false; }
     void focus(long long t)
     {
+        focused = true;
         if (focusEnds && pdcOverOnOurFocus(on, gear, t - onMs))
             on = false;
         if (!on)
             hidden = false;   // holdView: the hidden flag goes unless the parking assistant is on
+    }
+    void blur() { focused = false; }
+    void poll(long long t)   // TargetPoll, every 250 ms
+    {
+        if (pollEnds && pdcOverInFront(on, focused, gear, t - onMs))
+            on = hidden = false;
     }
 };
 
@@ -77,6 +88,36 @@ int main()
             check(c.on && c.hidden, "R, N, P without an off, code before: still on after 4 minutes, picture and keys blocked (the freeze)");
     }
 
+    // car 2026-12-16 (plugin log 401.789 ff.): N, the park display opens, R; BACK in R brings our page back (focus at
+    // 405.966, still R: stays hidden); N at 411.175, P at 412.030; no PDCStatus 2 and no new focus until the driver
+    // opened our page again at 422.073: until then the hold page without the picture, every key dropped
+    for (int fixed = 0; fixed <= 1; ++fixed) {
+        Car c(true);
+        c.pollEnds = fixed != 0;
+        c.gearIs(401789, 1);
+        c.display(401934, 10, true);
+        c.blur();
+        c.pdc(402022, 1);
+        c.gearIs(402283, kGearReverse);
+        c.focus(405966);
+        c.poll(406216);
+        const bool inR = c.on && c.hidden;
+        c.gearIs(411175, 1);
+        c.poll(411216);
+        if (fixed)
+            check(inR && !c.on && !c.hidden, "BACK in R, then N with our page in front: the picture back at the next poll");
+        else
+            check(c.on && c.hidden, "BACK in R, then N, code before: hidden until our page's next focus (422.073)");
+    }
+    {   // R, then forward with the park display still in front (our page not focused): stays on
+        Car c(true);
+        c.gearIs(1000, kGearReverse);
+        c.display(1030, 10, true);
+        c.pdc(1100, 1);
+        c.gearIs(5000, 5);
+        c.poll(9000);
+        check(c.on && c.hidden, "R then D with the park display in front: the poll leaves it on");
+    }
     {   // still in reverse: our page getting the focus does not end it
         Car c(true);
         c.gearIs(1000, kGearReverse);

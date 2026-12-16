@@ -49,4 +49,12 @@ inline bool pdcOverOnOurFocus(bool pdcOn, int gear, long long msSinceOn)
     return pdcOn && gear != kGearReverse && msSinceOn >= kPdcFocusMinMs;
 }
 
+// the same while our page keeps the focus (TargetPoll, every 250 ms). Car 2026-12-16: BACK in R brought our page back
+// (still R: stays on), then N and P with no off and no new focus: the hold page without the picture, every key dropped,
+// until the driver opened our page again 11 s later. Our page in front: the park display is not.
+inline bool pdcOverInFront(bool pdcOn, bool ourPageFocused, int gear, long long msSinceOn)
+{
+    return ourPageFocused && pdcOverOnOurFocus(pdcOn, gear, msSinceOn);
+}
+
 #endif
