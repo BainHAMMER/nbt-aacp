@@ -48,10 +48,17 @@ static int sn_same(const struct sn_result* a, const struct sn_result* b, int dow
  * no card on screen. 0: with key frames (ask: --hw, and the last one was not asked for) a reading to confirm asks
  * nbt_carplay for the next at once (reader.key), not a second later (owner 2026-12-15: Waze 2 to 5 s behind); one such
  * between two of the second's, so readings that never agree (car 2026-12-15, f10test18) cost at most twice the key
- * frames. */
-static int sn_gap_ms(int pending, int showing, long dist_m, int ask)
+ * frames.
+ * readback (decoder.snreadback works): nothing is decoded for a read, so more often: 250 ms to confirm, 350 ms under
+ * 1 km, 500 ms with no card (back from a menu, a route starting), 1000 ms further out. */
+static int sn_gap_ms(int pending, int showing, long dist_m, int ask, int readback)
 {
-    return pending && ask ? 0 : pending || (showing && dist_m < 1000) ? 500 : 2500;
+    const int near_turn = showing && dist_m < 1000;
+    if (pending && ask)
+        return 0;
+    if (!readback)
+        return pending || near_turn ? 500 : 2500;
+    return pending ? 250 : near_turn ? 350 : showing ? 1000 : 500;
 }
 
 /* A card that stands still while the car drives on is no guidance any more (car 2026-12-15: Waze hung on the iPhone, its

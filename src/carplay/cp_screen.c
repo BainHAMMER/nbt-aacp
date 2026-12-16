@@ -11,8 +11,9 @@
  * A still screen gets no frames (car 2026-11-23: gaps of several seconds; only opcode 2, an empty message, every
  * second), and nbt_decoder hides its window after decoder.stale ms (5000) without a picture: after 3 s without a frame
  * a key frame is asked for (forceKeyFrame), at most every 3 s. With decoder.screennav (the Waze arrows) and the car's
- * hardware decoder, one every second: the only pictures nbt_decoder's turn card and speed sign reader gets then (it
- * decodes them on the CPU). The speed sign is Waze's only, read with the turn card.
+ * hardware decoder, one every second only when the reader cannot read the car's surface directly (decoder.snreadback
+ * absent, or decoder.snreadfail exists; then the reader CPU-decodes those key frames). The speed sign is Waze's only,
+ * read with the turn card.
  * screen_last_message(): when the last message came; wireless, nothing for 10 s means the iPhone left (nbt_carplay.c).
  * Page not on screen (/fs/ram3/nbt-aa-hidden for 0.5 s, with NBT_AA_BG_FOCUS=1 from native_service, user 2026-11-25):
  * the frames are not decrypted and not written, so nbt_decoder decodes nothing. Back on screen a key frame is asked for
@@ -29,6 +30,7 @@
 #include "cp.h"
 #include "cp_annexb.h"
 #include "cp_crypto.h"
+#include "../android_auto/decoder/nbt_sn_readback.h"
 
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_thread;
@@ -240,19 +242,26 @@ static void* screen_thread(void* arg)
             asked = ms_now();   /* a still screen: a key frame keeps nbt_decoder's window */
             airplay_key_frame();
         }
-        /* nbt_decoder's turn card and speed sign reader (decoder.screennav) gets only the key frames
-         * when the car decodes in hardware (decoder.hw, boot.sh; not once nbt_decoder gave up on it, decoder.hwfail): one
-         * a second, and one at once when it has a new reading to confirm (reader.key, sn_gap_ms) */
+        /* nbt_decoder's turn card and speed sign reader (decoder.screennav) needs key frames on the car's hardware
+         * decoder (decoder.hw, boot.sh; not after decoder.hwfail) only when it cannot read the car's surface directly
+         * (no decoder.snreadback, or decoder.snreadfail exists): one a second, and one at once when it has a new
+         * reading to confirm (reader.key, sn_gap_ms) */
         if (!g_paused && (ms_now() - reader_asked >= 1000 ||
                           (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0))) {
             reader_asked = ms_now();
-            if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
+            const int need_base =
+                access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&
                 access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0 &&
-                access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0) {
+                access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0;
+            const int rb_on = need_base && access(SN_READBACK_FLAG, F_OK) == 0;
+            const int rb_fail = rb_on && access(SN_READBACK_FAIL_FILE, F_OK) == 0;
+            if (sn_cp_need_reader_keyframe(need_base, 0, need_base, 0, rb_on, rb_fail)) {
                 if (!reader_keys++)
                     say("screen: a key frame every second for the turn card / speed sign reader");
                 airplay_key_frame();
+            } else if (rb_on && !rb_fail) {
+                reader_keys = 0;
             }
         }
         if (op == 1) {
