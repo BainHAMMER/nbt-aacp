@@ -60,6 +60,10 @@ Settings > About shows it for each slot.
   - `nbt_knob` (`bt_start.hpp`, `nbt_knob.cpp`): `Open when connected` and `Resume playback` now wait until
     `/fs/ram3/nbt-aa-step` reports `"ready"` (first picture arrived) instead of firing as soon as `state=running`
     appears while wireless CarPlay is still waiting for a phone.
+- **Parking assistant over CarPlay (not car-tested):** when BACK in R brought our page back and the gear then left R
+  without the car sending "off", CarPlay's picture now comes back (it stayed on the hold page until our page was
+  opened again).
+- **Save logs takes `wifi.log` and `iapgate.log` (the local wireless logs in RAM).**
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
   stops it.
