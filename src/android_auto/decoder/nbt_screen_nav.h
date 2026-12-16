@@ -260,6 +260,8 @@ static int sn_distance(int k, struct sn_result* r)
     r->dist_text[n] = 0;
     for (int j, x = sn.c[at].x1; nl < 3 && (j = sn_next(x, top, base, gap)) >= 0;) {
         if ((sn.c[j].y1 - sn.c[j].y0 + 1) * 2 < h) {
+            if (nl && SN_POINT(&sn.c[j]))
+                return 0;   /* trailing period / comma after letters (e.g. "77 St." address), not a distance unit */
             sn.c[j].edge = 1;   /* an i's dot, a point: not a letter, left out from now on */
             continue;
         }
@@ -267,7 +269,7 @@ static int sn_distance(int k, struct sn_result* r)
             return 0;   /* a digit after a gap: not one distance; a glyph as close as the digits: one not read */
         l[nl++] = at = j;
         x = sn.c[j].x1;
-        gap = h / 4;   /* the unit's other letters: of the same word */
+        gap = (h + 2) / 3;   /* the unit's other letters: of the same word (handles wider kerning like "Str") */
     }
     static const float metres[8] = {0, 1, 0, 1000, 0, 1609.344f, 0.3048f, 0.9144f};
     if (!(r->unit = sn_unit(l, nl, h, base)))
