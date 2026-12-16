@@ -847,6 +847,7 @@ static struct {
 } g_man[64];
 static struct {
     unsigned seq, state, unit, cur, next, has_next, lane, lanes_on;
+    int active;   /* 1 while iAP2 has written status=1 to nav.state */
     long long dist, written;
     char dist_text[16];
 } g_rg;
@@ -881,6 +882,11 @@ static void nav_write(void)
 {
     char buf[512];
     const int on = GUIDING && g_rg.cur < 64, two = on && g_rg.has_next && g_rg.next < 64;
+    /* Do not clobber another source's nav.state (e.g. nbt_decoder's Waze src=screen reader) with status=0
+     * when iAP2 itself was not guiding; iOS sends non-guiding 0x5201 updates while Waze runs or starts a route. */
+    if (!on && !g_rg.active)
+        return;
+    g_rg.active = on;
     const int type = on ? nav_type((unsigned)g_man[g_rg.cur].type) : 0;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
@@ -1391,6 +1397,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     if (mode != IAP2_BLUETOOTH) {
         flag_clear("/fs/ram3/nbt-aa-media");
         unlink(NAV_STATE);
+        g_rg.active = 0;
         flag_clear("/fs/ram3/nbt-cp-nowplaying");
         flag_clear("/fs/ram3/nbt-cp-signal");
         flag_clear("/fs/ram3/nbt-cp-call");
