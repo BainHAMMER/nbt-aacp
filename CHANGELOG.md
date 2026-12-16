@@ -6,6 +6,24 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Bluetooth after wireless CarPlay (PR #86, car-tested 2026-12-16 with local wireless, the bridge board not):** with
+  "Maintain Bluetooth" off, the 00 that iDrive sends back for the iPhone during a session is no longer kept as the
+  driver's own choice, so the iPhone is connected again after the session. A selection counts as the plug-in's own only
+  while `bt-audio-restore` names that phone, so an untick in iDrive right after a start stays the driver's. While local
+  wireless CarPlay waits for the iPhone, its selection is given back at once instead of after a minute; the bridge board
+  and the cable keep the minute.
+- **The car's GPS in CarPlay, review fixes (PR #87, host-tested):** a refused identification drops the position only
+  when the iPhone refuses the position itself; an unknown heading or speed is left empty in the RMC, and 359.995 and up
+  goes out as 0.00; dead reckoning's positions are marked as estimated (GGA quality 6, RMC mode E; whether iOS uses them
+  is not known yet); a wheel calibration more than 2 % off is saved after 10 stretches instead of 20; the test switch
+  `/fs/ram3/nbt-aa-location-nogps` ignores the car's GPS for 5 minutes, to try dead reckoning without a tunnel.
+- **Waze reader (PR #88, host-tested):** a card whose distance does not count down while the car drives on is dropped
+  (Waze hung on the iPhone and the cluster showed 480 m for 5 minutes); a street number with "Str." or "Rd." is no longer
+  read as feet; iOS's "not guiding" updates no longer clear the guidance the reader wrote.
+- **Online Entertainment row on the older HmiMain3D B13322A (PR #91, host-tested on both binaries, needs a car):** the
+  plug-in finds its page through `CHmiDescription`, and the remote application ids' offset and the park display's
+  macro ids (10-12, or 12-14 on B13322A) are read from `HmiMain3D` itself (`oe_probe.hpp`), with the old values as the
+  fallback.
 - **The car's GPS in CarPlay (car-tested 2026-12-15, cable and wireless; a real tunnel not yet):** Features > "Use the car's GPS in CarPlay / Android Auto" (was "... for
   Android Auto", the same flag `car-gps-on`, still off by default, after a reboot) now also offers the iPhone the car's
   position over iAP2, wired and wireless (on one link of a session only, as iOS binds it to the first that offers it,
