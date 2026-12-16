@@ -6,6 +6,18 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Waze turn-card / speed-limit reader from the car's decoded surface (opt-in `decoder.snreadback`, car-tested 2026-12-16):**
+  on the default hardware-decoder path (`nbt_decoder --hw`), creating `/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback`
+  lets the screen-nav reader thread read straight from the car's decoded NVVA surface at `sn_gap_ms()` cadence (250 ms
+  confirming, 350 ms under 1 km, 500 ms with no card, 1000 ms otherwise; without it the rate stays as it was) instead of asking the iPhone for a key frame every second
+  (`nbt_carplay`) and CPU-decoding it with FFmpeg. Turn-card-only samples copy only the top half of the luma fields
+  via `nvvaMemfetch2D` (~300 KB, ~21 ms on car); speed-limit samples (`decoder.speedlimit`) run every 2.0 s (or
+  immediately when confirming a new sign) via `NVVAVideoSurfaceGetBits` mode 0 (NV12, ~58 ms) + cached host
+  de-interleave; an 8x8-px signature skips redundant `sn_read()` work when the card is unchanged. The GPU channel
+  mutex (`g_nv_lock`) is gated strictly on active readback (zero overhead when off). Automatic fallback to the
+  key-frame path (`/fs/ram3/nbt-aa-native/decoder.snreadfail`) if unavailable or failing; default off until fully
+  car-validated. Host-tested (`src/android_auto/decoder/test_sn_readback_host.c`, `test_sn_gap_host.c`);
+  [docs/DECODER.md](docs/DECODER.md).
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
   stops it.
