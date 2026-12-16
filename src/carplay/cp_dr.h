@@ -59,6 +59,7 @@ struct dr {
     int agree[2];                                             /* turns: [0] counter-clockwise, [1] clockwise */
     double saved_scale;                                       /* what is kept for the next drive, 0 = nothing (dr_saved) */
     int saved_sign;
+    unsigned saved_updates;                                   /* times refined after initial learn (0 = quick-save allowed) */
     unsigned measured;                                        /* converged measurements in this run */
     struct { int on; double path, ticks, speed; } seg;
     struct { int on; long long at; double course, turn; } bend;
@@ -83,9 +84,9 @@ struct dr_out {
 
 void dr_init(struct dr* d, const struct dr_config* cfg);
 void dr_restore(struct dr* d, double scale, int sign);        /* learned on an earlier drive */
-/* worth keeping: learned for the first time, more than 2 % from what is kept, after 20 paths more than 1 %, or the sign
- * changed (car 2026-12-15: learned in slow traffic 2.8 % too long, the next drive had only 10 to 19 paths). The
- * keeping is a write to the car's storage, so not for what is only the measurement's noise */
+/* worth keeping: learned for the first time, more than 2 % from what is kept while not yet refined (saved_updates == 0),
+ * after 20 paths more than 1 %, or the sign changed (car 2026-12-15: learned in slow traffic 2.8 % too long, the next
+ * drive had only 10 to 19 paths; once refined, slow traffic must reach 20 paths so it cannot bounce back and forth). */
 int dr_save_due(const struct dr* d);
 void dr_saved(struct dr* d);                                  /* kept now */
 void dr_forget(struct dr* d);                                 /* everything learned: from the start again */

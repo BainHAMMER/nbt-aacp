@@ -689,7 +689,17 @@ static void keeping(void)
         dr_init(&e, 0);
         dr_restore(&e, 0.0101283, 1);   /* the car's, 2026-12-15: its next drive had 10 to 19 paths */
         paths(&e, &t, &ticks, &lat, 0.0098530, 12);
-        check("2.8 percent too long: kept after the first 10", e.measured && dr_save_due(&e) && fabs(e.scale / 0.0098530 - 1) < 0.005);
+        check("2.8 percent too long (updates 0): kept after the first 10", e.measured && dr_save_due(&e) && fabs(e.scale / 0.0098530 - 1) < 0.005);
+        {
+            struct dr u;
+            dr_init(&u, 0);
+            dr_restore(&u, 0.0098530, 1);
+            u.saved_updates = 1;            /* already refined once: slow traffic must reach 20 paths */
+            paths(&u, &t, &ticks, &lat, 0.0101283, 12);
+            check("2.8 percent off after updates=1: not quick-saved at 12 paths", u.measured && !dr_save_due(&u));
+            paths(&u, &t, &ticks, &lat, 0.0101283, 10);
+            check("2.8 percent off after updates=1: kept once 20 paths reached", dr_save_due(&u));
+        }
         e.off_n = 5;
         e.off_scale = 0.0101283;
         paths(&e, &t, &ticks, &lat, 0.0098530, 1);

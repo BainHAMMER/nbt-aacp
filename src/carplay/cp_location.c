@@ -119,6 +119,8 @@ int loc_rmc(char* out, unsigned size, const struct loc_fix* f, int valid, long l
         const unsigned c = (unsigned)(f->course * 100.0 + 0.5) % 36000u;
         snprintf(course, sizeof(course), "%u.%02u", c / 100, c % 100);
     }
+    /* Note: NMEA 2.3 formally pairs mode E with status V, though many DR receivers (e.g. u-blox ADR) send A + E so
+     * hosts do not discard the sentence as void; keep A + E until a real tunnel test verifies iOS's handling. */
     if (put(out, size, &at, "$GPRMC,%s,%c,%s,%s,%s,%s,%s,,,%s", t, valid ? 'A' : 'V', la, lo, speed, course, d,
             valid == LOC_ESTIMATED ? "E" : ""))
         return -1;

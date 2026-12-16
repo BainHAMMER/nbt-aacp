@@ -215,11 +215,12 @@ static int sn_peak(int k)
 /* the unit from one or two letters: their height against the digits' (h), width and descender */
 static int sn_unit(const int* l, int n, int h, int base)
 {
-    int tall[2], wide[2], desc[2];
+    int tall[2], mid[2], wide[2], desc[2];
     for (int i = 0; i < n && i < 2; ++i) {
         const struct sn_comp* c = &sn.c[l[i]];
         const int lh = c->y1 - c->y0 + 1;
         tall[i] = lh * 100 >= h * 88;
+        mid[i] = lh * 100 >= h * 80;
         wide[i] = (c->x1 - c->x0 + 1) * 100 / lh;   /* width / height x 100 */
         desc[i] = (c->y1 - base) * 8 > h;
     }
@@ -227,8 +228,10 @@ static int sn_unit(const int* l, int n, int h, int base)
         return !tall[0] && wide[0] > 110 && !desc[0] ? 1 : tall[0] && wide[0] > 85 ? 6 : 0;
     if (n != 2)
         return 0;
-    return desc[0] && tall[1] ? 7 : tall[0] && wide[1] > 110 && !tall[1] ? 3 :    /* yd, km */
-           !tall[0] && wide[0] > 110 && wide[1] <= 110 ? 5 : tall[0] && wide[1] <= 110 ? 6 : 0;   /* mi, ft */
+    /* yd, km, mi, ft: for ft require narrow f/t and tall-ish t (>= 80% h) so street words like "Rd", "Ln", "Dr" fail */
+    return desc[0] && tall[1] ? 7 : tall[0] && wide[1] > 110 && !tall[1] ? 3 :
+           !tall[0] && wide[0] > 110 && wide[1] <= 110 ? 5 :
+           tall[0] && !desc[0] && !desc[1] && mid[1] && wide[0] <= 68 && wide[1] <= 74 ? 6 : 0;
 }
 
 /* the distance starting with component k: its text, metres and unit; 0 if it is none */

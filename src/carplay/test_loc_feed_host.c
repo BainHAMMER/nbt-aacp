@@ -257,7 +257,13 @@ static void slow_first(void)   /* the car's two drives of 2026-12-15: learned to
     drive(250, 10, 0, 1);
     check("the accuracy is the better scale's", g_writes == 1 && field(page(), "\nchecks=") >= 2 && atof(strstr(page(), "\noff=") + 5) < 5);
     location_end();
+    /* once refined (updates=1), a short ~12-path 2.8% noisy drive does not bounce the saved scale back */
+    g_writes = 0;
     g_car.scale = 0.0101283;
+    location_start();
+    drive(150, 10, 0, 1);
+    check("after updates=1: 12-15 paths 2.8% off does not quick-save", g_writes == 0 && field(kept(), "\nupdates=") == 1);
+    location_end();
 }
 
 static void reset_drive(void)
