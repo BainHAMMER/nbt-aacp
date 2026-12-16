@@ -30,5 +30,10 @@ inline long long connectAfter(bool waits) { return waits ? 1000 : 5000; }
 inline bool shouldReclaimIap(long long now, long long nextMs, int tries, bool busy, bool idle) {
     return busy && idle && tries < kReclaimMaxTries && now >= nextMs;
 }
+// /fs/ram3/nbt-aa-step says "ready" once the first picture has arrived (both CarPlay and Android Auto)
+inline bool stepIsReady(const char* line) {
+    return line && line[0] == 'r' && line[1] == 'e' && line[2] == 'a' && line[3] == 'd' && line[4] == 'y' &&
+           (line[5] == '\0' || line[5] == '\n' || line[5] == '\r');
+}
 
 }   // namespace btstart

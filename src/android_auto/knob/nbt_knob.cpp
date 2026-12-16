@@ -2533,8 +2533,9 @@ const char* const kFavDone = "/fs/ram3/nbt-aa-fav-done";                        
 // only starts after the driver opened our page, which then is on screen already
 const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 // A phone session starts (user 2026-12-06; until then "start at boot", once per boot): each session native_service
-// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running) is taken once; the number taken is kept in
-// kSessionDone, so a restarted nbt_knob does not take the same session again.
+// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running AND /fs/ram3/nbt-aa-step says "ready" — the
+// first picture has actually arrived, so wireless waiting does not fire early) is taken once; the number taken is kept
+// in kSessionDone, so a restarted nbt_knob does not take the same session again.
 //   - "Open when connected" (Advanced, open-on-connect in the package: "never", "always"; none = "At startup", the
 //     first session of this boot, as start at boot did): the show request. Not with "Connect automatically" unticked
 //     (gate-on): that session only started because the driver opened our page.
@@ -2543,6 +2544,7 @@ const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 //     never a pause). Not while a call is up (iDrive's, nbt-aa-call, or the iPhone's own, kPhoneCall).
 //   - NBT_AUX_FAVORITE (by hand, off by default): favourite button N, as before.
 const char* const kSessionDone = "/fs/ram3/nbt-aa-session-done";
+const char* const kStepFile = "/fs/ram3/nbt-aa-step";
 const char* const kOpenOnConnect = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/open-on-connect";
 const char* const kResumeOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-off";
 
@@ -2939,6 +2941,15 @@ int openMode() {
 }
 
 // main thread, every 200 ms: a session that starts (see kSessionDone)
+bool sessionPictureReady() {
+    FILE* f = fopen(kStepFile, "r");
+    if (!f) return false;
+    char b[16] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return btstart::stepIsReady(b);
+}
+
 void favouritesIfNeeded(nbt::most::Client& most) {
     const long long now = nowMs();
     if (now < g_favNextCheck) return;
@@ -2946,6 +2957,7 @@ void favouritesIfNeeded(nbt::most::Client& most) {
     char buf[160];
     stateText(buf, sizeof(buf));
     if (!strstr(buf, "state=running")) return;
+    if (!sessionPictureReady()) return;             // wait for the first picture (wireless stays "running" while waiting)
     const char* sp = strstr(buf, "session=");
     const unsigned session = sp ? (unsigned)strtoul(sp + 8, 0, 10) : 0;
     static bool taken = false;   // this nbt_knob took session takenNo already (only it writes kSessionDone)

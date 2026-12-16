@@ -20,6 +20,9 @@ Settings > About shows it for each slot.
     stick after Bluetooth reconnected or plugging the stick in after boot), write `"busy"` to `/fs/ram3/nbt-cp-bt-wait`
     so `nbt_knob` cycles Bluetooth audio (`BTDDisconnectAs` / `BTDConnectAs` profile 3) and `nbt_iapgate` blocks
     `io-fs-media` on reconnect.
+  - `nbt_knob` (`bt_start.hpp`, `nbt_knob.cpp`): `Open when connected` and `Resume playback` now wait until
+    `/fs/ram3/nbt-aa-step` reports `"ready"` (first picture arrived) instead of firing as soon as `state=running`
+    appears while wireless CarPlay is still waiting for a phone.
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
   stops it.

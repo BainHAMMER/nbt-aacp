@@ -31,6 +31,9 @@ int main() {
     check("reclaim: rate-limited within 20 s", !btstart::shouldReclaimIap(24999, 25000, 1, true, true));
     check("reclaim: allowed again at 20 s", btstart::shouldReclaimIap(25000, 25000, 1, true, true));
     check("reclaim: stops after 3 attempts", !btstart::shouldReclaimIap(100000, 25000, 3, true, true));
+    check("stepIsReady: matches ready with newline", btstart::stepIsReady("ready\n") && btstart::stepIsReady("ready"));
+    check("stepIsReady: rejects waiting stages", !btstart::stepIsReady("Wireless: Wi-Fi \"NBT-CarPlay\" ready\n"));
+    check("stepIsReady: rejects empty or null", !btstart::stepIsReady("") && !btstart::stepIsReady(0));
     printf("%d checks, %d failed\n", g_n, g_fail);
     return g_fail != 0;
 }
