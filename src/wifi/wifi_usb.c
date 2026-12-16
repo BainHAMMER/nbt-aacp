@@ -48,6 +48,7 @@ struct wusb {
     struct pipe in, out[4];
     unsigned nout;
     volatile int gone;
+    volatile int wedged;
 };
 
 static struct usbd_connection* g_conn;
@@ -255,6 +256,11 @@ int wusb_gone(const struct wusb* u)
     return u->gone;
 }
 
+int wusb_wedged(const struct wusb* u)
+{
+    return u->wedged;
+}
+
 unsigned wusb_nout(const struct wusb* u)
 {
     return u->nout;
@@ -337,6 +343,8 @@ static int xfer(struct wusb* u, struct pipe* p, const void* data, unsigned n, un
     *actual = 0;
     if (n > p->size || g_closing || (u->gone && !p->pending))
         return u->gone ? ENXIO : EINVAL;
+    if (!p->in && u->wedged)
+        return EIO;
     if (!p->pending) {
         if (!p->in)
             memcpy(p->buf, data, n);
@@ -352,7 +360,8 @@ static int xfer(struct wusb* u, struct pipe* p, const void* data, unsigned n, un
             return ETIMEDOUT;   /* still with the stack: the next call waits for it */
         usbd_abort_pipe(p->pipe);
         if (!wait_done(p, 2000)) {
-            say("usb: a transfer did not end after its abort");
+            say("usb: a transfer did not end after its abort (pipe wedged: resetting)");
+            u->wedged = 1;
             return EIO;
         }
         p->pending = 0;
@@ -393,12 +402,12 @@ int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
     return (int)actual;
 }
 
-void wusb_close(struct wusb* u)
+int wusb_close(struct wusb* u)
 {
     struct pipe* all[5];
     unsigned i, n = 0, round, left = 0;
     if (!u)
-        return;
+        return 0;
     pthread_mutex_lock(&g_m);
     if (g_open == u)
         g_open = 0;
@@ -443,6 +452,7 @@ void wusb_close(struct wusb* u)
     g_closing = 0;
     if (!left)
         free(u);   /* with a transfer left in the stack its memory stays (the callback may still come) */
+    return (int)left;
 }
 
 void wusb_spin_us(unsigned us)

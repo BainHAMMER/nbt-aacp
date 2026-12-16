@@ -19,6 +19,7 @@
 #include "wifi_ap.h"
 #include "wifi_conf.h"
 #include "wifi_dhcp.h"
+#include "wifi_health.h"
 #include "wifi_link.h"
 
 static int g_failed, g_checks;
@@ -788,6 +789,31 @@ static void test_ap(void)
     }
 }
 
+static void test_health(void)
+{
+    struct wifi_health h;
+    unsigned i;
+    memset(&h, 0, sizeof(h));
+    /* 4 beacon failures followed by 1 success resets the counter */
+    for (i = 0; i < WIFI_BEACON_FAIL_MAX - 1; ++i)
+        check("health: below beacon fail limit does not wedge", wifi_health_beacon(&h, 0) == 0 && !h.beacon_wedged);
+    check("health: beacon success resets fail count", wifi_health_beacon(&h, 1) == 0 && h.beacon_fails == 0);
+    /* WIFI_BEACON_FAIL_MAX consecutive failures wedges and requests process exit */
+    for (i = 0; i < WIFI_BEACON_FAIL_MAX - 1; ++i)
+        wifi_health_beacon(&h, 0);
+    check("health: 5th consecutive beacon fail wedges", wifi_health_beacon(&h, 0) == 1 && h.beacon_wedged == 1);
+    check("health: beacon wedge requires fresh process exit", wifi_health_need_exit(&h, 0) == 1);
+    /* clean stop needs no forced exit; unplug, usb_wedged, or leaked URBs do */
+    memset(&h, 0, sizeof(h));
+    check("health: clean stop needs no error exit", wifi_health_need_exit(&h, 0) == 0);
+    check("health: leaked URB on close requires exit", wifi_health_need_exit(&h, 1) == 1);
+    h.unplugged = 1;
+    check("health: stick unplug requires fresh USB process exit", wifi_health_need_exit(&h, 0) == 1);
+    memset(&h, 0, sizeof(h));
+    h.usb_wedged = 1;
+    check("health: wedged bulk-out abort requires exit", wifi_health_need_exit(&h, 0) == 1);
+}
+
 int main(void)
 {
     test_crypto();
@@ -795,6 +821,7 @@ int main(void)
     test_conf();
     test_dhcp();
     test_ap();
+    test_health();
     printf("%d checks: %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

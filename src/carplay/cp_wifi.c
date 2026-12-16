@@ -27,6 +27,7 @@
 #include "netif/ethernet.h"
 #include "cp.h"
 #include "cp_clock.h"
+#include "cp_mdns.h"
 #include "../wifi/wifi_link.h"
 
 static struct netif g_netif;
@@ -40,6 +41,7 @@ static volatile int g_ever_up;
 static volatile unsigned g_downs;      /* LINK_DOWN / socket lost after an up */
 static volatile int g_station;         /* a station is through WPA2 */
 static unsigned char g_station_mac[6], g_station_ip[4];
+static volatile long long g_lease_ms;  /* ms_now() of the latest DHCP ACK */
 static volatile int g_run;
 static char g_address[20];
 static unsigned long long g_in, g_out, g_out_dropped;
@@ -135,6 +137,7 @@ static void take_down(const char* why)
         return;
     g_up_now = 0;
     g_station = 0;
+    g_lease_ms = 0;
     ++g_downs;
     LOCK_TCPIP_CORE();
     if (g_added)
@@ -216,19 +219,27 @@ static void* run(void* arg)
                             bring_up();
                         }
                     } else if (type == WL_LINK_DOWN)
-                        take_down(len && p[0] == 1 ? "the stick was unplugged" : "nbt_wifi stopped it");
+                        take_down(len && p[0] == WL_DOWN_UNPLUGGED ? "the stick was unplugged"
+                                  : len && p[0] == WL_DOWN_ERROR   ? "nbt_wifi reset the stick"
+                                                                   : "nbt_wifi stopped it");
                     else if (type == WL_STA_JOINED && len == 6) {
                         memcpy(g_station_mac, p, 6);
                         g_station = 1;
                         say("wifi-link: iPhone %02x:%02x:%02x:%02x:%02x:%02x on our Wi-Fi (WPA2 done)", p[0], p[1],
                             p[2], p[3], p[4], p[5]);
+                        if (!airplay_sessions())
+                            mdns_reannounce();
                     } else if (type == WL_STA_LEFT && len >= 6) {
                         g_station = 0;
+                        g_lease_ms = 0;
                         say("wifi-link: the iPhone left our Wi-Fi (reason %u)", len >= 8 ? (unsigned)p[6] << 8 | p[7]
                                                                                        : 0u);
                     } else if (type == WL_LEASE && len == 10) {
                         memcpy(g_station_ip, p + 6, 4);
+                        g_lease_ms = ms_now();
                         say("wifi-link: DHCP gave the iPhone %u.%u.%u.%u", p[6], p[7], p[8], p[9]);
+                        if (!airplay_sessions())
+                            mdns_reannounce();
                     }
                 }
                 if (got < 0)
@@ -294,6 +305,11 @@ int wifi_link_station(unsigned char mac[6])
     if (g_station && mac)
         memcpy(mac, g_station_mac, 6);
     return g_station;
+}
+
+long long wifi_link_lease_ms(void)
+{
+    return g_lease_ms;
 }
 
 void wifi_link_beacons(unsigned seconds)

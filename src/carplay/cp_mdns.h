@@ -53,6 +53,7 @@ unsigned invite_request(char* out, unsigned size, const unsigned char ip[4], uns
 
 int mdns_start(const struct mdns_info* m);   /* responder, browser, invite; 0, -1 */
 void mdns_stop(void);
+void mdns_reannounce(void);                  /* announce our receiver again now (iPhone joined / DHCP) */
 unsigned mdns_invites(void);                 /* connect requests the iPhone answered */
 
 #endif

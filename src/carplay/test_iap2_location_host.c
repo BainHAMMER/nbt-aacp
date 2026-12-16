@@ -92,6 +92,9 @@ int usb_gone(void) { return 0; }
 int acp_cert(const unsigned char** c, unsigned* n) { *c = (const unsigned char*)"cert"; *n = 4; return 0; }
 int acp_sign(const unsigned char* c, unsigned n, unsigned char* s, unsigned* sl) { (void)c; (void)n; s[0] = 1; *sl = 1; return 0; }
 void airplay_tunnel_ready(void) {}
+int airplay_sessions(void) { return 0; }
+long long wifi_link_lease_ms(void) { return 0; }
+void mdns_reannounce(void) {}
 void audio_track_changed(void) {}
 void audio_set_playing(int p) { (void)p; }
 void audio_call_state(int on) { (void)on; }
@@ -556,6 +559,15 @@ int main(void)
     location_end();
     check("the status file goes", access(LOC_RAM "/nbt-aa-location-status", F_OK) != 0);
     check("no position in the log", !strstr(g_said, "4807") && !strstr(g_said, "4811") && !strstr(g_said, "48.11"));
+    /* Bluetooth CarPlayStartSession retry / timeout decision */
+    check("bt retry: nothing before first start", iap2_bt_start_retry(10000, 0, 0, 5000, 0, 0) == 0);
+    check("bt retry: nothing once AirPlay is up", iap2_bt_start_retry(60000, 1000, 1000, 2000, 1, 1) == 0);
+    check("bt retry: wait <3 s after DHCP lease", iap2_bt_start_retry(4999, 1000, 1000, 2000, 1, 0) == 0);
+    check("bt retry: retry 3 s after DHCP finished after start", iap2_bt_start_retry(5000, 1000, 1000, 2000, 1, 0) == 1);
+    check("bt retry: no immediate repeat after post-DHCP retry", iap2_bt_start_retry(6000, 1000, 5000, 2000, 2, 0) == 0);
+    check("bt retry: periodic retry 10 s after last send", iap2_bt_start_retry(15000, 1000, 5000, 2000, 2, 0) == 1);
+    check("bt retry: stop retrying after 4 sends until timeout", iap2_bt_start_retry(40000, 1000, 25000, 0, 4, 0) == 0);
+    check("bt retry: timeout after 45 s without AirPlay", iap2_bt_start_retry(46000, 1000, 25000, 0, 4, 0) == -1);
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

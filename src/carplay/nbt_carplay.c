@@ -442,15 +442,35 @@ static int wireless_local(struct iap2_carplay* cp)
      * BT_WAIT_FLAG while we wait: nbt_knob asks the car to connect the iPhone again and again (car 2026-12-15: after
      * the iPhone went out of range, the car's one connect after the session was answered while it was still away,
      * and nothing connected it when it came back) */
-    flag_set(BT_WAIT_FLAG, 0);
-    while (!g_stop && !airplay_sessions() && bt_open()) {
-        if (wifi_link_downs() != g_local_downs) {
-            flag_clear(BT_WAIT_FLAG);
-            return 1;
+    {
+        int busy_n = 0, busy_set = 0;
+        flag_set(BT_WAIT_FLAG, 0);
+        while (!g_stop && !airplay_sessions()) {
+            const int br = bt_open();
+            if (br == 0)
+                break;
+            if (br == -2) {
+                /* /dev/IAP1 exists but is held open (io-fs-media grabbed it before nbt_iapgate started): tell nbt_knob
+                 * to cycle Bluetooth audio (profile 3) so io-fs-media releases it and nbt_iapgate blocks the reopen */
+                if (++busy_n >= 2 && !busy_set) {
+                    flag_set(BT_WAIT_FLAG, "busy");
+                    busy_set = 1;
+                }
+            } else {
+                busy_n = 0;
+                if (busy_set) {
+                    flag_set(BT_WAIT_FLAG, 0);
+                    busy_set = 0;
+                }
+            }
+            if (wifi_link_downs() != g_local_downs) {
+                flag_clear(BT_WAIT_FLAG);
+                return 1;
+            }
+            sleep_ms(1000);
         }
-        sleep_ms(1000);
+        flag_clear(BT_WAIT_FLAG);
     }
-    flag_clear(BT_WAIT_FLAG);
     if (g_stop)
         return 1;
     g_relay_up = 1;   /* watch(): the wireless session end */

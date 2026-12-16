@@ -813,6 +813,7 @@ int g_btCdResult = 0;                 // under g_btMx: 1 done, -1 refused, 0 wai
 bool g_btCdWant = false;              // main thread: a request still to be done
 unsigned g_btCdFkt = 0, g_btCdMask = 0;   // the profile: 1 telephone, 2 additional telephone, 3 audio (see above)
 unsigned g_btCdThen = 0;
+bool g_btCdReclaim = false;           // main thread: C12 (profile 3) to free /dev/IAP1 from io-fs-media, then C11 (3)
 const char* g_btCdWhy = 0;            // main thread: why, for the log (0: the usual text for C11 / C12)              // main thread: a BTDConnectAs profile to send after this one is done (0 none)
 uint8_t g_btCdAddr[6];
 int g_btCdTries = 0;
@@ -1034,6 +1035,7 @@ void btOwnIfNeeded(nbt::most::Client& most) {
 // the log; `delayMs` < 0: the usual wait for the selection to settle
 void btCdQueue(const uint8_t a[6], bool connect, unsigned mask, const char* why = 0, int delayMs = -1) {
     if (!connect) g_btCdThen = 0;
+    g_btCdReclaim = false;
     g_btCdWhy = why;
     g_btCdWant = true;
     g_btCdFkt = connect ? 0xC11 : 0xC12;
@@ -1056,6 +1058,13 @@ void btCdIfNeeded(nbt::most::Client& most) {
     if (pending) {
         if (!result && now - g_btCdSentMs < 3000) return;
         if (result == 1) {
+            if (g_btCdFkt == 0xC12 && g_btCdReclaim) {
+                uint8_t a[6];
+                memcpy(a, g_btCdAddr, 6);
+                g_btCdWant = false;
+                btCdQueue(a, true, 3, "reconnect audio after /dev/IAP1 reclaim", (int)btstart::kReclaimDelayMs);
+                return;
+            }
             if (g_btCdFkt == 0xC12) g_btDiscDone = true;
             g_btCdWant = false;
             if (g_btCdFkt == 0xC11 && g_btCdThen) {   // the telephone after the audio
@@ -1071,6 +1080,7 @@ void btCdIfNeeded(nbt::most::Client& most) {
             printf("[BT] %s %02X: %s 36 times (3 min), given up\n", what, g_btCdMask, result ? "refused" : "no answer");
             g_btCdWant = false;
             g_btCdThen = 0;
+            g_btCdReclaim = false;
             return;
         }
         g_btCdNextMs = now + 2000;   // with the 3 s wait for the answer: every 5 s
@@ -1315,6 +1325,16 @@ long long g_btWaitNext = 0;   // main thread: 0 = kBtWait not seen
 bool g_btWaitTel = false;     // main thread: a telephone was connected at the last look
 const long long kBtWaitEveryMs = btstart::kRoundMs;
 bool g_btWaitSoon = false;    // main thread: one connected while nbt_carplay waits: the connect at g_btWaitNext, soon
+long long g_btReclaimNext = 0;
+int g_btReclaimTries = 0;
+bool btWaitBusy() {
+    FILE* f = fopen(kBtWait, "r");
+    if (!f) return false;
+    char b[16] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return !strncmp(b, "busy", 4);
+}
 void btWaitIfNeeded() {
     const bool tel = idriveTelephoneConnected();
     const bool telUp = tel && !g_btWaitTel;
@@ -1329,9 +1349,28 @@ void btWaitIfNeeded() {
         }
         g_btWaitNext = 0;
         g_btWaitSoon = false;
+        g_btReclaimNext = 0;
+        g_btReclaimTries = 0;
         return;
     }
     const long long now = nowMs();
+    const bool busy = btWaitBusy();
+    if (btstart::shouldReclaimIap(now, g_btReclaimNext, g_btReclaimTries, busy,
+                                  !g_btCdWant && !g_btOn && !g_btOff && !g_btEnsureAt)) {
+        uint8_t a[6];
+        unsigned sel = 0;
+        if (readBtUser(a, &sel)) {
+            ++g_btReclaimTries;
+            g_btReclaimNext = now + btstart::kReclaimEveryMs;
+            g_btWaitNext = now + btstart::kReclaimEveryMs;
+            printf("[BT] /dev/IAP1 is busy (held by io-fs-media): cycling Bluetooth audio (profile 3) for %02x:%02x:%02x:%02x:%02x:%02x (%d/%d)\n",
+                   a[0], a[1], a[2], a[3], a[4], a[5], g_btReclaimTries, btstart::kReclaimMaxTries);
+            btCdQueue(a, false, 3, "reclaim /dev/IAP1 from io-fs-media", 0);
+            g_btCdReclaim = true;
+            return;
+        }
+    }
+    if (g_btCdReclaim || busy) return;   // wait for reclaim cycle; don't issue a plain connect while /dev/IAP1 is busy
     if (!g_btWaitNext) g_btWaitNext = now + btstart::firstRound(g_btSessionEnded);
     if (telUp) {
         printf("[BT] a telephone connected while nbt_carplay waits for the iPhone: its audio asked for in 5 s\n");
@@ -2494,8 +2533,9 @@ const char* const kFavDone = "/fs/ram3/nbt-aa-fav-done";                        
 // only starts after the driver opened our page, which then is on screen already
 const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 // A phone session starts (user 2026-12-06; until then "start at boot", once per boot): each session native_service
-// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running) is taken once; the number taken is kept in
-// kSessionDone, so a restarted nbt_knob does not take the same session again.
+// starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running AND /fs/ram3/nbt-aa-step says "ready" — the
+// first picture has actually arrived, so wireless waiting does not fire early) is taken once; the number taken is kept
+// in kSessionDone, so a restarted nbt_knob does not take the same session again.
 //   - "Open when connected" (Advanced, open-on-connect in the package: "never", "always"; none = "At startup", the
 //     first session of this boot, as start at boot did): the show request. Not with "Connect automatically" unticked
 //     (gate-on): that session only started because the driver opened our page.
@@ -2504,6 +2544,7 @@ const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 //     never a pause). Not while a call is up (iDrive's, nbt-aa-call, or the iPhone's own, kPhoneCall).
 //   - NBT_AUX_FAVORITE (by hand, off by default): favourite button N, as before.
 const char* const kSessionDone = "/fs/ram3/nbt-aa-session-done";
+const char* const kStepFile = "/fs/ram3/nbt-aa-step";
 const char* const kOpenOnConnect = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/open-on-connect";
 const char* const kResumeOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-off";
 
@@ -2900,6 +2941,15 @@ int openMode() {
 }
 
 // main thread, every 200 ms: a session that starts (see kSessionDone)
+bool sessionPictureReady() {
+    FILE* f = fopen(kStepFile, "r");
+    if (!f) return false;
+    char b[16] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    return btstart::stepIsReady(b);
+}
+
 void favouritesIfNeeded(nbt::most::Client& most) {
     const long long now = nowMs();
     if (now < g_favNextCheck) return;
@@ -2907,6 +2957,7 @@ void favouritesIfNeeded(nbt::most::Client& most) {
     char buf[160];
     stateText(buf, sizeof(buf));
     if (!strstr(buf, "state=running")) return;
+    if (!sessionPictureReady()) return;             // wait for the first picture (wireless stays "running" while waiting)
     const char* sp = strstr(buf, "session=");
     const unsigned session = sp ? (unsigned)strtoul(sp + 8, 0, 10) : 0;
     static bool taken = false;   // this nbt_knob took session takenNo already (only it writes kSessionDone)

@@ -40,6 +40,7 @@
 #include "wifi_ap.h"
 #include "wifi_conf.h"
 #include "wifi_dhcp.h"
+#include "wifi_health.h"
 #include "wifi_link.h"
 #include "wifi_usb.h"
 
@@ -351,8 +352,8 @@ static long long ap_now(void* ctx)
     return ms_now();
 }
 
-/* the beacon into the chip (again after a TIM change) */
-static void push_beacon(void)
+/* the beacon into the chip (again after a TIM change); 0 = ok, -1 = failed */
+static int push_beacon(void)
 {
     unsigned char b[512];
     unsigned n;
@@ -361,8 +362,11 @@ static void push_beacon(void)
     g_beacon_dirty = 0;
     pthread_mutex_unlock(&g_ap_m);
     if (n && (g_rtw88 ? rtw88_nbt_beacon(b, n)
-                      : rtwn_r21au_beacon(&g_sc, b, (int)n, g_chan.ic_flags & IEEE80211_CHAN_5GHZ ? 1 : 0)))
+                      : rtwn_r21au_beacon(&g_sc, b, (int)n, g_chan.ic_flags & IEEE80211_CHAN_5GHZ ? 1 : 0))) {
         say("wifi: the beacon could not be put into the chip");
+        return -1;
+    }
+    return 0;
 }
 
 static void beacon_enable(int on)
@@ -390,7 +394,7 @@ static void* rx_thread(void* arg)
 {
     static unsigned char b[24 * 512];
     (void)arg;
-    while (g_rx_run && !g_sc.gone && !wusb_gone(g_usb)) {
+    while (g_rx_run && !g_sc.gone && !wusb_gone(g_usb) && !wusb_wedged(g_usb)) {
         const int n = g_rtw88 ? rtw88_nbt_rx(rx_frame) : wusb_in(g_usb, b, sizeof(b), 500);
         int at = 0;
         if (n < 0)
@@ -582,16 +586,23 @@ static void stopped(int s)
     g_stop = 1;
 }
 
-static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned fw_size, const struct wusb_id* id)
+static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned fw_size, const struct wusb_id* id,
+               int* need_exit)
 {
     struct ap_cfg cfg;
     struct ap_io io;
+    struct wifi_health health;
     pthread_t rx;
     char m[18];
     unsigned char mac[6];
-    int rc;
+    int rc, left = 0;
     long long next_stats = ms_now() + 30000, next_tick = 0;
     memset(&g_sc, 0, sizeof(g_sc));
+    memset(&health, 0, sizeof(health));
+    *need_exit = 0;
+    g_beacon_dirty = 0;
+    g_beacons_off_until = 0;
+    g_rx_transfers = g_rx_frames = g_rx_c2h = 0;
     g_rtw88 = id->rtw88;
     g_usb = wusb_open();
     if (!g_usb)
@@ -655,7 +666,12 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         say("wifi: access point mode could not be set (%d)", rc);
         goto out;
     }
-    push_beacon();
+    if (push_beacon()) {
+        say("wifi: initial beacon failed: resetting");
+        health.beacon_wedged = 1;
+        rc = -1;
+        goto out;
+    }
     g_rx_run = 1;
     if (pthread_create(&rx, 0, rx_thread, 0)) {
         g_rx_run = 0;
@@ -675,7 +691,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     g_up_valid = 1;
     ap_file(1);
     link_up_send();
-    while (!g_stop && !g_sc.gone && !wusb_gone(g_usb)) {
+    while (!g_stop && !g_sc.gone && !wusb_gone(g_usb) && !wusb_wedged(g_usb)) {
         const long long t = ms_now();
         if (t >= next_tick) {
             next_tick = t + 100;
@@ -683,8 +699,12 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             ap_tick(&g_ap);
             pthread_mutex_unlock(&g_ap_m);
         }
-        if (g_beacon_dirty)
-            push_beacon();
+        if (g_beacon_dirty) {
+            if (wifi_health_beacon(&health, push_beacon() == 0)) {
+                say("wifi: beacon push failed %u times in a row: resetting", health.beacon_fails);
+                break;
+            }
+        }
         if (g_beacons_off_until && t >= g_beacons_off_until) {
             g_beacons_off_until = 0;
             beacon_enable(1);
@@ -697,12 +717,17 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         }
         usleep(20000);
     }
+    health.unplugged = g_sc.gone || wusb_gone(g_usb);
+    health.usb_wedged = wusb_wedged(g_usb);
     g_up_valid = 0;
     ap_file(0);
     {
-        const unsigned char reason = (unsigned char)(g_stop ? WL_DOWN_STOP : WL_DOWN_UNPLUGGED);
+        const unsigned char reason = (unsigned char)(g_stop ? WL_DOWN_STOP
+                                                            : (health.usb_wedged || health.beacon_wedged)
+                                                                  ? WL_DOWN_ERROR
+                                                                  : WL_DOWN_UNPLUGGED);
         pthread_mutex_lock(&g_ap_m);
-        if (g_stop)
+        if (g_stop || (health.beacon_wedged && !health.unplugged && !health.usb_wedged))
             ap_deauth(&g_ap, 3);   /* leaving */
         else if (g_ap.sta.state) {
             unsigned char b[8];
@@ -715,10 +740,13 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
         pthread_mutex_unlock(&g_ap_m);
         link_send(WL_LINK_DOWN, &reason, 1);
     }
-    say("wifi: access point down (%s)", g_stop ? "stopping" : "the stick is gone");
+    say("wifi: access point down (%s)", g_stop ? "stopping"
+                                               : health.usb_wedged    ? "USB transfer wedged"
+                                               : health.beacon_wedged ? "beacon queue wedged"
+                                                                      : "the stick is gone");
     g_rx_run = 0;
     pthread_join(rx, 0);
-    rc = 0;
+    rc = (health.usb_wedged || health.beacon_wedged) ? -1 : 0;
 out:
     if (g_rtw88)
         rtw88_nbt_stop();
@@ -727,8 +755,9 @@ out:
         free(g_sc.sc_priv);
         g_sc.sc_priv = 0;
     }
-    wusb_close(g_usb);
+    left = wusb_close(g_usb);
     g_usb = 0;
+    *need_exit = wifi_health_need_exit(&health, left);
     return rc;
 }
 
@@ -746,7 +775,7 @@ int main(int argc, char** argv)
     char err[200];
     unsigned char* fw[2] = {0, 0};
     unsigned fw_size[2] = {0, 0};
-    int i, probe = 0, waiting_said = 0;
+    int i, probe = 0, waiting_said = 0, exit_code = 0;
     pthread_t lt;
     setvbuf(stdout, 0, _IOLBF, 0);
     for (i = 1; i < argc; ++i) {
@@ -807,14 +836,23 @@ int main(int argc, char** argv)
         waiting_said = 0;
         if (!fw[id->rtw88] && !(fw[id->rtw88] = load_firmware(fw_path, id->rtw88, &fw_size[id->rtw88])))
             return 1;
-        if (run(&conf, fw[id->rtw88], fw_size[id->rtw88], id) && !g_stop)
-            sleep(3);   /* a failed start: again in a moment (the stick may still be settling) */
-        else if (!g_stop)
-            sleep(1);
+        {
+            int need_exit = 0;
+            const int rrc = run(&conf, fw[id->rtw88], fw_size[id->rtw88], id, &need_exit);
+            if (need_exit && !g_stop) {
+                say("wifi: exiting so the USB stack starts fresh on the next run");
+                exit_code = 1;
+                break;
+            }
+            if (rrc && !g_stop)
+                sleep(3);   /* a failed start: again in a moment (the stick may still be settling) */
+            else if (!g_stop)
+                sleep(1);
+        }
     }
     wusb_stop();
     unlink(g_socket);
     unlink(WIFI_AP_FILE);
     say("wifi: stopped");
-    return 0;
+    return exit_code;
 }
