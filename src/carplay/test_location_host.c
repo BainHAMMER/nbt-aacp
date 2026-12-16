@@ -79,7 +79,20 @@ static void sentences(void)
     f.has_alt = 0;
     loc_rmc(b, sizeof(b), &f, 0, UTC);
     check("RMC: V, south, west, speed and course not known",
-          strstr(b, ",V,3351.4071,S,15112.9178,W,0.00,0.00,151226,,,*") && checksum_ok(b));
+          strstr(b, ",V,3351.4071,S,15112.9178,W,,,151226,,,*") && checksum_ok(b));
+    f.speed = f.course = 0;
+    loc_rmc(b, sizeof(b), &f, 1, UTC);
+    check("RMC: standing, facing north: known", strstr(b, ",W,0.00,0.00,151226,,,*") && checksum_ok(b));
+    {
+        static const struct { double course; const char* text; } c[] = {{359.994, ",0.00,359.99,"}, {359.995, ",0.00,0.00,"},
+            {359.9999, ",0.00,0.00,"}, {360, ",0.00,0.00,"}, {0.004, ",0.00,0.00,"}, {7.05, ",0.00,7.05,"}, {84.4, ",0.00,84.40,"}};
+        unsigned i;
+        for (i = 0; i < sizeof(c) / sizeof(c[0]); ++i) {
+            f.course = c[i].course;
+            loc_rmc(b, sizeof(b), &f, 1, UTC);
+            check("RMC: the course below 360", strstr(b, c[i].text) && !strstr(b, "360.00") && checksum_ok(b));
+        }
+    }
     f.lat_e7 = 479999999;   /* 59.999994 minutes */
     f.lon_e7 = 99999999;
     loc_gga(b, sizeof(b), &f, 1, UTC);
@@ -163,6 +176,17 @@ static void links(void)
     check("the yaw is old: no PAGCD", due(&a, 3000) == 2);
 }
 
+static void no_heading(void)   /* a car that gives no heading (and, before the first one, no speed either) */
+{
+    struct loc_link a;
+    loc_init(&L, 0);
+    fix_at(1000, "481173000 115166667 -1 0 0 0 0");
+    loc_start(&L, &a, LOC_RMC, 1000);
+    check("neither heading nor speed: both empty, not north", due(&a, 1000) == 2 && strstr(O[1], ",01131.0000,E,,,"));
+    loc_records(&L, "s 1500 13889\n");
+    check("the speed from the car", due(&a, 2000) == 2 && strstr(O[1], ",E,27.00,,"));
+}
+
 static void speeds(void)
 {
     struct loc_link a;
@@ -213,6 +237,7 @@ static void staleness(void)
     check("the last valid one, not valid", n == 2 && strstr(O[0], "4807.0380,N,01131.0000,E,0,00") && strstr(O[1], ",V,4807.0380"));
     n = due(&a, 8000);
     check("once a second", n == 2);
+    check("and its speed is not known", strstr(O[1], ",E,,84.40,") != 0);
     fix_at(9000, "481180000 115170000 13889 84400000 1 54540 1");
     n = due(&a, 9000);
     check("a fix again", n == 2 && strstr(O[0], "4807.0800,N") && strstr(O[1], ",A,"));
@@ -461,7 +486,21 @@ static void dead_reckoning(void)
     before = sent;
     drive(&s, 10200, 20, 3, &k, &sent);
     check("then 2 a second, GGA on the whole ones", sent - before >= 28 && sent - before <= 33 && L.state == LOC_DR);
-    drive(&s, 45000, 20, 0, &k, &sent);
+    {   /* the iPhone is told that it is an estimate */
+        int i, gga = 0, rmc = 0, other = 0;
+        unsigned n, j;
+        for (i = 0; i < 4; ++i) {
+            drive(&s, 480, 20, 0, &k, &sent);
+            n = loc_due(&L, &k, s.t + 500, UTC + s.t, O, K);
+            for (j = 0; j < n; ++j) {
+                gga += K[j] == LOC_GGA && strstr(O[j], ",E,6,08,") && checksum_ok(O[j]);
+                rmc += K[j] == LOC_RMC && strstr(O[j], ",A,") && strstr(O[j], ",,,E*") && checksum_ok(O[j]);
+                other += (K[j] == LOC_GGA && !strstr(O[j], ",E,6,")) || (K[j] == LOC_RMC && !strstr(O[j], ",,,E*"));
+            }
+        }
+        check("dead reckoning says estimated: GGA 6, RMC mode E", gga >= 1 && rmc >= 2 && !other);
+    }
+    drive(&s, 43000, 20, 0, &k, &sent);
     from = off_m(&s);
     printf("  tunnel: %.0f m since the last fix, %.1f m off\n", L.dr.since_m, from);
     check("1200 m on: within 3 %", L.dr.since_m > 1100 && from < 36);
@@ -511,8 +550,11 @@ static void accuracy(void)
     L.dr.scale = s.scale * 1.05;   /* 5 % too far: 25 m after 500 */
     L.dr.ratio_n = 0;
     L.dr.off_n = 0;
-    drive(&s, 60000, 20, 0, &k, &sent);
+    L.dr.shadow.on = 0;
+    drive(&s, 35000, 20, 0, &k, &sent);
     check("5 percent too far: 25 m", L.dr.off_n >= 1 && dr_off(&L.dr) > 18 && dr_off(&L.dr) < 35 && good < 12);
+    drive(&s, 60000, 20, 0, &k, &sent);
+    check("measured right again: its checks only", fabs(L.dr.scale / s.scale - 1) < 0.01 && L.dr.off_n >= 1 && dr_off(&L.dr) < 12);
 }
 
 static void missing_inputs(void)
@@ -640,10 +682,22 @@ static void keeping(void)
         check("4 percent in small steps: kept, a few times only", writes >= 2 && writes <= 4 && fabs(e.saved_scale / e.scale - 1) <= 0.0101);
         dr_init(&e, 0);
         dr_restore(&e, 0.0200, 1);
-        paths(&e, &t, &ticks, &lat, 0.0206, 15);
-        check("other tyres, 15 paths: in use, not kept yet", e.scale > 0.0204 && !dr_save_due(&e));
-        paths(&e, &t, &ticks, &lat, 0.0206, 8);
+        paths(&e, &t, &ticks, &lat, 0.0203, 15);
+        check("1.5 percent, 15 paths: in use, not kept yet", e.scale > 0.0202 && e.measured && !dr_save_due(&e));
+        paths(&e, &t, &ticks, &lat, 0.0203, 8);
         check("after 20: kept", dr_save_due(&e));
+        dr_init(&e, 0);
+        dr_restore(&e, 0.0101283, 1);   /* the car's, 2026-12-15: its next drive had 10 to 19 paths */
+        paths(&e, &t, &ticks, &lat, 0.0098530, 12);
+        check("2.8 percent too long: kept after the first 10", e.measured && dr_save_due(&e) && fabs(e.scale / 0.0098530 - 1) < 0.005);
+        e.off_n = 5;
+        e.off_scale = 0.0101283;
+        paths(&e, &t, &ticks, &lat, 0.0098530, 1);
+        check("another scale: the accuracy checks start again", e.off_n == 0);
+        e.off_n = 5;
+        e.off_scale = e.scale;
+        paths(&e, &t, &ticks, &lat, 0.0098530, 1);
+        check("the same scale: they stay", e.off_n == 5);
         dr_direction(&e, 1);
         dr_forget(&e);
         check("forgotten: from the start, the direction stays", e.scale == 0 && !e.sign && !e.saved_scale && dr_percent(&e) == 0 &&
@@ -675,6 +729,7 @@ int main(void)
     lines();
     sentences();
     links();
+    no_heading();
     speeds();
     staleness();
     test_shift();

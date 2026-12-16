@@ -18,6 +18,8 @@
  * Debugging only: NBT_LOCATION_TRACE=1 writes every sentence (positions!) to /fs/ram3/nbt-aa-location-sent.log (2 MB at
  * most). To see whether the iPhone uses our position: "echo 300 > /fs/ram3/nbt-aa-location-offset" sends it 300 m north of
  * the car, at once, only while the car stands (1..5000); removed with the file or a reboot.
+ * "echo > /fs/ram3/nbt-aa-location-nogps": the car's GPS is ignored, as in a tunnel, to see what dead reckoning does and
+ * whether the iPhone follows it; with "rm" (or by itself after 5 minutes) the log says how far off it was.
  * "echo off > /fs/ram3/nbt-aa-location-yaw": no yaw rate for the iPhone, "echo flip >" the other way round (both at once,
  * to see whether the direction on its map gets better).
  */
@@ -40,17 +42,20 @@
 #define STATUS_FILE LOC_RAM "/nbt-aa-location-status"
 #define TRACE_FILE LOC_RAM "/nbt-aa-location-sent.log"
 #define YAW_FILE LOC_RAM "/nbt-aa-location-yaw"
+#define NOGPS_FILE LOC_RAM "/nbt-aa-location-nogps"
 #define OFFSET_FILE LOC_RAM "/nbt-aa-location-offset"
 #define SCALE_NAME "wheel-scale"
 #define DR_FILE LOC_RAM "/nbt-aa-dr"
 #define DR_RESET LOC_RAM "/nbt-aa-dr-reset"
 
+enum { NOGPS_MS = 300000 };   /* the test without GPS ends by itself */
 enum { POLL_MS = 200, STATUS_MS = 10000, LOG_MS = 60000 };
 
 static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;   /* the links' threads and watch() */
 static struct loc g_loc;
 static int g_on, g_trace;
 static long long g_polled, g_status_at, g_logged_at;
+static long long g_nogps;      /* the test without GPS: since then, 0 = no test */
 static int g_stamped;         /* the plugin says when it wrote the GPS line ("p") */
 static char g_line[128];      /* without that: the line as last seen, and its file's time */
 static time_t g_mtime;
@@ -122,8 +127,10 @@ static void scale_load(void)
     {
         struct dr* d = &g_loc.dr;
         const char* p = strstr(b, "\noffs=");
+        const char* s = strstr(b, "\nscale=");
         g_cal.confirmed = value(b, "confirmed");
-        p = p ? p + 6 : "";
+        d->off_scale = s ? atof(s + 7) : 0;
+        p = p && d->off_scale > 0 && fabs(d->off_scale - d->scale) <= 0.01 * d->scale ? p + 6 : "";
         while (d->off_n < DR_CHECKS && sscanf(p, "%lf", &d->off[d->off_n]) == 1) {
             ++d->off_n;
             p += strcspn(p, ",\n");
@@ -210,7 +217,9 @@ static void learning(long long now)
 static void status(long long now)
 {
     char b[1600], *p, *e;
-    const int n = loc_report(&g_loc, b, sizeof(b), now);
+    int n = loc_report(&g_loc, b, sizeof(b), now);
+    if (g_nogps)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "TEST: the car's GPS is ignored for %lld s\n", (now - g_nogps) / 1000);
     file_write(STATUS_FILE, b, (unsigned)n);
     chmod(STATUS_FILE, 0644);
     g_status_at = now;
@@ -247,6 +256,21 @@ void location_end(void)
 }
 
 /* the plugin's line: new when the vehicle file says so (stamp: when), else when the file changed */
+static int no_gps(long long now)
+{
+    const int on = access(NOGPS_FILE, F_OK) == 0;
+    if (on && !g_nogps) {
+        g_nogps = now;
+        say("location: TEST: the car's GPS is ignored from now on (" NOGPS_FILE "), 5 minutes at most");
+    } else if (on && now - g_nogps > NOGPS_MS)
+        unlink(NOGPS_FILE);
+    else if (!on && g_nogps) {
+        g_nogps = 0;
+        say("location: TEST over: the car's GPS is used again");
+    }
+    return g_nogps != 0;
+}
+
 static void gps(long long now, long long stamp)
 {
     char b[128];
@@ -267,7 +291,7 @@ static void gps(long long now, long long stamp)
         g_mtime = st.st_mtime;
         strcpy(g_line, b);
     }
-    if (!loc_parse_fix(b, &f))
+    if (!no_gps(now) && !loc_parse_fix(b, &f))
         loc_gps(&g_loc, at, &f);
 }
 
@@ -326,6 +350,7 @@ static void poll_locked(long long now)
         loc_records(&g_loc, b);
     if (text_read(VEHICLE_FILE, b, sizeof(b)) > 0)
         stamp = loc_records(&g_loc, b);
+    no_gps(now);
     gps(now, stamp);
     test_offset();
     loc_update(&g_loc, now);

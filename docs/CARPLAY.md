@@ -302,7 +302,8 @@ yaw rate is known.
 **Identification:** LocationInformation (`fffb`) in the sent list, Start / Stop (`fffa`, `fffc`) in the taken list, and the
 group 22 with GGA (17), RMC (18), the speed (20) and the yaw rate (21) only when the car gives them at that moment
 (a yaw rate only together with the speed). An iPhone that rejects it gets the identification again without speed and yaw,
-then without the position, only then without the cluster's lists as before.
+then without the position, only then without the cluster's lists as before. When it says what it refuses and the position is not
+among it, the cluster's lists go first and the position stays.
 
 **One link per session** names it: iOS binds an accessory's location to the first iAP2 link that offers it and does not
 move it when that link closes. Offered over Bluetooth and again over Wi-Fi, the iPhone refused every position on Wi-Fi
@@ -321,7 +322,7 @@ accepted on iOS 27.0.1). So it is offered on the link that stays:
 | --- | --- | --- |
 | valid | a GPS line at most 5 s old | `$GPGGA` quality 1, `$GPRMC` A |
 | valid, hardly moved | no new line, but by its speed the car drove at most 15 m since the last one, for up to 5 min; standing, as long as the wheel counters do not move either | the same position: a car's GPS that reports changes only may be silent at a red light |
-| dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, see below |
+| dead reckoning | older, and wheels, yaw rate and calibration are there | the estimated position, marked so (GGA quality 6, RMC mode E), see below |
 | lost | older | the last valid position with quality 0 / V |
 
 `$PASCD` (the speed, component 4) and `$PAGCD` (the yaw rate, component 5) go out whenever asked for and known, also
@@ -331,19 +332,20 @@ a manual gearbox says 15 in every gear (car 2026-12-15). **Heading:** iDrive 4 c
 plugin's line takes the number as degrees (Android Auto's behaviour, left as it is), up to 105 degrees wrong; nbt_carplay
 takes the number back out and scales it. It checks that against the way driven (straight pieces of 25 m, forwards) and
 changes to degrees or clockwise when those fit clearly better, or to the way driven when nothing fits; the status file's
-`heading:` line says which, and how far off it is. Satellites, HDOP and the age are not in the car's data
+`heading:` line says which, and how far off it is. A heading or speed that is not known is left empty in the
+RMC. Satellites, HDOP and the age are not in the car's data
 (08, 1.0). The time is the head unit's clock; the log says so when that is not set.
 
 **Dead reckoning** (`cp_dr.c`) learns while driving with GPS: metres per wheel tick (10 stretches of 100 m and more at a
 steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the GPS course) and its zero (while standing).
 It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
-`updates=`. That file is written when it was learned and when it changed (more than 1 % from what is kept, after 20 new
-stretches), never for a date alone; every drive measures it again, and the last confirmation is only in
+`updates=`. That file is written when it was learned and when it changed (more than 2 % from what is kept, after 20 new
+stretches more than 1 %), never for a date alone; every drive measures it again, and the last confirmation is only in
 `/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Advanced >
 Dead reckoning; "Reset dead reckoning learning" there makes it forget everything (`/fs/ram3/nbt-aa-dr-reset`). Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
 constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,
-then compared with the GPS (`dr accuracy:` in the status, the median of the last 16; the GPS's own few metres are in it;
+then compared with the GPS (`dr accuracy:` in the status, the median of the last 16 with the same calibration; the GPS's own few metres are in it;
 nothing of it goes to the iPhone). When the GPS was really gone, the log and the status say how far off the estimate was
 when it came back. A simulated good car: about 4 m after 500 m, 13 m after a tunnel of 1.2 km with a bend.
 
@@ -355,7 +357,9 @@ debugging only and not for posting.
 **Does the iPhone use it?** Parked, with CarPlay connected and Apple Maps open: `echo 300 >
 /fs/ram3/nbt-aa-location-offset`. From then on the iPhone gets a position 300 m north of the car; a map that moves there
 is using ours, for every app, as iOS takes one position for all. `rm /fs/ram3/nbt-aa-location-offset` ends it, a reboot
-too. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
+too. **Dead reckoning without a tunnel:** `echo > /fs/ram3/nbt-aa-location-nogps` while driving: the car's GPS is ignored, so
+after 5 s the iPhone gets the estimated positions only. `rm` ends it (so does a reboot, and it ends by itself after 5
+minutes); then the log and iDrive's page say how far off it was. `echo off > /fs/ram3/nbt-aa-location-yaw` (or
 `flip`) leaves the yaw rate out (or turns it round), to see what it does to the map. The offset only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
 `TEST`. Not with Waze reports: they would be 300 m off.
 

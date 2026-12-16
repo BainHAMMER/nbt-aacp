@@ -106,6 +106,8 @@ struct phone {
     unsigned n;
     unsigned seq, theirs, step;
     int rejects;                        /* identifications to reject first */
+    const unsigned char* refused;       /* the rejections' parameters */
+    unsigned refused_n;
     const unsigned char* script;        /* sent after the authentication: one control message */
     unsigned script_n;
     long long until, stop_at;
@@ -174,7 +176,7 @@ static int phone_write(void* ctx, const unsigned char* b, unsigned n)
     id = get16(b + 13);
     if (id == 0x1d01) {
         if (p->rejects-- > 0)
-            message(p, 0x1d03, 0, 0);
+            message(p, 0x1d03, p->refused, p->refused_n);
         else {
             message(p, 0x1d02, 0, 0);
             message(p, 0xaa05, 0, 0);
@@ -507,6 +509,50 @@ int main(void)
     run(p, IAP2_WIRED, 0, 300);
     check("rejected three times: the basic one, CarPlay starts", count(p, 0x1d01) == 4 && count(p, 0x4170) == 0 &&
                                                                      count(p, 0x5200) == 1);
+    {   /* an iPhone that says what it refuses */
+        static const unsigned char lists_only[] = {0, 8, 0, 6, 0x41, 0x70, 0x41, 0x72, 0, 6, 0, 7, 0x41, 0x71};
+        static const unsigned char group[] = {0, 8, 0, 22, 0, 4, 0, 21}, message_id[] = {0, 6, 0, 6, 0xff, 0xfb};
+        static const unsigned char whole_list[] = {0, 4, 0, 6};
+        car(1, 0);
+        p = fresh();
+        p->rejects = 1;
+        p->refused = lists_only;
+        p->refused_n = sizeof(lists_only);
+        p->script = ASK_ALL;
+        p->script_n = sizeof(ASK_ALL);
+        run(p, IAP2_WIRED, 0, 1500);
+        check("only the cluster's messages refused: those go, the position stays", count(p, 0x1d01) == 2 && offered(p, 1) == 11 &&
+                                                                                      count(p, 0x4170) == 0 && sentences(p, "$GPGGA,") == 2);
+        car(1, 0);
+        p = fresh();
+        p->rejects = 2;
+        p->refused = lists_only;
+        p->refused_n = sizeof(lists_only);
+        run(p, IAP2_WIRED, 0, 300);
+        check("refused again without them: then the position", count(p, 0x1d01) == 3 && offered(p, 1) == 11 && offered(p, 2) == 3 &&
+                                                                    count(p, 0x5200) == 1);
+        car(1, 0);
+        p = fresh();
+        p->rejects = 1;
+        p->refused = group;
+        p->refused_n = sizeof(group);
+        run(p, IAP2_WIRED, 0, 300);
+        check("the position's group refused: without the speed and yaw, the lists stay", offered(p, 1) == 3 && count(p, 0x4170) == 1);
+        car(1, 0);
+        p = fresh();
+        p->rejects = 1;
+        p->refused = message_id;
+        p->refused_n = sizeof(message_id);
+        run(p, IAP2_WIRED, 0, 300);
+        check("its message refused: the same", offered(p, 1) == 3 && count(p, 0x4170) == 1);
+        car(1, 0);
+        p = fresh();
+        p->rejects = 1;
+        p->refused = whole_list;
+        p->refused_n = sizeof(whole_list);
+        run(p, IAP2_WIRED, 0, 300);
+        check("a list as a whole refused: the position first", offered(p, 1) == 3 && count(p, 0x4170) == 1);
+    }
     location_end();
     check("the status file goes", access(LOC_RAM "/nbt-aa-location-status", F_OK) != 0);
     check("no position in the log", !strstr(g_said, "4807") && !strstr(g_said, "4811") && !strstr(g_said, "48.11"));

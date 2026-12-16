@@ -201,6 +201,30 @@ static void later_drive(void)   /* the same car: nothing to write at all */
     location_end();
 }
 
+static void without_gps(void)   /* the test switch: as a tunnel, the lines still coming */
+{
+    char b[2000];
+    int n;
+    location_start();
+    drive(40, 10, 0, 1);
+    check("before the test", strstr(page(), "state=ready\n") != 0);
+    text_file("nbt-aa-location-nogps", "\n");
+    drive(25, 10, 0, 1);
+    check("the GPS ignored: dead reckoning", strstr(page(), "state=active\n") && strstr(g_said, "TEST: the car's GPS is ignored"));
+    n = file_read(LOC_RAM "/nbt-aa-location-status", b, sizeof(b) - 1);
+    b[n > 0 ? n : 0] = 0;
+    check("in the status", strstr(b, "gps: dead reckoning") && strstr(b, "TEST: the car's GPS is ignored for "));
+    unlink(LOC_RAM "/nbt-aa-location-nogps");
+    drive(5, 10, 0, 1);
+    check("removed: the GPS again, and how far off it was", strstr(page(), "state=ready\n") && strstr(g_said, "TEST over: the car's GPS is used again") &&
+                                                                field(page(), "\ngone_m=") > 200 && field(page(), "\ngone_off=") < 10);
+    text_file("nbt-aa-location-nogps", "\n");
+    drive(310, 10, 0, 1);
+    check("forgotten: over by itself after 5 minutes", access(LOC_RAM "/nbt-aa-location-nogps", F_OK) != 0 && strstr(page(), "state=ready\n"));
+    check("nothing written for it", g_writes == 0);
+    location_end();
+}
+
 static void after_restart(void)   /* RAM empty, and the first version's file: no dates in it */
 {
     unlink(LOC_RAM "/nbt-aa-dr");
@@ -216,6 +240,24 @@ static void after_restart(void)   /* RAM empty, and the first version's file: no
     check("other tyres: written once, counted, the first date kept", g_writes == 1 && field(kept(), "\nupdates=") == 1 &&
                                                                           RECENT(field(kept(), "\nchanged=")) && RECENT(field(kept(), "\nlearned=")));
     location_end();
+}
+
+static void slow_first(void)   /* the car's two drives of 2026-12-15: learned too long, then a drive with few paths */
+{
+    state_write("wheel-scale", "0.0101283 1\nlearned=1797353563\nchanged=0\nupdates=0\n", 50);
+    text_file("nbt-aa-dr", "state=ready\nscale=0.0101283\nconfirmed=0\noff=18.3\nchecks=3\noffs=20.3,18.3,19.5\n");
+    g_writes = 0;
+    g_car.scale = 0.0098530;
+    location_start();
+    drive(5, 0, 0, 1);
+    check("the checks from before are there", field(page(), "\nchecks=") == 3);
+    drive(150, 10, 0, 1);
+    check("12 to 15 paths: the better scale is kept", g_writes == 1 && fabs(atof(kept()) / 0.0098530 - 1) < 0.005 &&
+                                                         field(kept(), "\nupdates=") == 1 && field(kept(), "\nlearned=") == 1797353563);
+    drive(250, 10, 0, 1);
+    check("the accuracy is the better scale's", g_writes == 1 && field(page(), "\nchecks=") >= 2 && atof(strstr(page(), "\noff=") + 5) < 5);
+    location_end();
+    g_car.scale = 0.0101283;
 }
 
 static void reset_drive(void)
@@ -270,7 +312,7 @@ static void rubbish(void)
 
 int main(int argc, char** argv)
 {
-    static void (*const runs[])(void) = {first_drive, later_drive, after_restart, reset_drive, reset_before, no_wheels, rubbish};
+    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish};
     const unsigned n = sizeof(runs) / sizeof(runs[0]);
     g_opt.state_dir = LOC_RAM "/kept";
     setenv("NBT_CAR_GPS", "1", 1);
@@ -280,6 +322,7 @@ int main(int argc, char** argv)
         unlink(LOC_RAM "/nbt-aa-gps");
         unlink(LOC_RAM "/nbt-aa-vehicle");
         unlink(LOC_RAM "/nbt-aa-motion");
+        unlink(LOC_RAM "/nbt-aa-location-nogps");
         runs[i]();
         check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "444"));
         printf("  run %d: %d checks\n", i, g_checks);

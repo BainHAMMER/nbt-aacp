@@ -40,6 +40,7 @@ struct loc_fix {
 int loc_parse_fix(const char* line, struct loc_fix* f);
 
 int loc_gga(char* out, unsigned size, const struct loc_fix* f, int quality, long long utc_ms);
+enum { LOC_VOID, LOC_VALID, LOC_ESTIMATED };   /* RMC: V, A, A with the mode E (estimated, as GGA quality 6) */
 int loc_rmc(char* out, unsigned size, const struct loc_fix* f, int valid, long long utc_ms);
 
 struct loc_sample {
