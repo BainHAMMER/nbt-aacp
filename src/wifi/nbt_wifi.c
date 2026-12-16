@@ -55,6 +55,10 @@ const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
     {0x2c4e, 0x010a, "RTL8812BU", 1},   /* Mercusys MA30N AC1300 Nano (Linux rtw88: rtw8822bu) */
     {0, 0, 0, 0}};
+/* BMW's media launcher (vdev-medialaunch) probes a USB device it does not know 2 to 3 s after it appears, with a USB
+ * reset (usbd_reset_device; car 2026-12-16, three plug-ins of the T3U: in rtw88's first second of starting it). An
+ * rtw88 stick is left alone till then, so that the reset does not fall into the start that loads its firmware. */
+#define LAUNCHER_MS 5000
 /* the firmware: rtwn's, rtw88's (WUSB_IDS[].rtw88) */
 #define FIRMWARE_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-firmware/"
 static const struct {
@@ -980,6 +984,7 @@ int main(int argc, char** argv)
     unsigned char* fw[2] = {0, 0};
     unsigned fw_size[2] = {0, 0};
     int i, probe = 0, waiting_said = 0, exit_code = 0;
+    long long seen = 0;   /* when the stick was found */
     pthread_t lt;
     setvbuf(stdout, 0, _IOLBF, 0);
     for (i = 1; i < argc; ++i) {
@@ -1056,6 +1061,7 @@ int main(int argc, char** argv)
     while (!g_stop) {
         const struct wusb_id* id = wusb_present();
         if (!id) {
+            seen = 0;
             if (!waiting_said) {
                 say("wifi: waiting for a stick (%04x:%04x %s, %04x:%04x %s)", WUSB_IDS[0].vendor, WUSB_IDS[0].product,
                     WUSB_IDS[0].name, WUSB_IDS[1].vendor, WUSB_IDS[1].product, WUSB_IDS[1].name);
@@ -1065,8 +1071,18 @@ int main(int argc, char** argv)
             continue;
         }
         waiting_said = 0;
+        if (!seen) {
+            seen = ms_now();
+            if (id->rtw88)
+                say("wifi: %s found, started in %d s (after BMW's media launcher has reset it)", id->name,
+                    LAUNCHER_MS / 1000);
+        }
         if (!fw[id->rtw88] && !(fw[id->rtw88] = load_firmware(fw_path, id->rtw88, &fw_size[id->rtw88])))
             return 1;
+        if (id->rtw88 && ms_now() - seen < LAUNCHER_MS) {
+            usleep(100000);
+            continue;
+        }
         {
             int need_exit = 0;
             const int rrc = run(&conf, fw[id->rtw88], fw_size[id->rtw88], id, &need_exit);

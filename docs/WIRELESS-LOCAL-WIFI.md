@@ -29,14 +29,14 @@ has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part
 (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit, `scripts/wifi_deps.py`), and
 Realtek's firmware ([Firmware](#firmware)).
 
-Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not tested in a car yet: Linux's own
+Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
 driver for it, rtw88 (GPL-2.0 OR BSD-3-Clause), compiled unchanged; the build downloads its files from the kernel at a
 pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211
 (`kcompat.h`) and drives it the way mac80211 does for an access point (`rtw88_glue.c`). It needs its own firmware
 ([Firmware](#firmware)). On a PC it starts the access point, answers probes (acknowledged over the air) and its
 register writes match Linux's for the same stick ([Tests](#tests)); an iPhone joined it there with WPA2 and got its
 DHCP address (protected frames come up from the chip with no keys in it and are decrypted in software, as with the T2U).
-Not tried yet: power save, throughput, a USB 2 port such as the car's.
+Not tried yet: power save, throughput. On a PC it also runs on a USB 2 port (480 Mbit/s, as the car's).
 `nbt_wifi` looks for these two IDs (`WUSB_IDS` in `nbt_wifi.c`).
 
 **The head unit coding `BTAS_IAP` = `aktiv` (iAP over Bluetooth).** Without it the car never opens the iPhone's iAP
@@ -269,7 +269,12 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (Advanced > Logging), `
   `wifi: access point "BMW-NBT-..." up on channel 36, BSSID ..., WPA2-PSK (CCMP)`,
   `wifi: <MAC> associated (AID 1, HT, WMM), starting the WPA2 handshake`, `wifi: <MAC> handshake message 2 ok, sending 3`,
   `wifi: <MAC> connected (WPA2, AID 1)`, `wifi: DHCP ACK 192.168.105.10 to <MAC>`, `wifi: station <MAC> joined, handshake done`;
-  every 30 s the transfers / frames counts; `rtwn: ...` lines are the ported driver's own errors.
+  every 30 s the transfers / frames counts; `rtwn: ...` lines are the ported driver's own errors. With the T3U:
+  `wifi: RTL8812BU found, started in 5 s (after BMW's media launcher has reset it)`, `rtw88: chip 0c493d35 (cut 3),
+  2 RF paths, RFE 3, crystal 27: starting it` (what rtw88 read from the chip; these values are the owner's stick on a
+  PC), `rtw88: the firmware takes no commands (mailbox .., MCU ...., functions ....): not started` (the stick is
+  started again 3 s later), `usb: event N for device N` (the USB stack's other notices for the stick); `rtw88: ...`
+  lines are rtw88's own messages.
 - `iapgate.log` (nbt_iapgate): `in front of /dev/IAP1: passing it to nbt_carplay only`, then one line per open
   (`passed on` / `refused`, the process and pid).
 - `carplay-N.log` (nbt_carplay): `wifi-link:` (the socket, the access point, the iPhone on our Wi-Fi, its DHCP
@@ -320,6 +325,24 @@ On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 Built with the QNX 6.5 toolchain (`scripts\build_all.py`): nbt_wifi, nbt_iapgate, nbt_carplay, native_service.
 
 ## Seen in the car, and not known yet
+
+Car 2026-12-16 (the owner's F10, T3U, three plug-ins): the access point was reported up, but no phone saw it.
+- wifi.log: the firmware booted, then took no command: `rtw88: failed to send h2c command` from the end of the
+  start on, every 2 s; 0 transfers in; the start of the access point took 10 s (rtw8822b's calibration waits up to
+  300 x 20 ms for the firmware) instead of 0.25 s on a PC.
+- The system log, each time: BMW's media launcher (`vdev-medialaunch`) took the stick for an Android phone 2 to 3 s
+  after it appeared (`is_OAP_capable: found = 1`), reset it (`usbd_reset_device`) and then called it `Unsupported
+  device`; the reset came in rtw88's first second of starting the chip. Its `aoap-switch` did not start (`Permission
+  denied`), so nothing was written to the stick.
+- The cause was not the reset: with the start moved after it (5 s), the chip still powered down, `rtw88: the
+  firmware takes no commands (mailbox ea, MCU c078, functions 501f): not started`. QNX's headers have no
+  `__LITTLE_ENDIAN` (glibc has), so rtw88's `main.h` laid out `struct rtw_phy_cond` and the efuse's power differences
+  in big-endian order on the head unit: the PHY tables' conditions were taken as register writes, 0x40000000 was cut to
+  register 0 and switched the chip's core power off. A PC build with that layout gives the car's three numbers on the
+  same stick; with `__LITTLE_ENDIAN` defined (`kcompat.h`, dcd766a7) the access point comes up. Not car-tested since.
+- Kept: an rtw88 stick is left alone for 5 s after it appears (so the launcher's reset does not fall into the start
+  that loads its firmware; whether that reset alone would break a start is not known), and a start whose firmware
+  takes no commands is not reported as up but started again (tested on a PC with the chip's CPU stopped after boot).
 
 Car 2026-12-15 (iPhone, `BTAS_IAP` coded):
 - The ported FreeBSD driver brings the stick up on QNX's USB stack: firmware, radio on channel 36, the access point,

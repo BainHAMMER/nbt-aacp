@@ -101,6 +101,15 @@ static void removed(struct usbd_connection* c, usbd_device_instance_t* d)
     pthread_mutex_unlock(&g_m);
 }
 
+/* the USB stack's other notices for the stick (types not documented): to see whether BMW's media launcher's USB reset
+ * of it (nbt_wifi.c, LAUNCHER_MS) reaches us */
+static void event(struct usbd_connection* c, usbd_device_instance_t* d, _Uint16t type)
+{
+    (void)c;
+    if (known(d->ident.vendor, d->ident.device))
+        say("usb: event %u for device %u", (unsigned)type, (unsigned)d->devno);
+}
+
 int wusb_start(void)
 {
     usbd_connect_parm_t parm;
@@ -113,6 +122,7 @@ int wusb_start(void)
     funcs.nentries = _USBDI_NFUNCS;
     funcs.insertion = inserted;
     funcs.removal = removed;
+    funcs.event = event;
     parm.vusb = USB_VERSION;
     parm.vusbd = USBD_VERSION;
     parm.ident = &ident;

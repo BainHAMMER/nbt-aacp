@@ -378,7 +378,19 @@ int rtw88_nbt_start(struct wusb* u, const unsigned char* fw, unsigned fw_size, u
     if (!rc) {
         g.hw = (struct ieee80211_hw*)usb_get_intfdata(&g.intf);
         d = (struct rtw_dev*)g.hw->priv;
+        rtw88_log("chip %08x (cut %u), %u RF paths, RFE %u, crystal %02x: starting it", d->hal.chip_version,
+                  d->hal.cut_version, d->hal.rf_path_num, d->efuse.rfe_option, d->efuse.crystal_cap);
         rc = rtw_ops.start(g.hw);
+    }
+    if (!rc) {   /* the firmware took the start's mailbox commands (car 2026-12-16: it took none, the chip had powered
+                  * down, kcompat.h's __LITTLE_ENDIAN; the access point was reported up all the same): else the chip
+                  * is started again */
+        u8 box;
+        if (read_poll_timeout(rtw_read8, box, !(box & 0xf), 1000, 100000, false, d, REG_HMETFR)) {
+            rtw88_log("the firmware takes no commands (mailbox %02x, MCU %04x, functions %04x): not started", box,
+                      rtw_read16(d, REG_MCUFW_CTRL), rtw_read16(d, REG_SYS_FUNC_EN));
+            rc = -EIO;
+        }
     }
     if (!rc) {   /* the country as "iw reg set" gives it; a country in the efuse comes first (rtw88's regd.c) */
         regd(g.hw->wiphy, country, NL80211_REGDOM_SET_BY_USER);

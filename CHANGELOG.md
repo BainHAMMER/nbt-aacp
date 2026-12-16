@@ -60,6 +60,14 @@ Settings > About shows it for each slot.
   - `nbt_knob` (`bt_start.hpp`, `nbt_knob.cpp`): `Open when connected` and `Resume playback` now wait until
     `/fs/ram3/nbt-aa-step` reports `"ready"` (first picture arrived) instead of firing as soon as `state=running`
     appears while wireless CarPlay is still waiting for a phone.
+- **Local wireless with the Archer T3U (the fix is not car-tested yet):** in the car the stick's chip switched itself
+  off at the end of every start, and the access point was reported up all the same. Cause: QNX has no
+  `__LITTLE_ENDIAN`, so rtw88's bit fields took the big-endian order on the head unit (never on a PC); the conditions
+  in its PHY tables became register writes and one reached the chip's power register (fixed in dcd766a7; reproduced on
+  a PC with the head unit's layout: the car's `mailbox ea, MCU c078, functions 501f`). On top of that: a start whose
+  firmware takes no commands is no longer reported as an access point but started again; an rtw88 stick is started
+  5 s after it appears, after BMW's media launcher has reset it (it resets a new USB device 2 to 3 s after it
+  appears); wifi.log names what rtw88 read from the chip and the USB stack's notices for the stick.
 - **Parking assistant over CarPlay (not car-tested):** when BACK in R brought our page back and the gear then left R
   without the car sending "off", CarPlay's picture now comes back (it stayed on the hold page until our page was
   opened again).
