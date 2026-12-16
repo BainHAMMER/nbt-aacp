@@ -67,7 +67,7 @@ const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0 };
 // answer C04 on 0x15 / 0x16 with 286 x 150; nothing asks it here: --f15-hud (cluster-f15-hud) is the switch, on a 6WA.
 const ClusterLayout kF15Hud = { 0x01, 0x10, 0x0D, 0x04, 0x05, 0x0C, 0x13 };
 const unsigned kHudSubs[] = { 0x09, 0x0A, 0x0B, 0x0F, 0x11, 0x13, 0x14 };
-bool g_6wa = false;
+bool g_6wa = false, g_6waFastTx = false;
 // 6WA + windscreen HUD (F31, discussion 38): the factory navigation draws the HUD arrow into a second double-buffer
 // 0x07/0x08 inside the same 82/00; the iDrive "HUD navigation" setting decides which display renders: ON = HUD shows
 // 0x07/0x08 and the cluster's nav area stays blank, OFF = cluster shows 0x05/0x06. The factory always draws both pairs.
@@ -288,12 +288,12 @@ void guidanceActive(bool on) {
 }
 // track = remember the command so that its answer is not taken for the iDrive navigation drawing (onMsg only looks at
 // answers from the cluster's device, so a HUD copy on another device is not tracked: it would only hide iDrive answers)
-// The HUD terminal gets tx 0 instead of 4: on 4 it answered in batches up to 3.3 s late, on 0 in 230 ms on average, 406
-// at most (PCichowczyc, discussion 47, F11 6WB + HUD, driven 2026-12-13). The road sign pictures keep their tx 1.
+// The HUD terminal and 6WA cluster get tx 0 instead of 4: on 4 the MOST control channel batches answers up to 3.3 s
+// late (seen on 6WB HUD discussion 47 and 6WA C04 probe), on 0 in ~230 ms. The road sign pictures keep their tx 1.
 void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx, bool track) {
     const bool hud = dst == g_hudDev && inst == g_hudInst;
     nbt::most::Msg m;
-    m.txType = hud && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 4, TXControl 0 (as the NBT sets it)
+    m.txType = (hud || g_6waFastTx) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
     m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     if (track) {
@@ -476,17 +476,29 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
                    m.len > 3 ? m.data[3] : 0, hudErrs);
         }
     }
+    if (g_6waFastTx && m.fblock == kFb && m.src == kKombi && m.op == 0x9) {
+        static long long lastErr = 0;
+        const long long te = nowMs();
+        if (te - lastErr > 1000) {
+            lastErr = te;
+            printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X\n", m.fkt, (unsigned)m.len,
+                   m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0);
+        }
+    }
     if (m.fblock != kFb || m.src != kKombi || m.op != 0xD) return;
     const long long t = nowMs();
     bool ours = false;
+    long long ackMs = -1;
     pthread_mutex_lock(&g_mx);
     for (unsigned i = 0; i < kPend && !ours; ++i) {
         Pending& p = g_pend[i];
         if (!p.used && p.fkt == m.fkt && t - p.t < 8000 && (m.len < 2 || (m.data[0] == p.inst0 && m.data[1] == p.inst1))) {
-            p.used = true; ours = true;
+            p.used = true; ours = true; ackMs = t - p.t;
         }
     }
     pthread_mutex_unlock(&g_mx);
+    if (ours && m.fkt == 0x20E && ackMs >= 0)
+        printf("%9.3f [cluster] 6WA swap ack in %lld ms\n", t / 1000.0, ackMs);
     if (!ours) {
         // the iDrive navigation draws in bursts (polygons 21D, buffer swaps 20E, cursor C06, bar 227): only several foreign
         // drawing results within 3 s count (car 2026-11-08: single stray results made v2 yield wrongly)
@@ -1198,6 +1210,7 @@ int main(int argc, char** argv) {
     if (forceCluster == 1) { g_6wa = true; printf("[cluster] forced 6WA\n"); }
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
     else detectCluster();
+    g_6waFastTx = g_6wa;
     const bool colourHud = f15 && g_6wa;
     const ClusterLayout& layout = colourHud ? kF15Hud : k6wa;
     const carrow::Style style6 = colourHud ? carrow::styleColourHud() : carrow::style6wa();
