@@ -6,6 +6,13 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay over the head unit's own Wi-Fi module, no stick:** with no phone, board or stick on USB, the
+  module makes the access point (`nbt_wifi --onboard`, BMW's `uaputl`); everything after it is as with the stick. Works in
+  the car. Off with `wifi-onboard.off` ([docs](docs/WIRELESS-LOCAL-WIFI.md)). The commands that bring the module's access
+  point up are from Nunovaz9117.
+- **The car's own Wi-Fi name (local wireless mode):** `BMW-NBT-` and the last 7 characters of the VIN instead of
+  `NBT-CarPlay`, so two cars next to each other no longer have the same network. The iPhone gets the new name over
+  Bluetooth by itself. `ssid` in `wifi.conf` still sets another one. Host-tested.
 - **Wireless CarPlay music uses less CPU:** its AAC decoder (FAAD2) is built in fixed point instead of floating point,
   which this head unit's Atom does slowly. The audio thread went from about 14 % to about 8 % of one CPU core while
   music plays (car-measured, 2026-12-17); the sound is the same. Wired CarPlay sends uncompressed audio and is not affected.
