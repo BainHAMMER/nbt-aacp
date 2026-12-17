@@ -20,6 +20,8 @@ switched on.
   the bit-order fix (dcd766a7), not driven there since.
 - With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. It is used
   when nothing is on USB; `wifi-onboard.off` switches it off.
+- Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
+  "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
 - The network's name is `BMW-NBT-` and the last 7 characters of the VIN (`ssid` in `wifi.conf` sets another): host.
 - The first connection works at the first try, CarPlay comes back by itself when the iPhone returns after being out
@@ -106,6 +108,11 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Wireless switches in the menu (host-tested, not in a car):** three rows in Settings > Features after the car's
+  GPS. Wireless on / off (on by default, after a reboot, file `wifi.off`), the head unit's own Wi-Fi (on,
+  `wifi-onboard.off`), Android Auto instead of CarPlay (off, `wifi-aa`); the last two are greyed out while wireless is
+  off. Switching either of the first two off also removes `wifi.ap`, so a wired iPhone is no longer offered the
+  network. A wired phone needs no switch: the cable always comes first. Without the files nothing changes.
 - **6WB lane row redrawn (simulated, not driven):** slim arrows on one baseline, the lane to take a solid arrow, the
   others thin lines of the same arrow. Before, a lane to take was filled and the others hollow, which needs a thick
   shaft at this size: all of them looked fat and alike. The row is larger on both displays, and the HUD's is drawn for
