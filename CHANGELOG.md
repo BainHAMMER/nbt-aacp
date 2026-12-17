@@ -6,6 +6,134 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+### In short: what test/next has that the release 2026.12.14.48 does not
+
+For testers. One line per change; the entries below this list have the details. After each line: **car** = seen
+working in a car, **host** = tested on a PC only, **simulated** = drawn by the cluster simulator, which is fitted to
+photos of an F10's 6WB and HUD; neither was driven. Everything marked "off by default" changes nothing until it is
+switched on.
+
+**Wireless CarPlay without a bridge board** ([docs](docs/WIRELESS-LOCAL-WIFI.md); the head unit must be coded `BTAS_IAP`)
+
+- With a USB Wi-Fi stick in the car's USB port. TP-Link Archer T2U (RTL8821AU): car. Archer T3U and Mercusys MA30N
+  (RTL8812BU, 5 GHz, 40 MHz, two streams): car on an F11; on other cars the stick's chip switched itself off until
+  the bit-order fix (dcd766a7), not driven there since.
+- With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. It is used
+  when nothing is on USB; `wifi-onboard.off` switches it off.
+- Wireless Android Auto over the stick: car on an F11.
+- The network's name is `BMW-NBT-` and the last 7 characters of the VIN (`ssid` in `wifi.conf` sets another): host.
+- The first connection works at the first try, CarPlay comes back by itself when the iPhone returns after being out
+  of range, and a session no longer ends at the edge of the range while the iPhone is still heard: car, with the
+  head unit's own module (the stick runs the same code, not tried with it).
+- A stick that hangs or is pulled out is started again, and `/dev/IAP1` is taken back from BMW's iPod driver: car.
+- Sound: a packet lost on the Wi-Fi is asked for again (car: 4 of 4 came back in 90 s of music) and one that does
+  not come is covered instead of skipped (host). The AAC decoder needs about half the CPU: 14 % to 8 % of one core,
+  measured in a car.
+- Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
+  seen in a log).
+- The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
+
+**Navigation in the cluster and the Head-Up Display**
+
+- Waze in the cluster and HUD: its arrow, distance and street are read off the CarPlay picture (Features > "Show
+  Waze arrows from the CarPlay picture", off by default): car. Reading from the car's decoded picture instead of an
+  extra key frame every second (`decoder.snreadback`, off by default): car.
+- Waze's speed limit as a road sign (Features > "Phone map speed limit": Off, Cluster and HUD, Cluster only, HUD
+  only): car.
+- The 6WB Head-Up Display shows the guidance (Features > "Show navigation in the 6WB Head-Up Display", off by
+  default): car, on an F11 and an F10.
+- The 6WB cluster keeps up with its HUD: its messages go the fast way too (MOST type 0). An F10's cluster showed
+  each arrow and distance 2 to 3 s after its HUD: simulated.
+- 6WB lane row redrawn, on the cluster and the HUD: slim arrows, the lane to take solid, the others thin lines of the
+  same arrow, larger than before: simulated.
+- 6WB speed sign with bolder digits. On the HUD, with the third word of `hud.on` set to 1 (off by default), the sign
+  is a picture in BMW's look (red ring, white disc) instead of a one-colour shape: simulated; where the HUD shows it
+  is not known yet.
+- Waze's arrow and distance keep counting while the radio or a menu is on screen (before, they went 15 s after
+  leaving the CarPlay page): host.
+- A Waze card that hangs is dropped, a house number or "Str." / "Rd." is no longer read as a distance in feet, and an
+  iPhone that is "not guiding" no longer clears Waze's guidance: host.
+- The cluster looks at the guidance every 100 ms instead of 250: car (6WA).
+- Features > "Prefer street names to road numbers" (off by default): host.
+- 6WA and its HUDs: a larger speed limit sign, a layout with distance and street, lane arrows (off by default), the
+  arrow at HUD size, messages sent the fast way: car on F11 / F15 / F34 for the parts their owners reported.
+
+**The car's GPS for the phone** (Features > "Use the car's GPS in CarPlay / Android Auto", off by default)
+
+- The iPhone gets the car's position, speed and heading over iAP2, wired and wireless: car (a real tunnel not yet).
+- Dead reckoning from the wheel counters and the yaw rate while the GPS is lost, with a page that shows what it has
+  learned (Advanced > "Dead reckoning") and a reset: host; in a car only the learning was seen.
+- Android Auto gets the car's GPS on its sensor channel: car on an F11.
+
+**Calls, sound and Bluetooth**
+
+- After a CarPlay call with "Maintain Bluetooth" off, no music comes out of the car's call channel for a moment
+  any more: host.
+- Recent calls and favourites in the cluster close together with iDrive's list instead of blinking back: host.
+- The Bluetooth source is asked for again when it was not back yet after a session: host.
+
+**Parking assistant and camera**
+
+- BACK in R brings our page back; when the gear then leaves R without the car saying "off", CarPlay's picture now
+  comes back instead of staying on the hold page: host.
+- No "Device connected" text flashing at R before the camera or CarPlay's picture comes: host.
+
+**Connection and start**
+
+- CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
+  plug-in): car, once (first picture 9.1 s after the head unit was ready).
+- Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
+  the 1000 mA offer: car, on one F10.
+- The authentication chip's certificate is read when the iPhone asks, and a signature that BMW's iPod driver got in
+  between is made again: car.
+- Online Entertainment row on the older `HmiMain3D` B13322A, and with audio source F6 (MEDIA button, return from
+  the parking assistant): host, needs a car.
+
+**Menu**
+
+- Settings are on three pages: Features, Compatibility, Advanced. Options marked `*` apply after a reboot.
+- Compatibility > "Enable MINI screen" draws 1200x480 in the middle of the display.
+
+**Logs and installer**
+
+- Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots.
+- The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
+
+**For people who build it**
+
+- The Realtek Wi-Fi firmwares and FreeBSD's `rtwn` headers are downloaded and checked by SHA-256 in the build.
+- `make_payload.py` makes a package without local wireless when `local/wifi/` has no firmware, instead of stopping.
+
+### The changes one by one, newest first
+
+- **6WB lane row redrawn (simulated, not driven):** slim arrows on one baseline, the lane to take a solid arrow, the
+  others thin lines of the same arrow. Before, a lane to take was filled and the others hollow, which needs a thick
+  shaft at this size: all of them looked fat and alike. The row is larger on both displays, and the HUD's is drawn for
+  its own strip instead of being shrunk to 72 % x 80 %. Up to 6 lanes at full size, 7 to 9 smaller. The two colours
+  are constants (`kLaneTake`, `kLaneOther`), for a dimmer colour for the other lanes once a car has shown which
+  palette entry is one. The 6WA and its HUDs are unchanged, byte for byte.
+- **6WB speed sign (simulated, not driven):** bolder, taller digits in the cluster's sign (18 px instead of 15, with
+  3.4 px strokes): the bright disc washed the old ones out to thin grey lines. On the HUD, with the third word of
+  `hud.on` set to 1 (`0101 02 1 both`, off by default), the HUD gets a picture of its own size (286 x 42, or what it
+  answers) with the sign in BMW's look, the road shield and the alert, and no one-colour shape; before, that word sent
+  it the cluster's 305 x 44 picture, which it cannot show. Where the HUD puts the picture is not known yet.
+- **Music in the car's call channel after a CarPlay call (host-tested, not heard in a car):** with "Maintain
+  Bluetooth" off, a call's sound reaches the car's call channel from the iPhone's telephony stream. After the far end
+  hung up, the iPhone kept that stream open for some 3 s and started the music in it, which came out of the call
+  channel at 8 kHz for a moment. Now, once the last call is reported ended, nothing from that stream is played; the
+  music starts on its own stream as before. A call that is held or waiting, a new call and a stream without any call
+  state are heard as before (`cp_callplan.c`, `test_callplan_host.c`).
+- **"Device connected" flashing when reverse is engaged (host-tested, not driven):** at R our picture is hidden for
+  a second (it has to be: the camera's stream needs the quiet, or the head unit can reset), and the page under it
+  showed its "Device connected" lines until the camera or the picture came. While a session runs, that page now shows
+  no text at R or while the park display is open (`pdc_state.hpp`).
+- **A notice in the cluster at the first reverse after a start: not found yet, log only.** Nothing in the logs so far
+  names the notice or its sender. nbt_knob now writes the cluster's own messages (MOST E0/00, when they change, at
+  most 300 a start) to `knob.log` as `[Kombi]` lines, and the plug-in logs how long its page stays visible. One Save
+  logs within 3 minutes of a first reverse will show it.
+- **Log: why the cluster hid the guidance.** `[cluster] hide` now says the cause (how old nav.state is, status 0 from
+  the screen reader or from the phone, no nav.state, no session). With `decoder.screennavrec` the picture recorder
+  keeps a picture at each new arrow type and when a card is lost, instead of filling its 16 places with every 10 m.
 - **Waze arrows while another iDrive page is on screen (host-tested, not driven):** Waze's arrow and distance keep
   counting in the cluster and HUD while the radio or a menu is on screen (before, they went about 15 s after leaving
   the CarPlay page). Only then, one key frame a second goes to the reader alone, marked in the decoder's stream: the
