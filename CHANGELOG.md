@@ -75,7 +75,7 @@ switched on.
 **Calls, sound and Bluetooth**
 
 - After a CarPlay call with "Maintain Bluetooth" off, no music comes out of the car's call channel for a moment
-  any more: host.
+  any more: car. The music is back about a second sooner after hanging up: host.
 - Recent calls and favourites in the cluster close together with iDrive's list instead of blinking back: host.
 - The Bluetooth source is asked for again when it was not back yet after a session: host.
 
@@ -83,7 +83,9 @@ switched on.
 
 - BACK in R brings our page back; when the gear then leaves R without the car saying "off", CarPlay's picture now
   comes back instead of staying on the hold page: host.
-- No "Device connected" text flashing at R before the camera or CarPlay's picture comes: host.
+- No "Device connected" text flashing at R before the camera or CarPlay's picture comes, nor when CarPlay comes
+  back from the park display or the side view: host.
+- The side view and night vision take CarPlay's picture off as they open, like the park display: host.
 
 **Connection and start**
 
@@ -103,7 +105,8 @@ switched on.
 
 **Logs and installer**
 
-- Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots.
+- Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots, and its ZIP
+  appears under its name only when it is complete.
 - The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
 
 **For people who build it**
@@ -113,6 +116,24 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Side view and night vision over CarPlay / Android Auto (host-tested, not driven):** in a car the side view
+  opened over CarPlay and our picture stayed for 0.6 s (the park display took it off within 20 ms, the other two
+  camera displays waited for the page-left check and the decoder's 400 ms); the cameras' picture cut out. All three
+  now take the picture off as they open (`pdc_state.hpp`, `cameraDisplayOpening`).
+- **"Device connected" when CarPlay comes back from a camera (host-tested, not driven):** the first fix looked at
+  the hold page's lines after iDrive's own call, when our page had already lost the focus, so at the park display
+  they stayed and showed for a moment at every return (car log). While a session runs they are now off whenever our
+  page is not in front, for its first second back, at R and while a camera display is up; without a session the
+  page is as before. A frame or two of the empty page may still show before the picture.
+- **Music back sooner after a call (CarPlay, "Maintain Bluetooth" off; host-tested, not driven):** of the 5.1 s
+  between hanging up and the music in a car log, 3 s are the iPhone's (it keeps the call stream open) and 0.85 s the
+  car's audio manager; two waits of ours of 500 ms each are gone: a stream's close no longer waits for its receive
+  timeout (now 50 ms), and nbt_carplay says "none" in its want file so nbt_knob lets go of the call at once (an
+  empty or missing file still holds it 500 ms, the guard against a half-written file).
+- **Save logs: no cut-off ZIP.** The installer wrote the ZIP under its final name while it was still reading the
+  last files from the car; copied in that moment it had no directory. It is written as `.part` and renamed.
+- **Log: the cluster's own messages, 20 lines per kind.** The 300 lines for all kinds were used up by the clock 219 s
+  after a start, so a notice at a later first reverse was not in the log.
 - **Wireless CarPlay music rounded right (host-tested, not in a car):** FAAD2's fixed-point 16-bit output rounds
   every negative sample 1 LSB too low (an arithmetic shift where it means to round). The decoder now gives 32 bits
   and `cp_codec.c` rounds them to 16 itself. Against the floating-point build, on 86 test files (two encoders,
