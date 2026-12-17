@@ -97,6 +97,9 @@ uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as i
 const uint8_t kColour = 0x02;                        // white in the palette test
 const uint8_t kHudArrow = 0x04;                      // the 6WB HUD's arrow: 4, the route colour, white by day and orange
                                                      // at night (PCichowczyc, discussion 47, F11 6WB + HUD)
+const uint8_t kHudSignRing = kHudArrow, kHudSignDigits = 0x07;   // its speed sign: ring and alert in the route colour,
+                                                     // the number in 7, white by day and at night (PCichowczyc's F11, not
+                                                     // seen on the owner's F10); kHudSignDigits = kHudArrow: one colour
 const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test (lanes not to take)
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
 const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
@@ -883,7 +886,7 @@ double lineDist(double px, double py, double ax, double ay, double bx, double by
     return sqrt(qx * qx + qy * qy);
 }
 // stroke digits in a 4 x 8 box (polylines, -1 separates strokes), modelled on the DIN road-sign figures.
-// Kept unchanged for 6WB bitmaps (drawNumber) and the 6WB HUD (vectorSign with pieces=true).
+// Kept unchanged for 6WB bitmaps (drawNumber) and, three of them changed (hudStrokes), the 6WB HUD.
 const double* strokes(char c, int& n) {
     static const double d0[] = { 1,0, 3,0, 4,1.2, 4,6.8, 3,8, 1,8, 0,6.8, 0,1.2, 1,0 };
     static const double d1[] = { 0.8,1.8, 2.6,0, 2.6,8 };
@@ -913,6 +916,17 @@ const double* vectorStrokes(char c, int& n) {
     if (c == '4') { n = (int)(sizeof(d4) / sizeof(double) / 2); return d4; }
     if (c == '5') { n = (int)(sizeof(d5) / sizeof(double) / 2); return d5; }
     if (c == '8') { n = (int)(sizeof(d8) / sizeof(double) / 2); return d8; }
+    return strokes(c, n);
+}
+// the 6WB HUD's number, 3 px lines: strokes() with a single-stroke 1 and a 2 that stands up before its base (both leave
+// more room), and an open 4 (a closed one keeps less than 3 px inside its triangle at this size)
+const double* hudStrokes(char c, int& n) {
+    static const double d1[] = { 0,0, 0,8 };
+    static const double d2[] = { 0,1.6, 1,0, 3,0, 4,1.2, 4,2.9, 0,5.6, 0,8, 4,8 };
+    static const double d4[] = { 0,0, 0,5.2, 4,5.2, -1,-1, 4,0, 4,8 };
+    if (c == '1') { n = (int)(sizeof(d1) / sizeof(double) / 2); return d1; }
+    if (c == '2') { n = (int)(sizeof(d2) / sizeof(double) / 2); return d2; }
+    if (c == '4') { n = (int)(sizeof(d4) / sizeof(double) / 2); return d4; }
     return strokes(c, n);
 }
 // a number centred at (cx, cy), digit height h px, stroke width sw px
@@ -1011,17 +1025,10 @@ std::vector<uint32_t> topLine(const std::string& sh, int limit, bool alert = fal
 // and a warning triangle of filled bands. Colours only on the colour HUD, his F11's palette: the ring and the triangle
 // amber 0x02, the digits white 0x04, and white again after the triangle (as he leaves it).
 const uint8_t kHudAmber = 0x02, kHudWhite = 0x04;
-// pieces (the 6WB HUD): every polygon 4 points and convex, the ring in 12 parts, each stroke segment a band. The owner's
-// 6WB HUD drew the ring's two 20-point halves and the 18- to 22-point digits as one filled disc (photo 2026-12-15); its
-// arrows, about 10 points, come out right
-void stroke(const std::vector<carrow::V>& run, double half, bool pieces) {
-    if (!pieces) { polyline(carrow::ribbon(run, half)); return; }
-    for (size_t i = 0; i + 1 < run.size(); ++i) polyline(carrow::band(run[i], run[i + 1], half));
-}
-void vectorSign(double cx, double cy, double r, int limit, bool colours, bool pieces = false) {
+void vectorSign(double cx, double cy, double r, int limit, bool colours) {
     if (colours) colour(g_inst, kHudAmber);
-    const double rim = pieces ? (r * 0.21 > 2.2 ? r * 0.21 : 2.2) : (r * 0.13 > 2.0 ? r * 0.13 : 2.0);
-    const int parts = pieces ? 12 : 2, steps = pieces ? 1 : 12;
+    const double rim = r * 0.13 > 2.0 ? r * 0.13 : 2.0;
+    const int parts = 2, steps = 12;
     const double deg = 360.0 / parts / steps;
     for (int k = 0; k < parts; ++k) {
         carrow::Shape s; s.type = 3;
@@ -1032,20 +1039,20 @@ void vectorSign(double cx, double cy, double r, int limit, bool colours, bool pi
     if (colours) colour(g_inst, kHudWhite);
     char num[8]; snprintf(num, sizeof(num), "%d", limit);
     const size_t len = strlen(num);
-    const double h = r * (pieces ? (len >= 3 ? 0.72 : 0.92) : (len >= 3 ? 0.58 : 0.78)), sc = h / 8, dw = 4 * sc;
-    const double gap = sc * (pieces ? (len >= 3 ? 1.1 : 1.4) : (len >= 3 ? 1.9 : 2.1));
-    const double half = pieces ? (h * 0.082 > 0.75 ? h * 0.082 : 0.75) : (h * 0.068 > 0.75 ? h * 0.068 : 0.75);
+    const double h = r * (len >= 3 ? 0.58 : 0.78), sc = h / 8, dw = 4 * sc;
+    const double gap = sc * (len >= 3 ? 1.9 : 2.1);
+    const double half = h * 0.068 > 0.75 ? h * 0.068 : 0.75;
     double x0 = cx - (len * dw + (len - 1) * gap) / 2;
     for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
-        int n = 0; const double* p = pieces ? strokes(num[k], n) : vectorStrokes(num[k], n);
+        int n = 0; const double* p = vectorStrokes(num[k], n);
         const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
         std::vector<carrow::V> run;
         for (int i = 0; i <= n; ++i)
-            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) stroke(run, half, pieces); run.clear(); }
+            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
             else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
     }
 }
-void vectorAlert(double cx, double cy, double r, bool colours, bool pieces = false) {
+void vectorAlert(double cx, double cy, double r, bool colours) {
     if (colours) colour(g_inst, kHudAmber);
     const double hw = r * 0.10 > 0.95 ? r * 0.10 : 0.95;
     std::vector<carrow::V> legs, base, bar;
@@ -1053,12 +1060,66 @@ void vectorAlert(double cx, double cy, double r, bool colours, bool pieces = fal
     legs.push_back(carrow::mk(cx - r * 0.96, cy + r * 0.8));
     base.push_back(legs[2]); base.push_back(legs[0]);
     bar.push_back(carrow::mk(cx, cy - r * 0.28)); bar.push_back(carrow::mk(cx, cy + r * 0.2));
-    stroke(legs, hw, pieces); stroke(base, hw, pieces); stroke(bar, hw * 0.95, pieces);
+    polyline(carrow::ribbon(legs, hw)); polyline(carrow::ribbon(base, hw)); polyline(carrow::ribbon(bar, hw * 0.95));
     std::vector<Pt> dot;
     dot.push_back(P(cx - hw, cy + r * 0.4)); dot.push_back(P(cx + hw, cy + r * 0.4));
     dot.push_back(P(cx + hw, cy + r * 0.58)); dot.push_back(P(cx - hw, cy + r * 0.58));
     polyline(dot, 3);
     if (colours) colour(g_inst, kHudWhite);
+}
+// The 6WB HUD's sign and alert (bitmaps 0), in its plane's own px (hudPt: forHud() puts the point there exactly). The HUD
+// lights a fill 3.0 px wider and 1.1 px taller than sent, a line as wide as sent (1.jpg, 2026-12-17), and drew 20-point
+// fills as one disc (2026-12-15): the ring (16 parts) and the triangle are 4-point fills sent thinner by that, 4 px as
+// shown; the number is 3 px lines, which leaves room for three digits. Every gap and hollow shows at least 3 px. The sign
+// sits under the distance (its lowest pixel at plane y 38.5 on 1.jpg) and left of the arrows' box, the alert as far
+// right of it, both at least 5 px clear of them and of the lane strip under the box
+// (docs/2026-12-17-simulator-fidelity-lanes-sign.md)
+Pt hudPt(const Xf& x, double hx, double hy) { return P((floor(hx + 0.5) - x.dx) / x.s, (floor(hy + 0.5) - x.dy) / x.s); }
+void hudFill(const Xf& x, double ax, double ay, double bx, double by, double shown) {   // a stroke shown that wide
+    const double l = hypot(bx - ax, by - ay), nx = (ay - by) / l, ny = (bx - ax) / l;
+    const double h = fmax(0.5, shown / 2 - 1.5 * fabs(nx) - 0.55 * fabs(ny));
+    std::vector<Pt> p;
+    p.push_back(hudPt(x, ax + nx * h, ay + ny * h)); p.push_back(hudPt(x, bx + nx * h, by + ny * h));
+    p.push_back(hudPt(x, bx - nx * h, by - ny * h)); p.push_back(hudPt(x, ax - nx * h, ay - ny * h));
+    polyline(p, 3);
+}
+void hudSign(int limit, bool alert) {
+    const Xf x = hudXf();
+    const double left = kBoxX0 * x.s + x.dx, r = floor(left - 5.5) / 2, cx = r + 0.5, cy = 44 + r + 0.5;
+    colour(kDraw, kHudSignRing);
+    for (int k = 0; k < 16 && limit > 0; ++k) {
+        std::vector<Pt> p(4);
+        for (int e = 0; e < 2; ++e) {
+            const double a = (k + e) * carrow::kPi / 8, nx = sin(a), ny = -cos(a), g = 1.5 * fabs(nx) + 0.55 * fabs(ny);
+            p[e] = hudPt(x, cx + nx * (r - g), cy + ny * (r - g));
+            p[3 - e] = hudPt(x, cx + nx * (r - 4 + g), cy + ny * (r - 4 + g));
+        }
+        polyline(p, 3);
+    }
+    if (alert) {
+        const double ra = 0.9 * r, ax = (kBoxX0 + kBoxW) * x.s + x.dx + left - cx, ay = cy + 0.11 * ra;
+        const double bx = 0.98 * ra, by = ay + 0.78 * ra;
+        hudFill(x, ax, ay - ra, ax + bx, by, 4); hudFill(x, ax + bx, by, ax - bx, by, 3); hudFill(x, ax - bx, by, ax, ay - ra, 4);
+        hudFill(x, ax, ay - 0.2 * ra, ax, ay + 0.18 * ra, 4); hudFill(x, ax, ay + 0.42 * ra, ax, ay + 0.5 * ra, 4);
+    }
+    if (limit <= 0) return;
+    colour(kDraw, kHudSignDigits); lineWidth(kDraw, 3);
+    char num[8]; snprintf(num, sizeof(num), "%d", limit);
+    const size_t len = strlen(num);
+    const double q = r - (len >= 3 ? 7.75 : 3.5), top = cy - q / 2;   // the lines' centres (shown 3 px taller): as tall as
+                                                                     // the ring leaves 3 px round them
+    double w = 6.0 * (len - 1);
+    for (size_t k = 0; k < len; ++k) w += num[k] == '1' ? 0 : 6;
+    double x0 = floor(cx - w / 2 + 0.5);
+    for (size_t k = 0; k < len; ++k) {
+        int n = 0; const double* p = hudStrokes(num[k], n);
+        const double dw = num[k] == '1' ? 0 : 6;
+        std::vector<Pt> run;
+        for (int i = 0; i <= n; ++i)
+            if (i == n || p[2 * i] < 0) { polyline(run, 2); run.clear(); }
+            else run.push_back(hudPt(x, x0 + p[2 * i] * dw / 4, top + p[2 * i + 1] * q / 8));
+        x0 += dw + 6;
+    }
 }
 // both beside a 6WA's arrow: the 6WA's top-right (r = 26, 52 px diameter, smooth 2-half ring and mitered ribbons
 // with wide inter-digit and ring gaps), its HUD mirror's sides (HUD surface coordinates, not mapped from the 6WA's),
@@ -1611,18 +1672,9 @@ int main(int argc, char** argv) {
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
                         hudFlush();
                         visible(kDraw, true);
-                        // the sign above the alert, in the strip left of the arrow's box from its top (hudXf(): the box is
-                        // the lower 72 % of the plane, the texts above it), given in the cluster's plane as forHud() maps it;
-                        // in pieces (vectorSign), about 30 polygons, so after the arrow is shown. With bitmaps (hud.on) the
-                        // sign is in the HUD's own top-line picture instead (topPicture)
-                        if ((hl || ha) && !g_hudBitmaps) {
-                            const Xf x = hudXf();
-                            const double left = kBoxX0 * x.s + x.dx, top = kBoxY0 * x.s + x.dy;
-                            const double r = fmin(18, fmin((left - 7) / 2, (kBoxH * x.s - 4) / 3.5));
-                            const double cx = ((left + 3) / 2 - x.dx) / x.s, cy = (top + 1 + r - x.dy) / x.s;
-                            if (r >= 6 && hl) vectorSign(cx, cy, r / x.s, hl, false, true);
-                            if (r >= 6 && ha) vectorAlert(cx, hl ? cy + (r * 1.75 + 3) / x.s : cy, r * 0.75 / x.s, false, true);
-                        }
+                        // the sign and the alert beside the arrow's box (hudSign), after the arrow is shown. With bitmaps
+                        // (hud.on) the sign is in the HUD's own top-line picture instead (topPicture)
+                        if ((hl || ha) && !g_hudBitmaps) hudSign(hl, ha);
                         hudLimit = hl; hudAlert = ha;
                     }
                     drawn = big; drawnAngle = ang; drawnExits = n.exits;

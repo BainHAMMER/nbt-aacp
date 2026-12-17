@@ -48,6 +48,9 @@ switched on.
   each arrow and distance 2 to 3 s after its HUD: simulated.
 - 6WB lane row redrawn, on the cluster and the HUD: slim arrows, the lane to take solid, the others thin lines of the
   same arrow, larger than before: simulated.
+- 6WB HUD speed sign redrawn: a white number in an orange ring instead of one orange blob, beside the arrow
+  instead of under the distance, three-digit limits drawn, the alert right of the arrow: simulated; the white
+  (colour 7) was reported on an F11's HUD, not seen on an F10's.
 - 6WB speed sign with bolder digits. On the HUD, with the third word of `hud.on` set to 1 (off by default), the sign
   is a picture in BMW's look (red ring, white disc) instead of a one-colour shape: simulated; where the HUD shows it
   is not known yet.
@@ -119,6 +122,14 @@ switched on.
   its own strip instead of being shrunk to 72 % x 80 %. Up to 6 lanes at full size, 7 to 9 smaller. The two colours
   are constants (`kLaneTake`, `kLaneOther`), for a dimmer colour for the other lanes once a car has shown which
   palette entry is one. The 6WA and its HUDs are unchanged, byte for byte.
+- **6WB HUD speed sign redrawn (simulated, not driven):** the default sign (`hud.on` third word 0) was one orange
+  shape whose digits ran together, touching the distance and the alert under it. Now the ring is orange (colour
+  4) and the number white (colour 7: white by day and night on an F11's HUD, not seen on an F10's), the number in
+  3 px lines so that 100 to 160 fit too, the sign left of the arrow under the distance and the alert right of the
+  arrow. As the HUD shows them (fills 3 px wider, 1 px taller), every gap and hollow is at least 3 px and nothing
+  comes within 5 px of the distance, the bar, the arrow's box or the lane row, for every limit 5 to 160 with and
+  without the alert. `kHudSignDigits = kHudArrow` puts it back to one colour. The 6WA, its HUDs and the 6WB
+  cluster's messages are unchanged, byte for byte.
 - **6WB speed sign (simulated, not driven):** bolder, taller digits in the cluster's sign (18 px instead of 15, with
   3.4 px strokes): the bright disc washed the old ones out to thin grey lines. On the HUD, with the third word of
   `hud.on` set to 1 (`0101 02 1 both`, off by default), the HUD gets a picture of its own size (286 x 42, or what it
