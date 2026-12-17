@@ -23,6 +23,7 @@
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/tcpip.h"
 #include "netif/ethernet.h"
 #include "cp.h"
@@ -42,6 +43,7 @@ static volatile unsigned g_downs;      /* LINK_DOWN / socket lost after an up */
 static volatile int g_station;         /* a station is through WPA2 */
 static unsigned char g_station_mac[6], g_station_ip[4];
 static volatile long long g_lease_ms;  /* ms_now() of the latest DHCP ACK */
+static volatile long long g_heard_ms;  /* ms_now() of the latest packet from the iPhone's own address (g_station_ip) */
 static volatile int g_run;
 static char g_address[20];
 static unsigned long long g_in, g_out, g_out_dropped;
@@ -151,6 +153,10 @@ static void frame_in(const unsigned char* f, unsigned n)
     struct pbuf* p;
     if (!g_added || !g_up_now || n < 14 || n > 1600)
         return;
+    /* ARP (sender address) or IPv4 (source address) from the address it has from us */
+    if (g_lease_ms && n >= 34 && f[12] == 8 && ((f[13] == 6 && !memcmp(f + 28, g_station_ip, 4)) ||
+                                                 (f[13] == 0 && !memcmp(f + 26, g_station_ip, 4))))
+        g_heard_ms = ms_now();
     p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);
     if (!p)
         return;
@@ -310,6 +316,117 @@ int wifi_link_station(unsigned char mac[6])
 long long wifi_link_lease_ms(void)
 {
     return g_lease_ms;
+}
+
+long long wifi_link_heard_ms(void)
+{
+    return g_heard_ms;
+}
+
+void wifi_link_ask(void)
+{
+    ip4_addr_t ip;
+    if (!g_lease_ms || !g_up_now)
+        return;
+    IP4_ADDR(&ip, g_station_ip[0], g_station_ip[1], g_station_ip[2], g_station_ip[3]);
+    LOCK_TCPIP_CORE();
+    if (g_added)
+        etharp_request(&g_netif, &ip);
+    UNLOCK_TCPIP_CORE();
+}
+
+/* ---- the iPhone's old session ----
+ * Car 2026-12-17: a session ended for a weak Wi-Fi was over for us only. The iPhone went on sending its sound and opened the
+ * next one 54 s later, whatever was asked over Bluetooth. So its connections are reset (RST) at our end, and by the next run
+ * again when the iPhone is heard, as it may have been out of range. A sequence number that is not the one the iPhone expects
+ * makes it answer with an ACK (RFC 5961), and lwIP, which does not know the connection any more, resets it with the right one. */
+#ifndef OLD_FILE
+#define OLD_FILE "/fs/ram3/nbt-aa-native/carplay-tcp"
+#endif
+#define OLD_MAX 16
+struct old_tcp {
+    unsigned char ip[4];
+    unsigned short lport, rport;
+    u32_t acked, sent, ack;
+};
+
+static void reset_tcp(const struct old_tcp* o)   /* under LOCK_TCPIP_CORE */
+{
+    ip_addr_t us, it;
+    IP_ADDR4(&it, o->ip[0], o->ip[1], o->ip[2], o->ip[3]);
+    IP_ADDR4(&us, g_up.ip[0], g_up.ip[1], g_up.ip[2], g_up.ip[3]);
+    tcp_rst(0, o->acked, o->ack, &us, &it, o->lport, o->rport);
+    if (o->sent != o->acked)
+        tcp_rst(0, o->sent, o->ack, &us, &it, o->lport, o->rport);
+}
+
+void wifi_link_hang_up(void)
+{
+    struct old_tcp o[OLD_MAX];
+    const struct tcp_pcb* p;
+    unsigned n = 0, i;
+    if (!g_added)
+        return;
+    LOCK_TCPIP_CORE();
+    for (p = tcp_active_pcbs; p && n < OLD_MAX; p = p->next) {
+        if (!IP_IS_V4(&p->remote_ip))
+            continue;
+        memset(&o[n], 0, sizeof(o[n]));
+        memcpy(o[n].ip, &ip_2_ip4(&p->remote_ip)->addr, 4);
+        o[n].lport = p->local_port;
+        o[n].rport = p->remote_port;
+        o[n].acked = p->lastack;
+        o[n].sent = p->snd_nxt;
+        o[n].ack = p->rcv_nxt;
+        ++n;
+    }
+    for (i = 0; i < n && g_up_now; ++i)
+        reset_tcp(&o[i]);
+    UNLOCK_TCPIP_CORE();
+    if (n) {
+        FILE* f = fopen(OLD_FILE, "wb");
+        if (f) {
+            fwrite(o, sizeof(o[0]), n, f);
+            fclose(f);
+        }
+        say("wifi-link: %u connection(s) of the iPhone reset", n);
+        sleep_ms(100);   /* on their way to nbt_wifi */
+    }
+}
+
+void wifi_link_hang_up_old(void)   /* one thread (nbt_carplay's watch) */
+{
+    static struct old_tcp o[OLD_MAX];
+    static unsigned n, times;
+    static int looked;
+    static long long since, next;
+    const long long now = ms_now();
+    unsigned i;
+    if (!looked) {
+        FILE* f = fopen(OLD_FILE, "rb");
+        looked = 1;
+        since = now;
+        if (f) {
+            n = (unsigned)fread(o, sizeof(o[0]), OLD_MAX, f);
+            fclose(f);
+            unlink(OLD_FILE);
+        }
+    }
+    if (!n || now < next || !g_up_now)
+        return;
+    next = now + 1000;
+    if (g_heard_ms < since) {
+        wifi_link_ask();
+        return;
+    }
+    LOCK_TCPIP_CORE();
+    for (i = 0; i < n; ++i)
+        reset_tcp(&o[i]);
+    UNLOCK_TCPIP_CORE();
+    if (!times)
+        say("wifi-link: the iPhone is heard: %u connection(s) of the session before reset", n);
+    if (++times >= 3)
+        n = 0;
 }
 
 void wifi_link_beacons(unsigned seconds)

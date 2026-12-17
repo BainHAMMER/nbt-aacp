@@ -2,7 +2,8 @@
  * "car" (nbt_carplay's lwIP behind cp_wifi.c, 192.168.105.1) and a fake nbt_wifi with an "iPhone" (its own lwIP,
  * 192.168.105.10) behind it, joined by the link socket (src/wifi/wifi_link.h) as on the car. The iPhone finds the car
  * by ARP, sends 1 MB over TCP and gets it back (the car sees an IPv4-mapped peer), a UDP datagram, and asks for
- * _airplay._tcp over mDNS (multicast to the car, its answer back).
+ * _airplay._tcp over mDNS (multicast to the car, its answer back). Then two connections the car ends without the iPhone's
+ * doing: reset at once (wifi_link_hang_up), and one lwIP has forgotten, reset by the "next run" with a wrong sequence number.
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  *
@@ -12,7 +13,7 @@
  *       src/carplay/test_wifi_link_host.c src/carplay/test_wifi_link_unix.c src/carplay/cp_wifi.c \
  *       src/carplay/cp_mdns.c src/carplay/cp_mdns_msg.c src/carplay/cp_net_lwip.c src/carplay/cp_util.c \
  *       src/carplay/lwip_port/sys_arch.c src/wifi/wifi_link.c <lwIP files> $M/library/libmbedcrypto.a \
- *       -o test_wifi_link && ./test_wifi_link
+ *       -DOLD_FILE='"/tmp/carplay-tcp"' -o test_wifi_link && ./test_wifi_link
  */
 #include <signal.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@
 #include "lwip/ethip6.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/sockets.h"
 #include "lwip/tcpip.h"
 #include "netif/ethernet.h"
@@ -92,6 +94,35 @@ static int car(void)
         const int n = net_recvfrom(u, b, sizeof(b), 10000, &from);
         if (n > 0)
             net_sendto(u, b, n, &from);
+    }
+    c = net_accept(l, &peer, 20000);
+    if (c < 0 || net_recv(c, b, 1, 10000) != 1)
+        return say("car: no second connection"), 1;
+    wifi_link_hang_up();
+    c = net_accept(l, &peer, 20000);
+    if (c < 0 || net_recv(c, b, 1, 10000) != 1)
+        return say("car: no third connection"), 1;
+    {
+        struct { unsigned char ip[4]; unsigned short lport, rport; u32_t acked, sent, ack; } o;   /* struct old_tcp */
+        struct tcp_pcb* p;
+        FILE* f = fopen(OLD_FILE, "wb");
+        net_addr_get_v4(&peer, o.ip);
+        LOCK_TCPIP_CORE();
+        for (p = tcp_active_pcbs; p && p->state != ESTABLISHED; p = p->next) {
+        }
+        o.lport = p->local_port;
+        o.rport = p->remote_port;
+        o.acked = p->lastack - 7;
+        o.sent = p->snd_nxt + 7;
+        o.ack = p->rcv_nxt;
+        tcp_abandon(p, 0);   /* gone without a word, as when nbt_carplay ended */
+        UNLOCK_TCPIP_CORE();
+        fwrite(&o, sizeof(o), 1, f);
+        fclose(f);
+    }
+    for (total = 0; total < 40; ++total) {
+        wifi_link_hang_up_old();
+        usleep(100000);
     }
     sleep(2);
     mdns_stop();
@@ -162,6 +193,25 @@ static void* ph_reader(void* a)
     }
 }
 
+/* a connection on which the car's end is to come as a reset */
+static int reset_by_car(struct sockaddr_in* a, const char* what)
+{
+    struct timeval tv = {6, 0};
+    char c = 'x';
+    int n, s = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    a->sin_port = lwip_htons(7000);
+    a->sin_addr.s_addr = lwip_htonl(0xc0a86901);
+    lwip_setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (lwip_connect(s, (struct sockaddr*)a, sizeof(*a)) < 0 || lwip_send(s, &c, 1, 0) != 1)
+        return say("phone: %s: no connection", what), 1;
+    n = lwip_recv(s, &c, 1, 0);
+    if (n >= 0 || errno != ECONNRESET)
+        return say("phone: %s: not reset (%d, errno %d)", what, n, errno), 1;
+    say("phone: %s: reset", what);
+    lwip_close(s);
+    return 0;
+}
+
 static int phone(void)
 {
     struct sockaddr_in a;
@@ -185,6 +235,7 @@ static int phone(void)
     memcpy(up.netmask, "\xff\xff\xff\x00", 4);
     i = (int)wl_up_put(b, sizeof(b), &up);
     record(WL_LINK_UP, b + 3, (unsigned)i - 3);
+    record(WL_LEASE, "\x5a\xaa\xbb\xcc\xdd\xee\xc0\xa8\x69\x0a", 10);
     net_init();
     IP4_ADDR(&ip, 192, 168, 105, 10);
     IP4_ADDR(&mask, 255, 255, 255, 0);
@@ -257,6 +308,8 @@ static int phone(void)
         say("phone: mDNS answer for _airplay._tcp.local over multicast (%d bytes, A 192.168.105.1)", n);
         lwip_close(u);
     }
+    if (reset_by_car(&a, "the car hangs up") || reset_by_car(&a, "the next run ends the old connection"))
+        return 1;
     return 0;
 }
 

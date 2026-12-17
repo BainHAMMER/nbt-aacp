@@ -6,6 +6,12 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay without board, the first connection:** the start request (`CarPlayStartSession`) now waits until the
+  iPhone is on our Wi-Fi. Sent before that, the iPhone joined the Wi-Fi but never opened CarPlay, and only the next session
+  worked, about a minute later ("iPhone joining the Wi-Fi").
+- **Wireless CarPlay without board, at the edge of the range:** a session no longer ends because the picture stops for 10 s
+  while the iPhone is still heard (15 s then). When it does end, the iPhone's connections are reset, so it does not go on
+  with the old session and ignore the next one.
 - **Wireless CarPlay over the head unit's own Wi-Fi module, no stick:** with no phone, board or stick on USB, the
   module makes the access point (`nbt_wifi --onboard`, BMW's `uaputl`); everything after it is as with the stick. Works in
   the car. Off with `wifi-onboard.off` ([docs](docs/WIRELESS-LOCAL-WIFI.md)). The commands that bring the module's access
