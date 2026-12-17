@@ -653,7 +653,9 @@ def save_logs(nbt, log, target_zip, root=''):
             sources += [folder + '/' + snap + '/' + name for name in listing(nbt, folder + '/' + snap)]
     count = 0
     texts = {}
-    with zipfile.ZipFile(target_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
+    # under another name until it is complete (2026-12-17: two ZIPs were copied off while the last entries, knob.log
+    # and slog.txt, were still being read from the car: no directory, "not a zipfile")
+    with zipfile.ZipFile(target_zip + '.part', 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in sources:
             code, data, _ = nbt.run("cat '%s'" % path, check=False)
             if code == 0:
@@ -680,6 +682,7 @@ def save_logs(nbt, log, target_zip, root=''):
         # never in a ZIP
         _, data, _ = nbt.run('sloginfo 2>/dev/null | tail -3000', check=False)
         archive.writestr('slog.txt', data)
+    os.replace(target_zip + '.part', target_zip)
     log('%d files saved: %s' % (count, target_zip))
     if pending:
         log(tr('logs_pending') % pending)
