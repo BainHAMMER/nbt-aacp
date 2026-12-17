@@ -9,6 +9,9 @@ Settings > About shows it for each slot.
 - **Wireless CarPlay without board, the first connection:** the start request (`CarPlayStartSession`) now waits until the
   iPhone is on our Wi-Fi. Sent before that, the iPhone joined the Wi-Fi but never opened CarPlay, and only the next session
   worked, about a minute later ("iPhone joining the Wi-Fi").
+- **Wireless CarPlay without board, at the edge of the range:** a session no longer ends because the picture stops for 10 s
+  while the iPhone is still heard (30 s then). When it does end, the iPhone's connections are reset, so it does not go on
+  with the old session and ignore the next one.
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`

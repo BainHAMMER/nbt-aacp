@@ -92,12 +92,18 @@ static void* watch(void* arg)
             say("nbt_carplay: the Wi-Fi stick's access point went down: session over");
             g_stop = 1;
         }
+        if (g_opt.wireless_local && !airplay_sessions())
+            wifi_link_hang_up_old();
         airplay_night_poll();
         audio_gain_poll();
         location_poll();
         if (g_opt.wireless && g_relay_up && airplay_active() && screen_last_message() &&
-            ms_now() - screen_last_message() > 10000) {   /* over Wi-Fi a vanished iPhone closes nothing */
-            say("nbt_carplay: nothing from the iPhone for 10 s (out of range?): session over");
+            ms_now() - screen_last_message() > 10000 &&   /* over Wi-Fi a vanished iPhone closes nothing */
+            /* local wireless: at the edge of the range its picture stops while its sound still comes (car 2026-12-17): the
+             * picture gets 30 s then, its connection goes on by itself when the iPhone is nearer */
+            (!g_opt.wireless_local || ms_now() - wifi_link_heard_ms() > 10000 || ms_now() - screen_last_message() > 30000)) {
+            say("nbt_carplay: nothing from the iPhone for 10 s (out of range?): session over (last picture message %lld ms ago)",
+                ms_now() - screen_last_message());
             g_stop = 1;
         }
         if (g_opt.wireless && g_relay_up) {   /* the session is over 5 s after all AirPlay connections ended */
@@ -739,6 +745,7 @@ int main(int argc, char** argv)
     }
     if (g_opt.wireless_local) {
         r = g_stop ? 1 : wireless_local(&cp);
+        wifi_link_hang_up();
         g_stop = 1;
         mdns_stop();
         bt_close();

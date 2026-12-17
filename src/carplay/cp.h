@@ -251,6 +251,8 @@ int wifi_link_station(unsigned char mac[6]);             /* 1: the iPhone is on 
 long long wifi_link_lease_ms(void);                      /* ms_now() of the latest DHCP ACK for the iPhone (0: none) */
 long long wifi_link_heard_ms(void);                      /* ms_now() of the latest packet from the iPhone's address */
 void wifi_link_ask(void);                                /* an ARP request for that address: it answers if it is there */
+void wifi_link_hang_up(void);                            /* the end: the iPhone's TCP connections reset, and kept for ... */
+void wifi_link_hang_up_old(void);                        /* ... the next run: reset again once the iPhone is heard */
 void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
 /* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
 int bt_open(void);                                       /* 0 = open (a reader thread runs), -2 = EBUSY, -1 = other */
