@@ -76,6 +76,39 @@ void cp_reached(int step)
     }
 }
 
+/* Wireless: over Wi-Fi an iPhone that is gone closes nothing, so the session ends here. A thread of its own that takes no lock
+ * of the other parts: a send to an iPhone that is gone can block for minutes with cp_airplay.c's lock held, and watch() waits
+ * for that lock (car 2026-12-17: the iPhone gone at 154 s, "Device connected" still there at 480 s; pidin: three threads on
+ * the mutex of one that waits). If the end itself hangs for 5 s, the program is ended as it is. */
+static void* gone_watch(void* arg)
+{
+    long long stop_since = 0;
+    (void)arg;
+    for (;;) {
+        const long long now = ms_now(), picture = screen_last_message(), heard = wifi_link_heard_ms();
+        /* local wireless: at the edge of the range the picture stops while the sound still comes (car 2026-12-17): the picture
+         * gets 30 s then, its connection goes on by itself when the iPhone is nearer */
+        if (!g_stop && g_relay_up && picture && now - picture > 10000 &&
+            (!g_opt.wireless_local || now - heard > 10000 || now - picture > 30000)) {
+            say("nbt_carplay: no picture message from the iPhone for %lld ms%s: session over", now - picture,
+                g_opt.wireless_local && now - heard <= 10000 ? " (it is still on the Wi-Fi)" : " (out of range?)");
+            g_stop = 1;
+        }
+        if (g_stop && !stop_since)
+            stop_since = now;
+        if (g_stop && now - stop_since > 5000) {
+            say("nbt_carplay: the end hangs: ended without it");
+            signal(SIGALRM, SIG_DFL);
+            alarm(2);   /* should this hang as well */
+            if (g_opt.wireless_local)
+                wifi_link_hang_up();
+            _exit(1);
+        }
+        sleep_ms(100);
+    }
+    return 0;
+}
+
 static void* watch(void* arg)
 {
     long long idle_since = 0;
@@ -97,15 +130,6 @@ static void* watch(void* arg)
         airplay_night_poll();
         audio_gain_poll();
         location_poll();
-        if (g_opt.wireless && g_relay_up && airplay_active() && screen_last_message() &&
-            ms_now() - screen_last_message() > 10000 &&   /* over Wi-Fi a vanished iPhone closes nothing */
-            /* local wireless: at the edge of the range its picture stops while its sound still comes (car 2026-12-17): the
-             * picture gets 30 s then, its connection goes on by itself when the iPhone is nearer */
-            (!g_opt.wireless_local || ms_now() - wifi_link_heard_ms() > 10000 || ms_now() - screen_last_message() > 30000)) {
-            say("nbt_carplay: nothing from the iPhone for 10 s (out of range?): session over (last picture message %lld ms ago)",
-                ms_now() - screen_last_message());
-            g_stop = 1;
-        }
         if (g_opt.wireless && g_relay_up) {   /* the session is over 5 s after all AirPlay connections ended */
             if (airplay_open() || airplay_active()) {
                 seen = 1;
@@ -702,6 +726,8 @@ int main(int argc, char** argv)
     }
     airplay_identity();
     location_start();   /* before watch(), which polls it */
+    if (g_opt.wireless && pthread_create(&t, 0, gone_watch, 0))
+        return 1;
     if (pthread_create(&t, 0, watch, 0))
         return 1;
     if (g_opt.wireless_local) {   /* no USB of ours: the network comes over nbt_wifi's socket */
