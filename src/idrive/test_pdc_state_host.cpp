@@ -29,28 +29,36 @@ struct Car {
     int gear;
     bool hidden;           // picture hidden / keys not forwarded
     long long hiddenAt;
-    int linesRule;         // the hold page's lines: 0 as before 2026-12-17, 1 that morning's rule (64fc3ffb), 2 today's
+    int linesRule;         // the hold page's lines: 0 as before 2026-12-17, 1 that day's rule (de34ccad: off at R, with
+                           // a camera display, our page away or just back), 2 today's
     bool session;          // a CarPlay / Android Auto session runs
     bool linesOff;         // the hold page's lines are off
+    bool flash;            // the picture went from our page with the lines still on it
     explicit Car(bool fixed)
         : early(fixed), cameras(fixed), focusEnds(fixed), pollEnds(fixed), focused(false), focusAt(-1), savedHold(false),
           on(false), onMs(0), gear(-1), hidden(false), hiddenAt(-1), linesRule(fixed ? 2 : 0), session(true),
-          linesOff(false) {}
-    void hide(long long t) { if (!hidden) { hidden = true; hiddenAt = t; } }
+          linesOff(false), flash(false) {}
+    void hide(long long t)
+    {
+        if (hidden) return;
+        hidden = true;
+        hiddenAt = t;
+        if (session && focused && !linesOff) flash = true;
+    }
     void pdcOn(long long t) { if (!on) onMs = t; on = true; hide(t); }
     void lines(long long t)   // Entry::holdLines
     {
-        if (linesRule == 1)
-            linesOff = session && (on || gear == kGearReverse) && (linesOff || focused);
-        else if (linesRule == 2 && focusAt >= 0)
-            linesOff = holdLinesOff(session, focused, on, gear, t - focusAt);
+        if (linesRule == 1 && focusAt >= 0)
+            linesOff = session && (on || gear == kGearReverse || !focused || t - focusAt < 1000);
+        else if (linesRule == 2)
+            linesOff = holdLinesOff(session, focusAt >= 0);
     }
-    void gearIs(long long t, int g)   // nbt_decoder: R hides at once; onGear posts the lines' change
+    void gearIs(long long t, int g)   // nbt_decoder: R hides at once
     {
         if (g >= 0) gear = g;
         if (g == kGearReverse) { hide(t); lines(t); }
     }
-    void blur(long long t) { focused = false; focusAt = t; if (linesRule == 2) lines(t); }
+    void blur(long long t) { focused = false; focusAt = t; lines(t); }
     // the hook: opening, then iDrive's own call (its display takes the focus from our page), then the lines; closing
     // after it opened over our page: straight back to our page
     void display(long long t, int app, bool open)
@@ -213,12 +221,9 @@ int main()
             check(!c.linesOff, "R, our page in front, code before: its lines over the second without the picture");
             continue;
         }
-        const bool atR = c.linesOff;
-        c.poll(424781);
-        const bool inR = c.linesOff;
         c.gearIs(428881, 1);
         c.poll(429131);
-        check(atR && inR && !c.linesOff, "R, our page in front: its lines go with R, stay while R, back at the poll after");
+        check(!c.flash && c.linesOff, "R, our page in front: no lines under the picture as it goes, none when it is back");
     }
     check(hiddenAt[0] == 424531 && hiddenAt[1] == 424531, "the picture goes at R as before: the lines change nothing in it");
     {   // first reverse, plugin log 401.789 ff.: the park display opens with our page in front (picture off 401.953, BMW's
@@ -227,7 +232,7 @@ int main()
         c.focus(400000);
         c.gearIs(401789, 1);
         c.display(401934, 10, true);
-        const bool atDisplay = c.linesOff && c.hiddenAt == 401934;
+        const bool atDisplay = !c.flash && c.hiddenAt == 401934;
         c.pdc(402022, 1);
         c.gearIs(402283, kGearReverse);
         c.focus(405966);
@@ -235,17 +240,16 @@ int main()
         const bool backInR = c.linesOff;
         c.gearIs(411175, 1);
         c.poll(411216);
-        check(atDisplay && backInR && !c.linesOff && !c.hidden,
-              "park display opening: the lines go with the picture, stay with BACK in R, back with the picture at N");
+        check(atDisplay && backInR && c.linesOff && !c.hidden,
+              "park display opening: no lines under the picture as it goes, none with BACK in R nor at N");
     }
     {   // later reverse from D (plugin log of 2026-12-15, 2938.183 ff.): R first, the display 37 ms later
         Car c(true);
         c.focus(2900000);
         c.gearIs(2937000, 5);
         c.gearIs(2938183, kGearReverse);
-        const bool atR = c.linesOff;
         c.display(2938220, 10, true);
-        check(atR && c.linesOff, "R from D: the lines go with R, the display changes nothing more");
+        check(!c.flash && c.linesOff, "R from D: no lines under the picture as it goes, the display changes nothing more");
     }
     {   // no session: no picture to lose, the page ("Connect phone via USB") stays as it is
         Car c(true);
@@ -264,31 +268,27 @@ int main()
         check(!c.linesOff, "our page never opened: its lines are left alone");
     }
 
-    // Car 2026-12-17 (f10test29, plugin log 464.680 ff.): our page in front; N, the park display opens (464.796) and takes
-    // the focus (464.802), R, PDCStatus 1, N, P; the display closes at 475.632 and the hook goes straight back to our
-    // page (475.641). The log has no "lines off" at the opening: "Device connected" was on the page as it came back
+    // Car 2026-12-17 (f10test31, plugin log 337.812 ff.): our page in front with the picture since 41.101; N, the park
+    // display opens (337.960) and the picture goes (nbt_decoder 337.972); the lines were taken off at 337.971 and R
+    // came at 338.326: "it still shows the CarPlay connection screen". The display closes at 356.299, our page is back
     for (int rule = 1; rule <= 2; ++rule) {
         Car c(true);
         c.linesRule = rule;
-        c.focus(415000);
-        c.poll(420000);
-        c.gearIs(464680, 1);
-        c.display(464796, 10, true);
-        const bool atOpening = c.linesOff;
-        c.gearIs(465178, kGearReverse);
-        c.pdc(465866, 1);
-        c.gearIs(468923, 1);
-        c.gearIs(469826, 3);
-        c.display(475632, 10, false);
-        const bool atReturn = c.linesOff;
-        c.poll(475882);
-        const bool soonAfter = c.linesOff;
-        c.poll(476632);
+        c.gearIs(16606, 3);
+        c.focus(41101);
+        c.poll(42252);
+        c.gearIs(337812, 1);
+        c.display(337960, 10, true);
+        c.pdc(338052, 1);
+        c.gearIs(338326, kGearReverse);
+        c.gearIs(341412, 1);
+        c.gearIs(344973, 3);
+        c.display(356299, 10, false);
+        c.poll(357510);
         if (rule == 1)
-            check(!atOpening && !atReturn && !c.hidden, "park display over our page, this morning's rule: the lines stay and show at the return");
+            check(c.flash && !c.linesOff, "park display over our page, the rule before: the lines still on as the picture went, and back after the return");
         else
-            check(atOpening && atReturn && soonAfter && !c.linesOff && !c.hidden,
-                  "park display over our page: its lines go at the opening, stay off for the first second back, then return");
+            check(!c.flash && c.linesOff && !c.hidden, "park display over our page: no lines under the picture as it goes, none when it is back");
     }
     // the same day, 942.631 ff.: the side view opens over our page; the picture went only at 943.223 (page-left check,
     // then nbt_decoder's 400 ms) and the cameras' picture cut out. BACK at 953.486, our page back at 953.646
@@ -303,7 +303,7 @@ int main()
         const bool back = !c.on && !c.hidden && c.linesOff;
         c.poll(954700);
         if (fixed)
-            check(at == 942631 && back && !c.linesOff, "side view over our page: the picture goes as it opens; BACK: picture back, the lines a second later");
+            check(at == 942631 && back && !c.flash && c.linesOff, "side view over our page: the picture goes as it opens, no lines under it; BACK: picture back, still none");
         else
             check(at == -1, "side view over our page, code before: its opening hides nothing (the picture stayed 0.59 s)");
     }
@@ -326,22 +326,20 @@ int main()
         c.display(5000, 11, true);
         check(!c.on && c.hiddenAt == 2150, "side view over iDrive's own page: nothing changes");
     }
-    {   // any way back to our page with a session: the picture first, the lines only if it stays away
+    {   // the lines follow the session, not the page's comings and goings
         Car c(true);
-        c.focus(1000);
-        c.poll(2500);
-        const bool shown = !c.linesOff;
-        c.blur(3000);
-        const bool away = c.linesOff;
-        c.focus(9000);
-        c.poll(9250);
-        const bool first = c.linesOff;
-        c.poll(10000);
-        check(shown && away && first && !c.linesOff, "back on our page with a session: no lines for the first second");
         c.session = false;
-        c.blur(20000);
-        c.focus(30000);
-        check(!c.linesOff, "no session: the page comes with its lines");
+        c.focus(1000);
+        const bool before = !c.linesOff;
+        c.session = true;
+        c.poll(1250);
+        const bool during = c.linesOff;
+        c.blur(3000);
+        c.focus(9000);
+        const bool back = c.linesOff;
+        c.session = false;
+        c.poll(9250);
+        check(before && during && back && !c.linesOff, "the lines: there without a session, off with one from the next poll on, back when it is over");
     }
 
     printf("%d checks, %d failed\n", g_checks, g_fail);

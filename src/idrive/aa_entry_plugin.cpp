@@ -744,17 +744,11 @@ void vehicleFile(){
     const int fd=open("/fs/ram3/nbt-aa-vehicle.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd>=0){write(fd,b,n);close(fd);rename("/fs/ram3/nbt-aa-vehicle.new","/fs/ram3/nbt-aa-vehicle");}
 }
-// R: the hold page's lines go at once (Entry::holdLines; TargetPoll's 250 ms would leave them up to a quarter of the
-// second nbt_decoder hides the picture for), posted from here as OeStart is from the load thread
-class HoldLines : public bmw::Runnable { public: bmw::PluginApp* app; void run(); };
-HoldLines g_holdLines;
 bool onGear(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);
     char text[160];cdsText(v,text,sizeof(text));
-    const int was=g_gear;
     const int g=carNumber(text);
     if(g>=0)g_gear=g;
-    if(g==kGearReverse&&was!=kGearReverse&&g_holdLines.app)g_holdLines.app->post(&g_holdLines,0);
     if(g_gpsOn){vfeed::gear(g_vehicle,g,now_ms());vehicleFile();}
     return true;
 }
@@ -1100,7 +1094,7 @@ public:
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
     unsigned shownRedirectText; int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
-    bool stopping, polling, running;
+    bool stopping, polling, running, linesOff;   // linesOff: holdLines
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging,
                                                  // 128 features, 256 compatibility, 512 dead reckoning)
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
@@ -1114,7 +1108,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1266,19 +1260,17 @@ public:
         if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
-    // the hold page's lines while the picture is not up yet or off for BMW's camera (pdc_state.hpp, holdLinesOff): the
-    // status line, "Press OPTION for Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is
-    // left to showStep. Not before the page was opened once (lastFocusMs)
+    // the hold page's lines, off while a session runs (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
+    // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
     void holdLines(bool session) {
-        static bool off=false;
-        if(!app||stopping||!lastFocusMs||holdLinesOff(session,holdFocused(),g_pdcActive,g_gear,now_ms()-lastFocusMs)==off)return;
-        off=!off;
+        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0)==linesOff)return;
+        linesOff=!linesOff;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
         static const unsigned lines[]={kStatusLabel,848,849,987,989};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
-            app->setProperty(lines[i],kPropVisible,off||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
-        plog(off?"hold page: its lines off (a camera, or the picture comes first), gear":"hold page: its lines back, gear",g_gear);
+            app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
+        plog(linesOff?"hold page: its lines off (a session)":"hold page: its lines back (no session)",0);
     }
     // HMI thread, every 500 ms while one of our pages has the focus: status text, the settings' models. Those only while
     // a menu page has the focus (its focus refreshes them all, menuFocusBit): none is on the hold state, and with the
@@ -1314,7 +1306,7 @@ public:
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
         if(!step[0]){
-            if(shownStepping!=0){app->setProperty(kStepLabel,kPropVisible,*no);app->setProperty(kStatusLabel,kPropVisible,*yes);}
+            if(shownStepping!=0){app->setProperty(kStepLabel,kPropVisible,*no);app->setProperty(kStatusLabel,kPropVisible,linesOff?*no:*yes);}
             app->updateModel(kStepModel2,"");
             shownStepping=0;
             return;
@@ -1631,7 +1623,6 @@ public:
         }
         else {
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
-            if(g_holdLines.app)g_holdLines.app->post(&g_holdLines,0);   // off for the next time, after iDrive's own change
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
@@ -2119,7 +2110,6 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
 }
 
 Entry entry;
-void HoldLines::run() { entry.holdLines(entry.running); }
 bool created=false;
 
 // --- Online Entertainment (OE) service takeover -----------------------------------------------------------------------
@@ -2868,7 +2858,6 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         }
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
-        entry.holdLines(entry.running);   // after iDrive's own call, so the camera's way is not held up by it
         return;
     }
     const bool returnToHold=(g_oeMacroSavedHold!=0);
@@ -3462,7 +3451,7 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     plog("app start at create",app->start()?1:0);
     app->post(&g_oeStart,200);   // run OE takeover off the plugin-load thread so HmiMain3D & boot.sh start without delay
     entry.target.active=true;app->post(&entry.target,5000);   // show requests (Start at boot) before the page is opened
-    g_cds.registered=false;g_cds.app=app;g_holdLines.app=app;app->post(&g_cds,3000);
+    g_cds.registered=false;g_cds.app=app;app->post(&g_cds,3000);
     {
         pthread_attr_t at; pthread_t th;
         pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
@@ -3483,7 +3472,7 @@ void destroy(bmw::IPluginApp* p) {
     touch(kHidden);
     touch(kHmiDown);
     g_cds.unsubscribe();
-    g_cds.app=0;g_holdLines.app=0;
+    g_cds.app=0;
     entry.checker.e=0;entry.verifier.e=0;entry.redirectCheck.e=0;entry.keyWatch.e=0;
     entry.backAdvanced.app=0;entry.backAbout.app=0;entry.backDr.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
     bmw::PluginApp* app=reinterpret_cast<bmw::PluginApp*>(p);

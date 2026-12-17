@@ -84,7 +84,8 @@ switched on.
 - BACK in R brings our page back; when the gear then leaves R without the car saying "off", CarPlay's picture now
   comes back instead of staying on the hold page: host.
 - No "Device connected" text flashing at R before the camera or CarPlay's picture comes, nor when CarPlay comes
-  back from the park display or the side view: host.
+  back from the park display or the side view: host (third fix: the page under the picture has no text while a
+  session runs; the first two came too late in a car).
 - The side view and night vision take CarPlay's picture off as they open, like the park display: host.
 
 **Connection and start**
@@ -116,6 +117,13 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The connection page for a moment at R, third fix (host-tested, not driven):** a car log showed why the second
+  fix could not work. iDrive opened the park display at 337.960 while the car still said N (R came 0.37 s later),
+  our picture went at 337.972 and the page's text was taken off at 337.971; iDrive draws about 10 frames a second, so
+  the page under the picture still had its text. No event comes early enough, so the text is now off as long as a
+  session runs, from the page's first frame on; the stage line before the first picture stays, and without a session
+  the page is as before (`pdc_state.hpp`, `holdLinesOff`). What can still show for that moment is iDrive's own empty
+  frame of the page: our picture has to go a quarter of a second before the camera's starts (`docs/DECODER.md`).
 - **Side view and night vision over CarPlay / Android Auto (host-tested, not driven):** in a car the side view
   opened over CarPlay and our picture stayed for 0.6 s (the park display took it off within 20 ms, the other two
   camera displays waited for the page-left check and the decoder's 400 ms); the cameras' picture cut out. All three
