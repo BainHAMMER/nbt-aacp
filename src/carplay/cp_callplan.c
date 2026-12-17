@@ -32,8 +32,19 @@ static void enter(struct callplan* p, int phase, uint32_t now)
 
 int callplan_state(struct callplan* p, int status, int direction, uint32_t call, uint32_t now)
 {
+    int i = 0;
     if (status < CS_DISCONNECTED || status > CS_DISCONNECTING)
         return 0;
+    while (i < p->ncalls && p->calls[i] != call)
+        ++i;
+    if (status != CS_DISCONNECTED && status != CS_DISCONNECTING) {
+        if (i == p->ncalls && i < (int)(sizeof(p->calls) / sizeof(p->calls[0])))
+            p->calls[p->ncalls++] = call;
+        p->over = 0;
+    } else if (i < p->ncalls) {
+        p->calls[i] = p->calls[--p->ncalls];
+        p->over = call && !p->ncalls;   /* without a CallUUID two calls look like one: never the last */
+    }
     if (p->phase != CP_IDLE && call && p->owner && call != p->owner) {
         /* another call than ours: a second call's ringing and end leave ours alone; when that one is the call now
          * (connecting, active, held: answered, swapped), the paths stay and are its */
@@ -95,6 +106,7 @@ int callplan_telephony(struct callplan* p, int open, uint32_t now)
         }
         return 0;
     }
+    p->over = 0;
     if (p->blocked || p->failed || up(p))
         return 0;
     if (p->phase == CP_IDLE)
@@ -153,6 +165,7 @@ int callplan_reset(struct callplan* p)
     const int a = p->phase == CP_RINGING ? CPA_RING_DOWN : p->phase == CP_ACTIVE ? CPA_CALL_DOWN : 0;
     const int was = p->phase != CP_IDLE;
     p->tel = p->failed = p->ring_failed = 0;
+    p->ncalls = p->over = 0;
     return was ? to_idle(p, a) : 0;
 }
 
@@ -163,7 +176,7 @@ int callplan_alert_route(const struct callplan* p)
 
 int callplan_telephony_route(const struct callplan* p)
 {
-    return up(p) ? CP_ROUTE_CALL : CP_ROUTE_MIX;
+    return up(p) ? (p->over ? CP_ROUTE_DROP : CP_ROUTE_CALL) : CP_ROUTE_MIX;
 }
 
 int callplan_mic_held(const struct callplan* p)

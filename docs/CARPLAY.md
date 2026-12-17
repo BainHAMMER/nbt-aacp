@@ -191,7 +191,9 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
   prep, active. Ringing (incoming): our microphone and its scenario released first (at most 1.5 s), CarPlay on screen,
   then the ring path; connecting / active: the ring stops at once; the telephony stream: the call path (after the
   microphone, at most 1.5 s). "Disconnected" alone does not end a call whose stream is open (a second call keeps it):
-  the stream's end does, or 15 s after "disconnected"; answered without a stream for 5 s: back to idle. A second call's
+  the stream's end does, or 15 s after "disconnected"; answered without a stream for 5 s: back to idle. Once the last
+  call is disconnected, what still comes on the stream is no call and goes nowhere until its end (2026-12-17: after the
+  far end hung up the iPhone played music into it, heard at 8 kHz); a new call or stream is heard. A second call's
   ringing and end leave the first alone; when it becomes the call, the paths stay. A path that fails goes down and is
   not tried again until the call is over; its sound then plays in the media mix as before (never silent). A telephone
   connection of someone else: everything down, nothing up while it lasts. Not car-tested.

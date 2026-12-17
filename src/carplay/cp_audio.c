@@ -565,7 +565,7 @@ static void process_audio_packet(struct stream* s, short* dec, unsigned char* pc
         if (s->audio_type && !strcmp(s->audio_type, "telephony")) {   /* where the far end's voice goes, each change
                                                                         * (car 2026-12-12: not heard at times) */
             static int last = -1;
-            static const char* const where[] = {"the media mix", "nowhere (the call path comes up)", "the ring path",
+            static const char* const where[] = {"the media mix", "nowhere (no call is left)", "the ring path",
                                                 "the call path"};
             if (route != last && route >= 0 && route <= CP_ROUTE_CALL)
                 say("audio: telephony voice to %s", where[route]);

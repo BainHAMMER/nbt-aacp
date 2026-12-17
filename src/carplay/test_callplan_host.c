@@ -22,7 +22,7 @@ static void expect(const char* what, int got, int want)
     }
 }
 
-enum { IN = 1, OUT = 2, A = 0x1111, B = 0x2222 };
+enum { IN = 1, OUT = 2, A = 0x1111, B = 0x2222, C = 0x3333, D = 0x4444 };
 
 static void incoming_answered(void)
 {
@@ -115,6 +115,59 @@ static void second_call(void)
     expect("teardown: down", callplan_telephony(&p, 0, 50300), CPA_CALL_DOWN | CPA_MIC_FREE);
 }
 
+/* Owner 2026-12-17, step12's call 1 (its times from the dialling): the far end hung up, the iPhone kept its telephony
+ * stream 3.5 s and played music into it, heard through 090 at 8 kHz. Once no call is left nothing of the stream goes to
+ * the call path; a call still there, a new one and a stream without any call state are heard */
+static void last_call_over(void)
+{
+    struct callplan p;
+    callplan_init(&p);
+    callplan_state(&p, CS_SENDING, OUT, A, 0);
+    callplan_telephony(&p, 1, 774);
+    callplan_tick(&p, 1, 795);
+    expect("the call: to the call path", callplan_telephony_route(&p), CP_ROUTE_CALL);
+    expect("the last call disconnected: nothing goes down", callplan_state(&p, CS_DISCONNECTED, OUT, A, 3628), 0);
+    expect("no call left: the stream to nowhere", callplan_telephony_route(&p), CP_ROUTE_DROP);
+    expect("the path stays up", p.phase, CP_ACTIVE);
+    expect("the stream's end: down as before", callplan_telephony(&p, 0, 7152), CPA_CALL_DOWN | CPA_MIC_FREE);
+    expect("a stream without any call state: up", callplan_telephony(&p, 1, 9000), CPA_MIC_HOLD);
+    expect("it is heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
+    callplan_tick(&p, 1, 9020);
+    callplan_state(&p, CS_DISCONNECTED, 0, B, 9500);   /* as the iPhone's first update of a session: no call seen */
+    expect("a disconnected of no call seen: still heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
+
+    callplan_init(&p);
+    callplan_state(&p, CS_SENDING, OUT, A, 0);
+    callplan_telephony(&p, 1, 500);
+    callplan_tick(&p, 1, 520);
+    callplan_state(&p, CS_ACTIVE, OUT, A, 3000);
+    callplan_state(&p, CS_RINGING, IN, B, 10000);
+    callplan_state(&p, CS_DISCONNECTED, OUT, A, 12000);
+    expect("the first ends, a second one waits: heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
+    callplan_state(&p, CS_ACTIVE, IN, B, 13000);
+    callplan_state(&p, CS_HELD, IN, B, 20000);
+    callplan_state(&p, CS_SENDING, OUT, C, 20100);
+    callplan_state(&p, CS_ACTIVE, OUT, C, 24000);
+    callplan_state(&p, CS_DISCONNECTED, OUT, C, 30000);
+    expect("the active one ends, one is held: heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
+    callplan_state(&p, CS_ACTIVE, IN, B, 31000);
+    callplan_state(&p, CS_DISCONNECTED, IN, B, 40000);
+    expect("then the held one ends: nowhere", callplan_telephony_route(&p), CP_ROUTE_DROP);
+    callplan_state(&p, CS_SENDING, OUT, D, 41000);
+    expect("a new call right after, the stream still open: heard at once", callplan_telephony_route(&p),
+           CP_ROUTE_CALL);
+    expect("the paths stay for it", p.phase, CP_ACTIVE);
+
+    callplan_init(&p);   /* calls without a CallUUID cannot be told apart: none of them is ever "the last" */
+    callplan_state(&p, CS_SENDING, OUT, 0, 0);
+    callplan_telephony(&p, 1, 500);
+    callplan_tick(&p, 1, 520);
+    callplan_state(&p, CS_ACTIVE, OUT, 0, 3000);
+    callplan_state(&p, CS_RINGING, IN, 0, 10000);
+    callplan_state(&p, CS_DISCONNECTED, IN, 0, 12000);
+    expect("without a UUID, one of two ends: heard", callplan_telephony_route(&p), CP_ROUTE_CALL);
+}
+
 static void answered_quickly(void)
 {
     struct callplan p;
@@ -180,6 +233,7 @@ int main(void)
     outgoing();
     timeouts();
     second_call();
+    last_call_over();
     answered_quickly();
     foreign();
     failures();

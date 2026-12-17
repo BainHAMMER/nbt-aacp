@@ -17,6 +17,10 @@
  *   it (a second call keeps the stream): the telephony stream's end does (CALL_DOWN, MIC_FREE); still open
  *   CP_DISCONNECTED_STUCK_MS after "disconnected": down anyway. ANSWERED without a telephony stream for
  *   CP_ANSWERED_NO_AUDIO_MS: back to idle
+ * - the last call over (a call seen before goes disconnected and no other is left): until the stream's end its sound
+ *   is no call and goes nowhere, the paths as they are (owner 2026-12-17: after the far end hung up the iPhone kept the
+ *   stream 3 s and played music into it, heard through 090 at 8 kHz). A new call, or a new telephony stream, is heard
+ *   again
  * - a second call: its ringing and its end are ignored while a call is up (the iPhone's waiting tone is in the
  *   telephony stream); when it becomes the active one, the paths stay and belong to it
  * - a path that fails to come up: its DOWN (undoing what came up) and MIC_FREE; no new try until the call is over. The
@@ -61,6 +65,9 @@ struct callplan {
     int blocked;         /* a foreign telephone connection is up */
     int failed;          /* the call path failed during this telephony stream */
     int ring_failed;     /* the ring path failed for this call */
+    uint32_t calls[8];   /* the iPhone's calls not over (their hashes) */
+    int ncalls;
+    int over;            /* the last of them went disconnected: the telephony stream is no call */
 };
 
 void callplan_init(struct callplan* p);
