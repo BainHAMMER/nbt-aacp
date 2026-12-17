@@ -160,7 +160,8 @@ Features > "Wireless: Android Auto instead of CarPlay") is wired up the same way
 - wifi.log: each command with its exit status and what it printed (not the passphrase's), then `wifi: access point "..." up
   on channel N`, `wifi: station ... on the network`. When `uaputl sta_list` (logged every 30 s as long as no frame came)
   shows the iPhone but `0 frames in` stays, the interface's driver gives BPF no frames (not so on the car it was tried on).
-- `nbt_wifi --onboard-probe`: exit status 0 when `uaputl` and `uap0` are there.
+- `nbt_wifi --onboard-probe`: exit status 0 when `uap0` has an address and the module answers: `uaputl sys_cfg_channel`
+  ends with 0 and names a channel. A driver that ends every command in `EIO` (slog) is not taken.
 
 ## Set up over the cable (no Bluetooth needed)
 
