@@ -30,6 +30,7 @@
 #include "dr_page.hpp"
 #include "oe_probe.hpp"
 #include "oe_audio_probe.hpp"
+#include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include <fcntl.h>
 #include <errno.h>
@@ -762,7 +763,7 @@ bool onGear(void*,const bmw::BasicString<unsigned short>& v){
 // so the phone always got day. NBT-AAD's vehicle.dayNightChangeOver answers '{"error":400}' on this NBT: HmiMain3D's CDS
 // table has no day/night property (car 2026-11-17). controls.headlights ('{"headlights":%d}') is used instead and goes
 // to /fs/ram3/nbt-aa-headlights, read by the session: headlights on = night.
-// CDS vehicle.VIN: its last 7 characters for nbt_wifi's access point, "BMW-NBT-<them>" (vin7.h); the VIN itself is neither kept
+// CDS vehicle.VIN: its last 7 characters for nbt_wifi's access point, named "BMW " and the last 5 of them (vin7.h); the VIN itself is neither kept
 // nor logged
 bool onVin(void*,const bmw::BasicString<unsigned short>& v){
     static char last[8]="";
@@ -2054,6 +2055,13 @@ bool runSlotProgram(const char* name,const char* args,const char* log,const char
     close(nul);
     if(out>=0)close(out);
     return ok;
+}
+// CarPlay's pairing keys (src/carplay/nbt_keygen.c): a missing one is made in the background, 11 s for both on the car.
+// nbt_carplay waits for it when an iPhone comes sooner
+void keysStart() {
+    char dir[160],tool[160];pkgPath("carplay",dir,sizeof(dir));slotPath("nbt_keygen",tool,sizeof(tool));
+    if((keygen_have(dir,KEYGEN_ROOT)&&keygen_have(dir,KEYGEN_HOST))||access(tool,X_OK)!=0)return;
+    plog("pairing keys missing: nbt_keygen started",runSlotProgram("nbt_keygen","","/fs/ram3/nbt-keygen.log","/dev/null")?1:0);
 }
 bool sysRunReset() { return runSlotProgram("nbt_reset","",kSysLog,kSysRc); }
 
@@ -3369,6 +3377,7 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     g_startTime=time(0);
     unlink(kHmiDown);
     slotFind();
+    keysStart();   // before the 20 s below: on a new installation most of the work is done in them
     bool serviceStarted=false;
     g_slotProven=g_slot&&slotHas(g_slot,kSlotProven);   // looked at once; a proven slot: no check, no notice
     // First boot of an unproven version: hold plugin load for 20 s (keeping BMW's splash screen up) while boot.sh

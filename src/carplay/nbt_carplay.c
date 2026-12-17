@@ -58,6 +58,7 @@
 #include "cp_mdns.h"
 #include "cp_tel.h"
 #include "cp_usb.h"
+#include "nbt_keygen.h"
 #include "../wifi/wifi_link.h"
 
 struct cp_options g_opt;
@@ -604,6 +605,22 @@ static int hold(void)
     return 0;
 }
 
+/* nbt_keygen is making the pairing keys (the first start after an installation): until it is done the iPhone is left
+ * alone. It ended without them, or never ran: they are made while pairing (cp_lockdown.c, stored_key) */
+static void wait_for_keys(void)
+{
+    const long long t0 = ms_now();
+    int waited = 0;
+    while (!g_stop && (!keygen_have(g_opt.state_dir, KEYGEN_ROOT) || !keygen_have(g_opt.state_dir, KEYGEN_HOST)) &&
+           keygen_running()) {
+        if (!waited++)
+            cp_step(STEP_USB, "CarPlay: preparing for the first use");
+        sleep(1);
+    }
+    if (waited)
+        say("keys: waited %lld ms for nbt_keygen", ms_now() - t0);
+}
+
 static int usage(void)
 {
     fprintf(stderr, "usage: nbt_carplay [--wireless | --wireless-local] [--stop-after usb|iap2|net|airplay|video [--seconds N]] [--pcap FILE] "
@@ -737,6 +754,8 @@ int main(int argc, char** argv)
         if (net_init() || wifi_link_start())
             return 1;
     } else {
+        if (!g_opt.wireless)
+            wait_for_keys();
         cp_step(STEP_USB, g_opt.wireless ? "Wireless: connecting to the bridge board"
                                          : "CarPlay: waiting for the iPhone on USB");
         if (usb_open(&g_usb, 60))

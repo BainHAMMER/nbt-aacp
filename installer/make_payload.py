@@ -138,6 +138,9 @@ def main():
     if carplay and carplay.is_file():
         files = list(files) + [(carplay, 'slot/nbt_carplay', SLOT + '/nbt_carplay', '700')]
         print('including', carplay, '(CarPlay mode, used unless carplay.off is on the car)')
+        keygen = carplay.with_name('nbt_keygen')   # makes the pairing keys ahead; without it nbt_carplay does
+        if keygen.is_file():
+            files += [(keygen, 'slot/nbt_keygen', SLOT + '/nbt_keygen', '700')]
     # CarPlay's car icon (2026-12-03): local/carplay.oem-icon.png, the driver's own picture (local/ is not committed),
     # goes to the package when it is there; nbt_carplay takes it before the car's own logo (cp_airplay.c, oem_icon).
     # Shared by both slots, as the settings: the driver's picture, not part of a version

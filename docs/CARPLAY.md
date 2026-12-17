@@ -429,7 +429,11 @@ apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.
 
 ## Notes
 
-- The pairing keys (two RSA-2048) take about 35 s to make on the car; they are made once and kept.
+- Pairing keys: two RSA-2048, made once and kept (`carplay/pair-root-key.pem`, `pair-host-key.pem`). When one is missing,
+  the plugin starts `nbt_keygen` as iDrive starts, on a new version before its 20 s on the splash screen; it makes both at
+  once in the background, in about 11 s (car 2026-12-17; 59 s with Mbed TLS as it is, `scripts/mbedtls_fast_primes.py`).
+  An iPhone plugged in sooner waits, not opened yet (`nbt_carplay`: `keys: waited ...`). Without `nbt_keygen`, or if it
+  fails, `nbt_carplay` makes them while pairing, as before. Log: `/fs/ram3/nbt-keygen.log`.
 - The iPhone 15 Pro Max offers 4 USB configurations normally and 6 after the vendor request; 5 and 6 are the CarPlay
   ones.
 - No AAC is offered to the iPhone (audio type 102 is left out): the sound comes as LPCM.

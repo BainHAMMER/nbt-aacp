@@ -132,6 +132,11 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The pairing keys before the first iPhone (timed on the car; the start from the plugin is not driven yet):** CarPlay by
+  cable needs two keys of the car's own. They were made with the first iPhone already connected, about a minute in which
+  some iPhones dropped off USB before "Trust". Now `nbt_keygen` makes them in the background as iDrive starts, when they
+  are missing: 11 s instead of 59 for both. An iPhone plugged in sooner waits until they are there. Cars that are paired
+  keep their keys. The idea of making them ahead is simex31's (PR #19).
 - **BMW's own guidance drawing (host-tested and simulated, not driven):** the plug-in drew its own arrows. It now
   reads BMW's from the head unit (`/fs/sda0/opt/nav`: the vector models and the style archive of BMW's guidance
   viewer) and sends them as BMW's controller does: view 2201 on the 6WB, 3201 on its HUD, 1201 on a 6WA, and from

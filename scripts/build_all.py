@@ -49,6 +49,7 @@ from wifi_deps import add_wifi_deps
 from ffmpeg_qnx import add_ffmpeg
 from mbedtls_legacy_time import patch_x509
 from mbedtls_empty_name import patch_x509_empty_name
+import mbedtls_fast_primes
 
 ROOT = Path(__file__).resolve().parents[1]
 NBT_AAD_URL = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto"
@@ -65,7 +66,8 @@ PROGRAMS = {"oneplus_native": "slot", "native_service": "slot", "decode_runner":
             "accessory_window": "slot", "nbt_knob": "slot", "nbt_hwvideo": "slot", "nbt_cluster": "slot",
             "libNbtAndroidAuto.so": "plugin", "libNbtAndroidAutoMain.so": "slot", "nbt_reset": "slot", "nbt_key": "test",
             "nbt_a2i_beep": "test", "nbt_decoder": "slot", "nbt_carplay_probe": "test",
-            "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot"}
+            "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot",
+            "nbt_keygen": "slot"}
 
 
 def git(*args, cwd=None):
@@ -116,6 +118,10 @@ def add_mbedtls(archive):
                         raise SystemExit("Mbed TLS config: expected exactly one " + option)
                 data = config.encode()
             archive.add(item.name, data, 0o700 if item.mode & 0o100 else 0o600)
+            leaf = item.name[len(top + "/library/"):]
+            if item.name == top + "/library/" + leaf and leaf in mbedtls_fast_primes.PATCHES:   # copies, for nbt_keygen
+                archive.add(top + "/library/" + mbedtls_fast_primes.NAMES[leaf],
+                            mbedtls_fast_primes.PATCHES[leaf](data.decode()).encode())
 
 
 def fetch_nbt_aad(checkout):

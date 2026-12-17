@@ -397,6 +397,19 @@ def carplay(b, tlsinc, tlslibs):
         b.say("SKIPPED: nbt_carplay did not compile (see build.log)")
 
 
+def keygen(b, tlsinc, tlslibs):
+    """nbt_keygen: Mbed TLS's crypto library with its own copies of two files in front (scripts/mbedtls_fast_primes.py):
+    they define all that bignum.o and bignum_core.o do, so the linker leaves the library's out."""
+    lib = b.work / "mbedtls-3.6.7" / "library"
+    fast = [(lib / name).as_posix() for name in ("keygen_bignum.o", "keygen_bignum_core.o")]
+    flags = ["-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-Wc,-fomit-frame-pointer", "-Wc,-Wno-unused-variable",
+             "-D_QNX_SOURCE", "-D_FILE_OFFSET_BITS=64", "-DMBEDTLS_MPI_WINDOW_SIZE=5", "-I.", "-I../include"]
+    ok = all(b.run_all([(b.cc(*flags, "-c", Path(obj).stem + ".c", "-o", obj), lib) for obj in fast]))
+    if not (ok and b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *tlsinc, "nbt_keygen.c", *fast, tlslibs[-1],
+                              "-o", (b.out / "nbt_keygen").as_posix()), b.work / "src/carplay")):
+        b.say("SKIPPED: nbt_keygen did not compile (see build.log)")
+
+
 def wifi(b, tlsinc, tlslibs):
     """nbt_wifi: our code with all warnings; the FreeBSD port (rtwn/rtwn_r21au.c) with -Wall (it keeps FreeBSD's
     signed / unsigned comparisons as they are); Linux's rtw88 unchanged, without warnings (wifi_deps.py)."""
@@ -549,6 +562,9 @@ def compile_all(b, work, out, hmi_libs):
     if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "nbt_iapgate.c", "-o", o("nbt_iapgate")),
                  w / "src/carplay"):
         b.say("SKIPPED: nbt_iapgate did not compile (see above)")
+
+    b.section("nbt_keygen (CarPlay's pairing keys, made ahead)")
+    keygen(b, tlsinc, tlslibs)
 
     b.section("nbt_carplay (CarPlay: lwIP, Monocypher, Mbed TLS, libopus, FAAD2; docs/CARPLAY.md)")
     if not all((w / d).is_dir() for d in ("lwip/src", "monocypher/src", "opus/celt", "faad2/libfaad")):
