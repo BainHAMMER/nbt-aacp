@@ -174,7 +174,7 @@ static int bpf_open(void)
         return -1;
     }
     fcntl(g_bpf, F_SETFD, FD_CLOEXEC);
-    g_len = 32768;
+    g_len = 262144;   /* a burst of picture must not push the sound's packets out; less if the stack does not give it */
     if (ioctl(g_bpf, BIOCSBLEN, &g_len) < 0)
         say("onboard: BIOCSBLEN: %s", strerror(errno));
     memset(&ifr, 0, sizeof(ifr));
@@ -193,6 +193,7 @@ static int bpf_open(void)
     }
     if (ioctl(g_bpf, BIOCSSEESENT, &off) < 0)   /* ours are left out in onboard_read too */
         say("onboard: BIOCSSEESENT: %s", strerror(errno));
+    say("onboard: BPF buffer %u bytes", g_len);
     g_buf = (unsigned char*)malloc(g_len);
     return g_buf ? 0 : -1;
 }
@@ -293,6 +294,13 @@ int onboard_read(void (*frame)(const unsigned char* f, unsigned n))
 int onboard_write(const unsigned char* f, unsigned n)
 {
     return g_bpf >= 0 && write(g_bpf, f, n) == (ssize_t)n ? 0 : -1;
+}
+
+unsigned long long onboard_dropped(void)
+{
+    struct bpf_stat st;
+    memset(&st, 0, sizeof(st));
+    return g_bpf >= 0 && ioctl(g_bpf, BIOCGSTATS, &st) == 0 ? (unsigned long long)st.bs_drop : 0;
 }
 
 void onboard_stations(void)

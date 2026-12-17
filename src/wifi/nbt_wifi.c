@@ -27,6 +27,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -918,6 +919,14 @@ static int run_onboard(const struct wifi_conf* conf)
     g_phone_ms = 0;
     if (onboard_start(conf, mac, &channel))
         return -1;
+    {   /* before the picture's decoding, so frames do not wait for it (the sound's thread in nbt_carplay has 18) */
+        struct sched_param p;
+        int policy;
+        if (!pthread_getschedparam(pthread_self(), &policy, &p)) {
+            p.sched_priority = 19;
+            pthread_setschedparam(pthread_self(), SCHED_RR, &p);
+        }
+    }
     dhcp_init(&g_dhcp, mac, (const unsigned char*)"\xc0\xa8\x69\x01", (const unsigned char*)"\xff\xff\xff\x00", 10, 99,
               3600);
     say("wifi: access point \"%s\" up on channel %u, BSSID %s, the head unit's own module", conf->ssid, channel,
@@ -939,8 +948,8 @@ static int run_onboard(const struct wifi_conf* conf)
             phone_left(4);   /* inactivity */
         if (t >= next_stats) {
             next_stats = t + 30000;
-            say("wifi: %llu frames in, %llu not sent; station %s", g_rx_frames, g_write_failed,
-                g_phone_ms ? "connected" : "none");
+            say("wifi: %llu frames in, %llu dropped (buffer full), %llu not sent; station %s", g_rx_frames, onboard_dropped(),
+                g_write_failed, g_phone_ms ? "connected" : "none");
             if (!g_rx_frames)   /* a station in this list but no frames: the interface's driver hands none to BPF */
                 onboard_stations();
         }

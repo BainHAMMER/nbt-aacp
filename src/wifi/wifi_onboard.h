@@ -23,6 +23,7 @@ void onboard_stop(void);
 /* frames from the phones, waiting at most about 500 ms: how many, -1 = the interface is gone */
 int onboard_read(void (*frame)(const unsigned char* f, unsigned n));
 int onboard_write(const unsigned char* f, unsigned n);   /* 0, -1 */
+unsigned long long onboard_dropped(void);   /* frames that found BPF's buffer full, since the start */
 void onboard_stations(void);   /* uaputl's list of stations into the log */
 
 /* ---- parts of it without the module (test_wifi_host.c) ---- */
