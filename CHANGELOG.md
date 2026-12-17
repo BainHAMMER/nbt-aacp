@@ -42,6 +42,9 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- Waze's speed limit off the CarPlay picture: its narrow digits (90 read as 10 or 80 before), the 5 km/h sign,
+  CarPlay at 800x480; a new limit only after two reads that agree: host (252 signs drawn from 9 fonts it has no
+  pattern of: 206 right, 2 wrong, 44 not read; before 158, 56 and 38).
 - **BMW's own drawing** on the 6WB cluster, its Head-Up Display and the 6WA: the arrows, symbols and lane row are
   read at start from the head unit's own navigation files and sent the way BMW's guidance sends them (nothing of
   BMW's is in the package; where the files are missing or of another build, everything draws as before). Far from
@@ -132,6 +135,11 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The speed sign read off Waze's CarPlay picture (host):** Waze's narrow digits did not look like the patterns (Roboto and
+  drawn ones): a 9 was read as 8, a narrow box as 1 (90 as 10). Now each digit is set against the screen-nav reader's
+  eight fonts by shape (tight box, 1 in a wider one), inside the sign's inner white disc only; one digit for the 5 km/h
+  sign; CarPlay at 800 x 480 has square pixels (it was taken as Android Auto's wide ones); a new limit counts once two
+  reads agree, also while none is shown (`nbt_sli.h`, `test_sli_host.c`).
 - **The web server over the car's Wi-Fi (not driven):** with "Enable web server" ticked, a phone on the wireless CarPlay network
   opens `http://192.168.105.1:8000/`, also the one CarPlay runs on. With its login, as over the cable
   ([docs/REMOTE.md](docs/REMOTE.md)).

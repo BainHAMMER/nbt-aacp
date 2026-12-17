@@ -42,13 +42,16 @@ def main():
     rows = [glyph(f, d) for f in FONTS for d in '0123456789']   # row i: the digit i % 10
     out = os.path.join(os.path.dirname(__file__), '..', 'src', 'android_auto', 'decoder', 'nbt_screen_nav_digits.h')
     with open(out, 'w', newline='\n') as f:
-        f.write('/* the digits 0-9 in %d fonts (row i: the digit i %% 10) for nbt_screen_nav.h: written by\n'
-                ' * scripts/screen_nav_digits.py, do not edit */\n' % len(FONTS))
+        f.write('/* the digits 0-9 in %d fonts (row i: the digit i %% 10) for nbt_screen_nav.h and nbt_sli.h: written by\n'
+                ' * scripts/screen_nav_digits.py, do not edit */\n'
+                '#ifndef NBT_SCREEN_NAV_DIGITS_H\n'
+                '#define NBT_SCREEN_NAV_DIGITS_H\n' % len(FONTS))
         f.write('static const signed char sn_digit[%d][%d] = {\n' % (len(rows), GW * GH))
         for g, _ in rows:
             s = max(abs(v) for v in g)   # the full int8 range; sn_digit_of() divides by the row's length
             f.write('    {' + ','.join(str(round(127 * v / s)) for v in g) + '},\n')
-        f.write('};\nstatic const short sn_digit_aspect[%d] = {%s};   /* width / height x 1000 */\n' %
+        f.write('};\nstatic const short sn_digit_aspect[%d] = {%s};   /* width / height x 1000 */\n'
+                '#endif\n' %
                 (len(rows), ','.join(str(round(1000 * a)) for _, a in rows)))
     print('written', os.path.normpath(out))
 
