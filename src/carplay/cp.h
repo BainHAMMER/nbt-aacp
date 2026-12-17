@@ -76,12 +76,14 @@ struct cp_options {
     int wireless_local;                /* --wireless-local: the USB Wi-Fi stick (nbt_wifi) and the car's Bluetooth
                                           (docs/WIRELESS-LOCAL-WIFI.md); wireless is set too */
     int pause_hidden;                  /* NBT_AA_BG_FOCUS=1: no frames to the decoder while the page is not on screen */
+    char car_name[33];                 /* what the iPhone calls the car ("": "BMW NBT") */
     char device_id[18], bt_id[18];     /* AirPlay deviceID and bluetoothIDs (wireless: the board's Wi-Fi / BT) */
     int right_hand_drive;              /* /info rightHandDrive: NBT_DRIVE_SIDE=right (native_service, the car's side) */
     int rounded;                       /* "Prefer rounded corners" (carplay.rounded in the package): else square ones */
     int mini;                          /* "Enable MINI screen" (mini-screen): view area 1200 wide, 40 px in */
 };
 extern struct cp_options g_opt;
+#define CAR_NAME (g_opt.car_name[0] ? g_opt.car_name : "BMW NBT")
 extern volatile int g_stop;            /* the whole program ends */
 void cp_reached(int step);             /* a --stop-after step is done */
 
@@ -262,7 +264,7 @@ int bt_read(void* ctx, unsigned char* b, unsigned n, unsigned ms);
 void bt_close(void);
 int bt_ended(void);
 int bt_head_unit_address(unsigned char m[6]);            /* BMW's bdaddr.txt (or NBT_BT_ADDRESS): 0, -1 */
-int hex12(const char* s, unsigned char m[6]);            /* the first 12-hex-digit run in s as a MAC address */
+#include "../wifi/bt_address.h"   /* hex12, BDADDR */
 
 /* ---- cp_loc_feed.c: the car's position for the iPhone (NBT_CAR_GPS=1; docs/CARPLAY.md, "The car's GPS") ---- */
 

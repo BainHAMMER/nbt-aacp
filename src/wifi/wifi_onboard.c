@@ -23,6 +23,7 @@
 #include <net/if.h>
 #include <net/bpf.h>
 #include <net/if_dl.h>
+#include "bt_address.h"
 #include "wifi_onboard.h"
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -158,6 +159,23 @@ static int address(unsigned char mac[6])
     return rc;
 }
 
+/* The address the module gets: the car's Bluetooth address, marked as self-assigned (9c:.. -> 9e:..), so each car's access
+ * point has its own and it stays; aa:bb:cc:dd:ee:ff, the module's own on every car, when that is not known */
+static void own_address(unsigned char mac[6])
+{
+    char text[256];
+    size_t n = 0;
+    FILE* f = fopen(BDADDR, "r");
+    if (f) {
+        n = fread(text, 1, sizeof(text) - 1, f);
+        fclose(f);
+    }
+    text[n] = 0;
+    if (hex12(text, mac))
+        memcpy(mac, "\xaa\xbb\xcc\xdd\xee\xff", 6);
+    car_address(mac);
+}
+
 int onboard_present(void)
 {
     char out[512];
@@ -208,7 +226,7 @@ static int bpf_open(void)
 
 int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* channel)
 {
-    char out[2048], number[8];
+    char out[2048], number[8], text[18];
     const int set = conf->channel >= 1 && conf->channel <= 13;   /* in wifi.conf; else the module's own */
     int bad = 0;
     onboard_stop();
@@ -230,6 +248,18 @@ int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* 
         bad += RUN(0, "uaputl", "sys_cfg_channel", number) != 0;
     }
     bad += RUN(0, "ifconfig", ONBOARD_IF, ONBOARD_ADDRESS, "netmask", "255.255.255.0", "up") != 0;
+    /* The module's address is set at every start, after the ifconfig, and never asked for. BMW's driver
+     * (devnp-mv8688uap-sta2x11.so) keeps what the module answers as its current address (mv8688uap_ioctl); at the next
+     * "ifconfig uap0 ... up" mv8688uap_init() finds uap0's own one (all zero) different and writes that into the module: an
+     * access point without an address, "started", "successful" and not on the air until the head unit restarts (car
+     * 2026-12-17: no network after off and on). Whoever asked, here it gets one again. In the module's RAM only */
+    own_address(g_mac);
+    snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", g_mac[0], g_mac[1], g_mac[2], g_mac[3], g_mac[4], g_mac[5]);
+    if (RUN(0, "uaputl", "sys_cfg_ap_mac_address", text)) {
+        say("onboard: the module did not take the address; trying all the same, with its own");
+        if (address(g_mac))
+            goto fail;
+    }
     bad += RUN(0, "uaputl", "sys_cfg_radio_ctl", "0") != 0;                 /* the radio on */
     if (bad)
         say("onboard: %d settings failed (above); trying all the same", bad);
@@ -243,13 +273,6 @@ int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* 
         *channel = set ? conf->channel : ONBOARD_CHANNEL;
         say("onboard: the channel in use is not known, taken as %u", *channel);
     }
-    if (address(g_mac)) {
-        say("onboard: %s has no address", ONBOARD_IF);
-        goto fail;
-    }
-    /* the BSSID on the air is the module's: uap0's own address can be all zero (car 2026-12-17, the iPhone was told 0) */
-    if (RUN(0, "uaputl", "sys_cfg_ap_mac_address") == 0)
-        onboard_mac(out, g_mac);
     if (bpf_open())
         goto fail;
     memcpy(mac, g_mac, 6);

@@ -9,7 +9,6 @@
 #ifndef NBT_WIFI_ONBOARD_H
 #define NBT_WIFI_ONBOARD_H
 
-#include <stdio.h>
 #include <string.h>
 #include "wifi_conf.h"
 
@@ -51,22 +50,6 @@ static inline unsigned onboard_channel(const char* t)
 
 /* one packet of a BPF read: caplen, hdrlen of the record at b (n bytes left). *f, *fn the frame; returns the bytes to go on
  * by (to the next record, 4-byte steps), 0 = broken or the end */
-/* the module's own address in what uaputl prints ("AP MAC address = 00:50:43:..."): the first aa:bb:cc:dd:ee:ff in it
- * into mac; 0 and mac left as it is when there is none */
-static inline int onboard_mac(const char* t, unsigned char mac[6])
-{
-    for (; *t; ++t) {
-        unsigned b[6];
-        int n = 0;
-        if (sscanf(t, "%2x:%2x:%2x:%2x:%2x:%2x%n", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &n) == 6 && n == 17) {
-            for (n = 0; n < 6; ++n)
-                mac[n] = (unsigned char)b[n];
-            return 1;
-        }
-    }
-    return 0;
-}
-
 static inline unsigned onboard_record(const unsigned char* b, unsigned n, unsigned caplen, unsigned hdrlen,
                                       const unsigned char** f, unsigned* fn)
 {

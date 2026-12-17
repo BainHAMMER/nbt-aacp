@@ -21,8 +21,7 @@ switched on.
 - With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. **Off by
   default, and it needs the car's Wi-Fi antenna** (without it the signal is too weak, measured on two cars): tick
   Settings > Features > "Wireless: use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
-  is on USB. Its network is announced to the iPhone with the address it is on the air with (it was all zero on one
-  head unit): host.
+  is on USB.
 - Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
   "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
@@ -133,6 +132,17 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The head unit's own Wi-Fi can be switched off and on again (cause found and shown on a car):** after off and on the network
+  was "started" but not on the air until the head unit restarted. BMW's driver writes `uap0`'s all-zero address into the
+  module at the next `ifconfig ... up` once anybody has asked the module for its address, as nbt_wifi did since the day
+  before. It is not asked any more, and every start gives the module an address again: one made of the car's Bluetooth address,
+  so each car's network has its own (`aa:bb:cc:dd:ee:ff` was every car's).
+- **CarPlay knows the car by an address of its own (not driven):** the ID was the access point's address. The head unit's own
+  Wi-Fi module gives all zeros or `aa:bb:cc:dd:ee:ff` there, the same on every car and not even always the same on one; with
+  another one the iPhone takes the car for a new one and the first connection failed. Now it is made of the car's Bluetooth address, each car's own,
+  and stays, over Wi-Fi and over the cable. The iPhone pairs once more after this update, by itself.
+- **"Press OPTION for Settings" is there again while wireless waits for the iPhone (host-tested):** it was hidden for the whole
+  session; now from the first picture on.
 - **"Wireless CarPlay / Android Auto" works at once (not driven):** the switch no longer needs a reboot, as the one for the
   head unit's own Wi-Fi. Unticked, a running wireless session ends and BMW's iPod driver gets the iPhone's Bluetooth channel
   back.
@@ -151,8 +161,8 @@ switched on.
 - **Any controller's keys over CarPlay / Android Auto:** MENU, BACK, the push and the tilts count from every device that has
   turned a knob, and always from the car's own controller. Until now only the first one counted: with the web page's knob
   turned first, the car's controller could not leave CarPlay until the next boot. Host-tested.
-- **The car's Wi-Fi is called as its Bluetooth (host-tested, not driven):** `BMW ` and the last 5 characters of the VIN,
-  e.g. `BMW 56985`, instead of `BMW-NBT-` and the last 7. The iPhone gets the new name over Bluetooth by itself; an Android
+- **The car is called the same everywhere (not driven):** its Wi-Fi and its CarPlay name are now its Bluetooth's, `BMW ` and
+  the last 5 characters of the VIN, e.g. `BMW 56985`, instead of `BMW-NBT-` and the last 7, and `BMW NBT`. The iPhone gets the new name over Bluetooth by itself; an Android
   phone that was joined by hand has to be joined again.
 - **The pairing keys before the first iPhone (timed on the car; the start from the plugin is not driven yet):** CarPlay by
   cable needs two keys of the car's own. They were made with the first iPhone already connected, about a minute in which
@@ -185,11 +195,6 @@ switched on.
   use the head unit's own Wi-Fi", unticked by default, file `wifi-onboard.on`. **If you used it before, tick it once
   after this update.** `wifi-onboard.off` from the day it was on by default does nothing any more ("Reset values"
   removes it). Without the antenna a USB Wi-Fi stick is the way ([docs](docs/WIRELESS-LOCAL-WIFI.md)).
-- **The own Wi-Fi module's address (host-tested, not driven):** on one head unit `uap0`'s own address reads all
-  zero, and that went to the iPhone as the network's BSSID and to CarPlay as its device ID, while the module is on
-  the air with the address `uaputl` names (a laptop's scan showed that one). The address is now asked from the
-  module (`uaputl sys_cfg_ap_mac_address`); `uap0`'s stays where the module names none (`wifi_onboard.h`,
-  `onboard_mac`). It does nothing for a module without its antenna: there the signal is too weak to join.
 - **The connection page for a moment at R, third fix (host-tested, not driven):** a car log showed why the second
   fix could not work. iDrive opened the park display at 337.960 while the car still said N (R came 0.37 s later),
   our picture went at 337.972 and the page's text was taken off at 337.971; iDrive draws about 10 frames a second, so

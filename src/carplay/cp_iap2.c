@@ -265,7 +265,7 @@ static int send_identification(struct link* l)
     unsigned char b[2048], g[256];
     unsigned at = 0, gn;
     l->loc_offer = location_enabled() && location_link(l) && l->loc_less < 2 ? LOC_GGA | LOC_RMC | (l->loc_less ? 0 : location_offers()) : 0;
-    at = prm_str(b, at, 0, "BMW NBT");
+    at = prm_str(b, at, 0, CAR_NAME);
     at = prm_str(b, at, 1, "NBT");
     at = prm_str(b, at, 2, "BMW");
     at = prm_str(b, at, 3, "nbt-android-auto");
@@ -338,7 +338,7 @@ static int send_identification(struct link* l)
      * the yaw rate PAGCD 21 only when the car gives them now; 16 + the component id of the iPhone's 0xFFFA */
     if (l->loc_offer) {
         gn = prm_u16(g, 0, 0, 0);
-        gn = prm_str(g, gn, 1, "BMW NBT");
+        gn = prm_str(g, gn, 1, CAR_NAME);
         gn = prm(g, gn, 17, 0, 0);
         gn = prm(g, gn, 18, 0, 0);
         if (l->loc_offer & LOC_PASCD)

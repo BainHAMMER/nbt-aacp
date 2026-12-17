@@ -8,6 +8,7 @@
 #ifndef NBT_VIN7_H
 #define NBT_VIN7_H
 
+#include <stdio.h>
 #include <string.h>
 
 #define VIN7_FILE "/fs/ram3/nbt-aa-vin7"                                  /* the plugin, RAM */
@@ -37,6 +38,27 @@ static inline int vin7_from(const char* text, char out[8])
         text += n ? n : 1;
     }
     return found;
+}
+
+/* what the car is called over Wi-Fi and in CarPlay, the same as its Bluetooth: "BMW " and the VIN's last 5 (user 2026-12-17);
+ * vin7 empty or 0: "BMW NBT" */
+static inline void car_name(const char* vin7, char* out, size_t size)
+{
+    snprintf(out, size, "BMW %s", vin7 && strlen(vin7) == 7 ? vin7 + 2 : "NBT");
+}
+
+/* the 7 characters in one of the two files: 1, 0 */
+static inline int vin7_read(const char* path, char out[8])
+{
+    char b[64];
+    size_t n;
+    FILE* f = fopen(path, "r");
+    if (!f)
+        return 0;
+    n = fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    b[n] = 0;
+    return vin7_from(b, out);
 }
 
 #endif

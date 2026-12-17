@@ -96,7 +96,10 @@ static pid_t fake_spawn(const char* path, int n, const int map[], const struct i
     (void)n;
     (void)inh;
     (void)env;
-    snprintf(g_ran + at, sizeof(g_ran) - at, "%s %s;", argv[0], argv[1] ? argv[1] : "");
+    if (argv[1] && strstr(argv[1], "mac_address"))
+        snprintf(g_ran + at, sizeof(g_ran) - at, "%s %s %s;", argv[0], argv[1], argv[2] ? argv[2] : "");
+    else
+        snprintf(g_ran + at, sizeof(g_ran) - at, "%s %s;", argv[0], argv[1] ? argv[1] : "");
     g_status = 0;
     if (g_fails && argv[1] && !strcmp(argv[1], g_fails)) {
         text = "ERR:Command sending failed!\n";
@@ -186,6 +189,15 @@ static void test_security(void)
     module(0, 0, GOOD);
     onboard_start(&conf, mac, &channel);   /* then no /dev/bpf here */
     check("the access point: all set", strstr(g_ran, "uaputl bss_start;") != 0);
+    {
+        const char *up = strstr(g_ran, "ifconfig uap0;"), *own = strstr(g_ran, "mac_address ");
+        check("the module's address: set after ifconfig, before the start, never asked for", up && own && up < own &&
+              own < strstr(g_ran, "uaputl bss_start;") && !strstr(own + 1, "mac_address") &&
+              !strncmp(own, "mac_address aa:bb:cc:dd:ee:ff;", 30));   /* no bdaddr.txt here */
+    }
+    module("sys_cfg_ap_mac_address", 1, GOOD);
+    onboard_start(&conf, mac, &channel);
+    check("the access point all the same: only the address refused", strstr(g_ran, "uaputl bss_start;") != 0);
 }
 
 int main(void)

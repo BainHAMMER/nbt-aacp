@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "vin7.h"
 #include "wifi_conf.h"
 
 void wifi_conf_defaults(struct wifi_conf* c)
@@ -19,7 +20,7 @@ void wifi_conf_defaults(struct wifi_conf* c)
 void wifi_ssid_auto(struct wifi_conf* c, const char* vin7)
 {
     if (!c->ssid[0])
-        snprintf(c->ssid, sizeof(c->ssid), "BMW %s", vin7 && strlen(vin7) == 7 ? vin7 + 2 : "NBT");
+        car_name(vin7, c->ssid, sizeof(c->ssid));
 }
 
 int wifi_passphrase_ok(const char* p)

@@ -636,19 +636,6 @@ static int make_passphrase(char* out, unsigned size)
 
 /* the last 7 characters of the VIN: from the plugin (VIN7_FILE; at a start of the car it may come a little later than we
  * do), else the ones kept from an earlier start; "" when neither is there after 20 s */
-static int vin7_read(const char* path, char out[8])
-{
-    char b[64];
-    size_t n;
-    FILE* f = fopen(path, "r");
-    if (!f)
-        return 0;
-    n = fread(b, 1, sizeof(b) - 1, f);
-    fclose(f);
-    b[n] = 0;
-    return vin7_from(b, out);
-}
-
 static void vin7_get(char out[8])
 {
     char kept[8] = "";

@@ -59,6 +59,7 @@
 #include "cp_tel.h"
 #include "cp_usb.h"
 #include "nbt_keygen.h"
+#include "../wifi/vin7.h"
 #include "../wifi/wifi_link.h"
 
 struct cp_options g_opt;
@@ -410,6 +411,24 @@ static int wireless(struct iap2_carplay* cp)
 
 #define BT_WAIT_FLAG "/fs/ram3/nbt-cp-bt-wait"   /* nbt_knob: connect the driver's phone until we have it */
 
+/* The car's name (g_opt.car_name), and what the iPhone knows it by (AirPlay's deviceID): one made of the head unit's Bluetooth address (car_address), over Wi-Fi and over the cable.
+ * Each car has its own and it stays. Until 2026-12-17 it was the access point's address, and the head unit's own Wi-Fi
+ * module names that one way or another (car: zeros, aa:bb:cc:dd:ee:ff, zeros again after off and on): another one is
+ * another car to the iPhone, which then pairs again. 0, or -1: not known, id as it was */
+static int car_id(char id[18])
+{
+    unsigned char m[6];
+    char vin7[8] = "";
+    if (!vin7_read(VIN7_FILE, vin7))
+        vin7_read(VIN7_KEPT, vin7);
+    car_name(vin7, g_opt.car_name, sizeof(g_opt.car_name));   /* as its Wi-Fi and its Bluetooth */
+    if (bt_head_unit_address(m))
+        return -1;
+    car_address(m);
+    snprintf(id, 18, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+    return 0;
+}
+
 /* the access point (nbt_wifi), mDNS, iAP2 over /dev/IAP1, then (the iPhone moved to Wi-Fi) until the AirPlay session
  * is over. 0 = an AirPlay session was. */
 static int wireless_local(struct iap2_carplay* cp)
@@ -433,6 +452,7 @@ static int wireless_local(struct iap2_carplay* cp)
     g_local_armed = 1;
     snprintf(devid, sizeof(devid), "%02x:%02x:%02x:%02x:%02x:%02x", up.bssid[0], up.bssid[1], up.bssid[2],
              up.bssid[3], up.bssid[4], up.bssid[5]);
+    car_id(devid);
     snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", devid);
     if (bt_head_unit_address(bt))
         say("wireless: the head unit's Bluetooth address is not known: the identification names 00:00:00:00:00:00 "
@@ -449,7 +469,7 @@ static int wireless_local(struct iap2_carplay* cp)
     cp->address = wifi_link_address();
     airplay_wireless(cp);
     memset(&m, 0, sizeof(m));
-    snprintf(m.instance, sizeof(m.instance), "BMW NBT");
+    snprintf(m.instance, sizeof(m.instance), "%s", CAR_NAME);
     snprintf(m.host, sizeof(m.host), "NBT-CarPlay");
     memcpy(m.ip, up.ip, 4);
     m.port = cp->port;
@@ -530,7 +550,7 @@ static int wireless_local(struct iap2_carplay* cp)
 
 /* wired, with the USB Wi-Fi stick's access point up (WIFI_AP_FILE, nbt_wifi): wireless CarPlay offered over the
  * cable, so the iPhone keeps the network and later comes over Wi-Fi without Bluetooth (docs/WIRELESS-LOCAL-WIFI.md,
- * "set up over the cable"). The AirPlay device ID is the stick's BSSID, as in the local wireless sessions. */
+ * "set up over the cable"). The car has the same ID as in the local wireless sessions (car_id). */
 static void wired_offer(struct iap2_carplay* cp)
 {
     static char ssid[33], psk[64], bssid[18];
@@ -569,8 +589,9 @@ static void wired_offer(struct iap2_carplay* cp)
     cp->passphrase = psk;
     cp->channel = channel;
     cp->security = 2;
-    cp->mac = bssid;
-    snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", bssid);
+    if (!g_opt.device_id[0])
+        snprintf(g_opt.device_id, sizeof(g_opt.device_id), "%s", bssid);
+    cp->mac = g_opt.device_id;
     cp->bt_known = !bt_head_unit_address(cp->bt_mac);
     say("wired: wireless CarPlay offered too: Wi-Fi \"%s\" (the USB Wi-Fi stick, %s), channel %u%s", ssid, bssid,
         channel, cp->bt_known ? ", with the car's Bluetooth" : "");
@@ -754,8 +775,10 @@ int main(int argc, char** argv)
         if (net_init() || wifi_link_start())
             return 1;
     } else {
-        if (!g_opt.wireless)
+        if (!g_opt.wireless) {
             wait_for_keys();
+            car_id(g_opt.device_id);
+        }
         cp_step(STEP_USB, g_opt.wireless ? "Wireless: connecting to the bridge board"
                                          : "CarPlay: waiting for the iPhone on USB");
         if (usb_open(&g_usb, 60))
@@ -771,6 +794,8 @@ int main(int argc, char** argv)
     r = -1;
     if (g_opt.hold && hold())
         goto over;
+    if (g_opt.hold)
+        car_id(g_opt.device_id);   /* the VIN may have come meanwhile */
     if (airplay_start(AIRPLAY_PORT))
         return 1;
     if (g_opt.audio)

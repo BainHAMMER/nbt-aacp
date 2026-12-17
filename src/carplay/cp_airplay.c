@@ -820,7 +820,7 @@ static struct bp* info_plist(void)
         } else if (tel_mode())
             say("airplay: /info bluetoothIDs: %s only (the car's own address not read yet)", BT_ID);
     }
-    bp_set(d, "name", bp_str("BMW NBT"));
+    bp_set(d, "name", bp_str(CAR_NAME));
     bp_set(d, "rightHandDrive", bp_bool(g_opt.right_hand_drive));   /* the dock on the driver's side (2026-12-03) */
     bp_set(d, "keepAliveLowPower", bp_bool(0));
     bp_set(d, "keepAliveSendStatsAsBody", bp_bool(0));

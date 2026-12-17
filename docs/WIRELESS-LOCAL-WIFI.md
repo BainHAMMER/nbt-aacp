@@ -71,7 +71,7 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
    `nbt_iapgate`, then `nbt_wifi`, then `nbt_carplay --wireless-local`.
 2. nbt_wifi: firmware checked (size, SHA-256) and loaded, radio on channel 36, beacons; WL_LINK_UP to nbt_carplay
    (SSID, passphrase, channel, BSSID, our address).
-3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW NBT"._airplay._tcp` (the TXT keys the
+3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW 56985"._airplay._tcp` (the car's name, as its Wi-Fi and Bluetooth) (the TXT keys the
    board publishes), then it waits for `/dev/IAP1`.
 4. The iPhone connects to the car's Bluetooth (paired as usual) and opens its iAP channel: nbt_carplay runs iAP2 over
    it as over the board's relay (identification with the Bluetooth and wireless CarPlay transports, authentication with
@@ -177,7 +177,7 @@ itself. So:
   nbt_wifi running (not the gate) and its network is in `/fs/ram3/nbt-wifi-ap` (RAM).
 - The wired nbt_carplay, with either file, also offers wireless
   CarPlay in its identification (the wireless CarPlay transport with the SSID, the car's Bluetooth from `bdaddr.txt`),
-  answers the iPhone's 5702 with the stick's network (5703), and uses the stick's BSSID as its AirPlay device ID, as the
+  answers the iPhone's 5702 with the stick's network (5703), and names the car by its Bluetooth address (AirPlay's device ID), as the
   wireless sessions do. carplay-N.log: `wired: wireless CarPlay offered too: Wi-Fi "..."`, `iap2: Wi-Fi "...",
   channel 36`. The iPhone may ask "use CarPlay wirelessly"; say yes. `NBT_WIFI_OFFER=0` turns the offer off.
 - Afterwards, without the cable: the local session waits for the iPhone on Bluetooth **or** over Wi-Fi, whichever
