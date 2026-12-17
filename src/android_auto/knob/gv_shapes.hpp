@@ -276,7 +276,7 @@ inline const char* load(const std::string& bin, int view, Display& o) {
     }
     if (!cs && !ss && !o.graphic) return "view";
     // the image the model is known by: the compass's for 0 degrees, else the picture's, else the lane row's first
-    int ref = o.graphic;
+    int ref = 0;
     std::vector<int> c;
     if (cs) {   // compass (FUN_08207772): int 3 the hotspot; 24 entries of 6 ints from int 4: +3 image, +4 angle range (min
                 // in the high, max in the low signed 16 bits)
@@ -288,6 +288,7 @@ inline const char* load(const std::string& bin, int view, Display& o) {
         o.arrow = (unsigned)ref >> 24;
         o.arrowAt = carrow::mk(cp.x + pt(c[3]).x, cp.y + pt(c[3]).y);
     }
+    if (!ref) ref = o.graphic;
     if (ls) {
         snprintf(key, sizeof(key), "guiding.styleRef%d.laneRecommendation", ls);
         o.lane = day.ints(key);   // aligned left (0) or right (2) is BMW's rule too, used by none of its records: refused
@@ -472,14 +473,14 @@ inline void fromAa(int aa, bool hasAngle, long long angle, int& type, unsigned& 
         default: type = 11; outDir = 0x01;                            // straight, depart, name change, ferry: FOLLOW
     }
 }
-// a roundabout's other exits (nav.state's exits, as CarPlay sends them: "90,180,270", each an angle like nav.state's)
-// as BMW's side streets d3: the bits outDir's rule gives each (spec 4.2: d3 uses outDir's bit positions); 0 for any
-// other manoeuvre, whose side streets no phone sends
+// a roundabout's other exits (nav.state's exits, as CarPlay sends them: "90,180,270", each an angle like a
+// counter-clockwise ring's, on a clockwise ring too: cp_iap2.c) as BMW's side streets d3: the bits outDir's rule gives
+// each (spec 4.2: d3 uses outDir's bit positions); 0 for any other manoeuvre, whose side streets no phone sends
 inline unsigned sideStreets(int aa, const std::string& exits) {
     unsigned d3 = 0, bit;
     int type;
     for (size_t i = 0; i < exits.size(); ) {
-        fromAa(aa, true, atoll(exits.c_str() + i), type, bit);
+        fromAa(aa == 32 || aa == 33 || aa == 43 || aa == 44 ? 34 : aa, true, atoll(exits.c_str() + i), type, bit);
         if (type == 21 || type == 22) d3 |= bit;
         const size_t e = exits.find(',', i);
         if (e == std::string::npos) break;

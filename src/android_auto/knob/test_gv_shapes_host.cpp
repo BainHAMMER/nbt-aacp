@@ -7,9 +7,12 @@
 //   - the lane row: pitch, centring, dividers and borders, the window of 8 lanes with its cut edge, its background;
 //   - what goes out as BMW's controller sends it: circles as centre and diameter (+1 on the HUD), strokes with their
 //     width and line colour, fills filtered (Douglas-Peucker 0.5), points rounded up from 5/16 and repeats dropped,
-//     the colour tables.
+//     the colour tables;
+//   - a view with a picture and a compass whose record is missing is refused (gv::load read past the record's end).
 //   g++ -std=gnu++0x -Wall -Wextra -Isrc/android_auto/knob src/android_auto/knob/test_gv_shapes_host.cpp -o /tmp/tgv && /tmp/tgv
 #include "gv_shapes.hpp"
+#include <stdlib.h>
+#include <sys/stat.h>
 
 static int g_fail = 0, g_n = 0;
 static void check(const char* what, bool ok) { ++g_n; if (!ok) { ++g_fail; printf("FAIL %s\n", what); } }
@@ -26,6 +29,21 @@ struct W {   // MSB-first bit writer
     }
 };
 static void u32(gv::Bytes& d, uint32_t v) { for (int i = 0; i < 4; ++i) d.push_back(v >> 8 * i & 255); }
+// a property archive with one int array under a dotted key, as a file
+static void xar(const std::string& path, const std::string& key, const int* v, size_t n) {
+    gv::Bytes d(0x28, 0);
+    memcpy(&d[0], "rax", 4); memcpy(&d[0x24], "dpx", 4); d[6] = 1;
+    u32(d, 0); u32(d, 0); u32(d, 0); u32(d, 16);   // the root, its child the next node
+    for (size_t i = 0, e; i <= key.size(); i = e + 1) {
+        e = key.find('.', i); if (e == std::string::npos) e = key.size();
+        uint32_t h = 0;
+        for (size_t k = i; k < e; ++k) h = h * 37 + (uint32_t)(int)(signed char)key[k];
+        u32(d, h); u32(d, e == key.size() ? 3 : 0); u32(d, 0); u32(d, e == key.size() ? 0 : d.size() - 0x28 + 4);
+    }
+    u32(d, n); for (size_t i = 0; i < n; ++i) u32(d, v[i]);
+    d[0x10] = d.size();
+    FILE* f = fopen(path.c_str(), "wb"); fwrite(&d[0], 1, d.size(), f); fclose(f);
+}
 static gv::Bytes section(const char* tag, const std::vector<gv::Bytes>& e) {
     gv::Bytes d(tag, tag + 4), body;
     std::vector<uint32_t> at;
@@ -217,8 +235,9 @@ int main() {
     gv::fromAa(34, true, 90, t, o); check("AA roundabout counter-clockwise, exit at 90", t == 21 && o == 1u << 9);
     gv::fromAa(32, true, 90, t, o); check("AA roundabout clockwise, exit at 90", t == 22 && o == 1u << 3);
     gv::fromAa(34, false, 0, t, o); check("AA roundabout without an angle: straight on", t == 21 && o == 1);
-    check("side streets: a roundabout's exits by the angle rule, none for other manoeuvres",
-          gv::sideStreets(34, "90,180,270") == (1u << 9 | 1u << 0 | 1u << 3) && gv::sideStreets(32, "90") == 1u << 3 &&
+    check("side streets: a roundabout's exits by the counter-clockwise rule on either ring (CarPlay writes them so), none "
+          "for other manoeuvres",
+          gv::sideStreets(34, "90,180,270") == (1u << 9 | 1u << 0 | 1u << 3) && gv::sideStreets(32, "90") == 1u << 9 &&
           gv::sideStreets(34, "") == 0 && gv::sideStreets(7, "90,180") == 0);
 
     // ---- BMW's phase and view (NavigationEngine's cells, the controller's view mask)
@@ -264,6 +283,17 @@ int main() {
     f = gv::lanes(s, take);
     check("the row's background first, in 08, as wide as the lanes, 0 to 40 high", f.size() == 6 && f[0].kind == gv::kFill &&
           f[0].colour == 8 && pts(f[0].p) == "39,0 159,0 159,40 39,40" && first(f, 1, 100, 1));
+
+    // ---- a view with a picture (type 4) and a compass (type 18) whose record the archive lacks
+    char dir[] = "/tmp/gvXXXXXX";
+    const std::string db = std::string(mkdtemp(dir)) + "/gvStyleDB";
+    mkdir(db.c_str(), 0700);
+    const int ver[] = { 7, 1 }, both[] = { 0, 0, 0, 0,  0, 0, 4, 0, 1 << 24 | 9,  0, 0, 18, 0, 5 };
+    xar(db + "/manifest.xar", "styledb.version.structure", ver, 2);
+    xar(db + "/GVDefault_ImageProperty.xar", "model.x", ver, 1);
+    xar(db + "/GVDefault_GuidingDay.xar", "guiding.*.viewStyle2201", both, 14);
+    const char* refused = gv::load(dir, 2201, s);
+    check("a view with a picture and a compass without its record: refused", refused && !strcmp(refused, "compass"));
 
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
