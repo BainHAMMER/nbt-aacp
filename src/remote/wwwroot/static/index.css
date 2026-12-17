@@ -1,0 +1,23 @@
+body {
+    overflow-y: scroll;
+}
+
+.tab-pane.fade {
+    transition: opacity 0.05s linear;
+}
+  
+.tab-pane.fade.show {
+    opacity: 1;
+}
+
+a {
+    text-decoration: none !important;
+}
+
+a:hover {
+    text-decoration: underline !important;
+}
+
+#tasks_area::first-line {
+    font-weight: bold;
+}

@@ -33,6 +33,7 @@
 #include "cp.h"
 #include "cp_a2i.h"
 #include "cp_callshm.h"
+#include "../remote/mic_tap.h"
 #include "cp_crypto.h"
 #include "cp_tel.h"
 
@@ -68,7 +69,7 @@ struct mic {
     unsigned long long counter, sent;
 };
 
-static void mic_samples(struct mic* m, const short* sm, size_t count, unsigned ch, unsigned rate)
+static void mic_put(struct mic* m, const short* sm, size_t count, unsigned ch, unsigned rate)
 {
     size_t f;
     for (f = 0; f < count; ++f, sm += ch) {
@@ -123,6 +124,44 @@ static void mic_samples(struct mic* m, const short* sm, size_t count, unsigned c
     }
 }
 
+/* The web page's microphone (src/remote/mic_tap.h): while it comes, it goes to the iPhone and the car's microphone, still captured as
+ * before, does not (mic_samples); when it stops, the car's is there again at once. */
+static int g_web;
+static void mic_samples(struct mic* m, const short* sm, size_t count, unsigned ch, unsigned rate)
+{
+    if (!g_web)
+        mic_put(m, sm, count, ch, rate);
+}
+static void web_mic(struct mic* m, uint32_t* rpos)
+{
+    const struct nbt_mic* w = nbt_mic_look();
+    const int fresh = nbt_mic_fresh(w);
+    short t[512];
+    int gain;
+    if (fresh != g_web) {
+        g_web = fresh;
+        say("mic: the web page's microphone %s", fresh ? "comes: it goes to the iPhone instead of the car's" : "stopped: the car's again");
+        if (fresh)
+            *rpos = w->wpos - 320;
+    }
+    if (!fresh)
+        return;
+    {
+        const uint32_t wp = w->wpos;
+        if ((int)(wp - *rpos) < 0 || (int)(wp - *rpos) > (int)NBT_MIC_FRAMES / 2)
+            *rpos = wp - 320;
+        gain = m->gain;
+        m->gain = 1;   /* the browser has levelled it */
+        while ((int)(wp - *rpos) > 0) {
+            unsigned k = 0;
+            while (k < 512 && (int)(wp - *rpos) > 0)
+                t[k++] = w->ring[(*rpos)++ & (NBT_MIC_FRAMES - 1)];
+            mic_put(m, t, k, 1, NBT_MIC_RATE);
+        }
+        m->gain = gain;
+    }
+}
+
 /* natp's capture, copied by libnbt_a2i_shim.so (cp_callshm.h); 0 if there is none */
 static struct micshm* mic_shared(void)
 {
@@ -154,7 +193,7 @@ static void* mic_thread(void* arg)
     int r, reopens = 0, shared = 0, up = 0;
     long long last;
     unsigned long long buffers = 0, shared_frames = 0, up_frames = 0;
-    uint32_t rpos = 0, upos = 0;
+    uint32_t rpos = 0, upos = 0, web_pos = 0;
     const int hf_gain = getenv("NBT_MIC_HF_GAIN") ? atoi(getenv("NBT_MIC_HF_GAIN")) : 1;
     const int prepro_on = !getenv("NBT_MIC_PREPRO") || atoi(getenv("NBT_MIC_PREPRO")) != 0;
     const int prepro_gain = getenv("NBT_MIC_PREPRO_GAIN") ? atoi(getenv("NBT_MIC_PREPRO_GAIN")) : 1;
@@ -268,10 +307,12 @@ opened:
     say("mic: %s %u Hz %u ch -> %s %d Hz %d ch, %u frames per packet, gain %d", c.endpoint, cur_rate, cur_ch,
         codec_name(g_codec), g_rate, g_channels, m.per_packet, m.gain);
     last = ms_now();
+    g_web = 0;
     while (!g_closing && !g_stop) {
         void* buf = 0;
         size_t size = 0;
         struct micshm* ms;
+        web_mic(&m, &web_pos);
         if (tel_mic_held()) {   /* the CarPlay-only call mode's call: natp's uplink, or silence */
             unsigned rate = 0;
             int k;

@@ -74,7 +74,7 @@ SLOT_PROVEN = 'proven'                          # the plugin, after the slot's f
 CHANGES = {'rm', 'rmdir', 'mv', 'cp', 'touch', 'mkdir', 'chmod', 'ln'}
 READS = {'uname', 'test', 'ls', 'cksum', 'cat', 'pidin', 'grep', 'sed', 'true', 'sloginfo', 'tail'}
 OTHERS = {'cd', 'echo', 'slay'}                 # the only other programs the installer runs (checked below)
-OUR_PROGRAMS = {'native_service', 'nbt_cluster'}
+OUR_PROGRAMS = {'native_service', 'nbt_cluster', 'nbt_remote'}
 SEPARATORS = {'&&', '||', ';', '(', ')', '|', '&'}
 OPERATOR_CHARS = '();<>|&'                      # shlex's punctuation_chars
 
@@ -585,6 +585,7 @@ def uninstall(nbt, log, root=''):
         log('  stopping the Android Auto service')
         nbt.run('slay -f -Q -s TERM native_service', check=False)
         nbt.run('slay -f -Q -s TERM nbt_cluster', check=False)     # hides its cluster graphics on exit
+        nbt.run('slay -f -Q -s TERM nbt_remote', check=False)      # the web server (Advanced > Enable web server)
         time.sleep(3)
     if not root:
         nbt.run("rm -f '%s' '%s'" % (SLOT_LINK, SLOT_INFO), check=False)   # the loader's, in RAM

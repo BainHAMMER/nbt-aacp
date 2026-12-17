@@ -41,6 +41,7 @@ import urllib.request
 from pathlib import Path
 
 import build_qnx
+import build_remote
 import emulator
 import local_setup
 from aa_session_overlay import harden_session
@@ -65,6 +66,7 @@ MBEDTLS_DISABLED = ["MBEDTLS_AESNI_C", "MBEDTLS_HAVE_ASM", "MBEDTLS_PADLOCK_C"]
 PROGRAMS = {"oneplus_native": "slot", "native_service": "slot", "decode_runner": "slot", "fifo_http": "slot",
             "accessory_window": "slot", "nbt_knob": "slot", "nbt_hwvideo": "slot", "nbt_cluster": "slot",
             "libNbtAndroidAuto.so": "plugin", "libNbtAndroidAutoMain.so": "slot", "nbt_reset": "slot", "nbt_key": "test",
+            "nbt_remote": "slot",
             "nbt_a2i_beep": "test", "nbt_decoder": "slot", "nbt_carplay_probe": "test",
             "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot",
             "nbt_keygen": "slot"}
@@ -170,10 +172,11 @@ def add_nbt_aad(archive, checkout):
 
 
 def add_repo_sources(archive):
-    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi"):
+    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi", "src/remote"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.is_file() and path.suffix in (".c", ".cpp", ".h", ".hpp"):
                 archive.add(path.relative_to(ROOT).as_posix(), text(path))
+    archive.add("src/remote/version_info.h", build_remote.version_header().encode())   # its Information page
 
 
 def add_expected(archive, payload):
@@ -313,6 +316,8 @@ def build(compare, jobs=None):
     subprocess.run([sys.executable, str(ROOT / "src/idrive/make_aa_entry_resources.py"), str(resources)], check=True)
     shutil.copy(ROOT / "scripts/nbt-aa-boot.sh", programs / "boot.sh")
     shutil.copy(ROOT / "scripts/nbt-aa-restart.sh", programs / "restart.sh")
+    subprocess.run([sys.executable, str(ROOT / "scripts/build_remote.py"), "--program", str(programs / "nbt_remote"),
+                    "--out", str(programs / "nbt_remote")], check=True)
     print("programs:", programs)
     print("plugin XML/manifest/texts:", resources)
     return out

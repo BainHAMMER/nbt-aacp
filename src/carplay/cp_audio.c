@@ -32,6 +32,7 @@
 #include "cp_crypto.h"
 #include "cp_tel.h"
 #include "hq_resample.h"
+#include "../remote/sound_tap.h"
 
 /* The mix rate (2026-12-09). The main output on input_multich_0 (f3) only takes 44.1 kHz, and the iPhone sends music
  * and prompts at 44.1 kHz when both rates are offered (car 2026-12-08, iPhone 15, iOS 27.2: audioFormat 2048 on
@@ -1275,6 +1276,7 @@ void audio_gain_poll(void)
     if (now < next_live)
         return;
     next_live = now + 50;
+    nbt_sound_look();
     n = file_read(GAIN_LIVE, b, sizeof(b) - 1);
     if (n > 0) {
         was_live = 1;
@@ -1402,6 +1404,9 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         return 0;
     }
     fill((short*)b, (unsigned)(size / o->frame_bytes));
+    if (!g_calls)   /* the web page's copy, only while somebody listens there; never a call */
+        nbt_sound_put(o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)b, (unsigned)(size / o->frame_bytes),
+                      o->frame_bytes / 2, o->rate);
     r = g_a2i.write(o->h, b, size, 0);
     if (r) {
         say("audio: %s output: write failed (%d)", o->name, r);

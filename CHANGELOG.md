@@ -133,6 +133,17 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **iDrive in the browser (Advanced > Enable web server, off by default):** a web server on the car (`nbt_remote`) that shows
+  iDrive's screen and takes the controller's keys, turns and tilts from the page, long presses included. The pictures come
+  from the GPU without stopping iDrive's screen (car 2026-12-16: 30 to 60 ms each). While nobody is connected it only waits: no
+  CPU, nothing of the car open; unticked it does not run at all. Login, port and the rest in `remote.conf`. Further pages:
+  Statistics (CPU, memory, partitions, every program, each second), Terminal (a real one, xterm.js), Files (the head unit's
+  folders, uploads and downloads), Settings (the plugin's menu, drawn out of iDrive's own XML), Updates (a new version out of the
+  Windows installer, as that does it, with a choice of the slot).
+  [docs/REMOTE.md](docs/REMOTE.md).
+- **Any controller's keys over CarPlay / Android Auto:** MENU, BACK, the push and the tilts count from every device that has
+  turned a knob, and always from the car's own controller. Until now only the first one counted: with the web page's knob
+  turned first, the car's controller could not leave CarPlay until the next boot. Host-tested.
 - **The car's Wi-Fi is called as its Bluetooth (host-tested, not driven):** `BMW ` and the last 5 characters of the VIN,
   e.g. `BMW 56985`, instead of `BMW-NBT-` and the last 7. The iPhone gets the new name over Bluetooth by itself; an Android
   phone that was joined by hand has to be joined again.

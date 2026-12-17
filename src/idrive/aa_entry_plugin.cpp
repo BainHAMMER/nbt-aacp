@@ -32,6 +32,7 @@
 #include "oe_audio_probe.hpp"
 #include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
+#include "settings.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -103,6 +104,7 @@ private:
 };
 }
 namespace {
+using namespace settings;   // the menu's settings: shared with the web server
 const char* const kRequest="/fs/ram3/nbt-aa-request";
 const char* const kHidden="/fs/ram3/nbt-aa-hidden";
 const char* const kHmiDown="/fs/ram3/nbt-aa-hmi-down";
@@ -230,6 +232,8 @@ unsigned holdText(unsigned text) {
 //       Android Auto DPI: 100 .. 200 (a gauge, see kDpi; interface-dpi; boot.sh's DPI = no file; a change reconnects a
 //       running Android Auto session), Reset -> page 44: Yes / No (removes every flag and selection file, then both go
 //       back to page 42), Reboot (pages 33 / 34)
+//     [ ] Enable web server (Advanced, user 2026-12-16; web-server: web-server.sh of the slot starts nbt_remote, iDrive in the
+//       browser, or ends it, at once and at every boot; unticked nothing of it runs; docs/REMOTE.md)
 //     About -> page 52 (user 2026-12-06, shorter 2026-12-07): in grey the name, the copyright, the link and the
 //       licence, then each slot's version, the one in use marked (raDataModels, aboutModels), then one button, Reboot
 //       and use slot B (A when B is in use; page 53 asks, Yes leads to page 34 as Reboot does; the slot file is written
@@ -237,13 +241,10 @@ unsigned holdText(unsigned text) {
 // Checkboxes are raActions (PluginApp::addHandler(action, delegate)): the plugin flips the flag file and sets the
 // raBoolModel. Flags are read live by their users (native_service before every connection, nbt_knob on every BACK,
 // nbt_decoder every second); those marked * (in the text) only apply after a reboot.
-const char* const kPkgDir="/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 // The slot this plugin was loaded from (user 2026-12-06): the loader writes it to /fs/ram3/nbt-aa-slot-info
 // ("running=a", aa_loader.c). boot.sh, nbt_reset and the other programs of this version are in that slot's folder; the
 // settings stay in kPkgDir, shared by both slots. Not loaded from a slot (no such line): kPkgDir, as before.
 const char* const kSlotInfo="/fs/ram3/nbt-aa-slot-info";
-const char* const kSlotMain="libNbtAndroidAutoMain.so";
-const char* const kSlotMark="unproven";
 const char* const kSlotProven="proven";
 char g_slot=0;
 char g_slotDir[128];
@@ -258,219 +259,18 @@ void slotFind() {
     else snprintf(g_slotDir,sizeof(g_slotDir),"%s",kPkgDir);
 }
 void slotPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s",g_slotDir,name); }
-bool slotHas(char slot,const char* name) {
-    char p[160];snprintf(p,sizeof(p),"%sslot-%c/%s",kPkgDir,slot,name);
-    return access(p,F_OK)==0;
-}
-// the slot file: the one the loader starts ("a" / "b", a when missing or unreadable, as aa_loader.c reads it)
-char slotSelected() {
-    char p[160];snprintf(p,sizeof(p),"%sslot",kPkgDir);
-    char b[16]={0};
-    const int fd=open(p,O_RDONLY);
-    if(fd<0)return 'a';
-    const int n=read(fd,b,sizeof(b)-1);close(fd);
-    for(int i=0;i<n;++i){if(b[i]=='b'||b[i]=='B')return 'b';if(b[i]=='a'||b[i]=='A')return 'a';}
-    return 'a';
-}
-// "Reboot and use slot A / B": the slot file (replaced in one step) and that slot's mark cleared (another try)
-void slotChoose(char slot) {
-    char p[160],t[168];
-    snprintf(p,sizeof(p),"%sslot",kPkgDir);snprintf(t,sizeof(t),"%s.tmp",p);
-    const int fd=open(t,O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd>=0){
-        const char b[2]={slot,'\n'};
-        const bool ok=write(fd,b,2)==2;
-        close(fd);
-        if(ok)rename(t,p); else unlink(t);
-    }
-    snprintf(p,sizeof(p),"%sslot-%c/%s",kPkgDir,slot,kSlotMark);
-    unlink(p);
-}
-// the slot's version file (the installer: the package version, e.g. "2026.12.07.17-b345a1ff+CLEAN"), its first line
-void slotVersion(char slot,char* out,size_t size) {
-    out[0]=0;
-    char p[160];snprintf(p,sizeof(p),"%sslot-%c/version",kPkgDir,slot);
-    const int fd=open(p,O_RDONLY);
-    if(fd<0)return;
-    const int n=read(fd,out,size-1);close(fd);
-    out[n>0?n:0]=0;
-    for(char* c=out;*c;++c)if(*c=='\n'||*c=='\r'){*c=0;break;}
-}
 const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44, kFeaturesState=58, kCompatState=59;
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
 // was ignored, iDrive's OPTION took the focus.
-enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
-            kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
-            kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
-            kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOn, kFlagWifiAa, kFlags };
-const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
-                                     "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
-                                     "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
-                                     "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
-                                     "voice-off","media-to-phone","session-logs","resume-back-off",
-                                     "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
-                                     "hud-lanes","nav-street-name","carplay.500ma",
-                                     "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.on","wifi-aa"};
-// the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
-// 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
-// decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
-// carplay.480: legacy 480p option before in-place hardware decoder reconfiguration made 480p CarPlay the default;
-// wifi-onboard.off: the own Wi-Fi module's switch on 2026-12-17, while it was on by default)
-const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
-                               "call-to-carplay","decoder.panelpage2","carplay.480","audio-resample","wifi-onboard.off"};
-void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s",kPkgDir,name); }
-bool flagSet(Flag f) {
-    char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
-    if(f!=kFlagLarge)return access(path,F_OK)==0;
-    char b[16]={0};const int fd=open(path,O_RDONLY);   // decoder.panelsize: "full" = large
-    if(fd<0)return false;
-    const int n=read(fd,b,sizeof(b)-1);close(fd);
-    return n>=4&&!strncmp(b,"full",4);
-}
-void flagWrite(Flag f,bool on) {
-    char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
-    if(!on){
-        unlink(path);
-        if(f==kFlagOnboardOn){char a[128];pkgPath("wifi.ap",a,sizeof(a));unlink(a);}
-        return;
-    }
-    const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd<0)return;
-    if(f==kFlagLarge)write(fd,"full\n",5);
-    close(fd);
-    if(f==kFlagSplit||f==kFlagWifiOff){char a[128];pkgPath(f==kFlagSplit?"anamorph":"wifi.ap",a,sizeof(a));unlink(a);}
-}
-// a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent)
-struct Box { unsigned action,model; Flag flag; bool tickedWhenSet; };
-const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,793,kFlagBackOff,false},
-                    {713,794,kFlagPanelAuto,true},{714,795,kFlagLarge,true},{721,796,kFlagSw,true},
-                    {722,797,kFlag30,true},{723,798,kFlagFps,true},{724,799,kFlagNoVolume,false},
-                    {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
-                    {736,788,kFlagRounded,true},{737,780,kFlagBtOn,true},{738,781,kFlagTelCp,true},
-                    {739,782,kFlagFavFirst,true},{740,783,kFlagNavPhone,true},{741,784,kFlagBmwFav8,true},
-                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
-                    {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
-                    {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
-                    {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
-                    {2007,2008,kFlagStreetName,true},
-                    {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
-                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true},{3201,3202,kFlagWifiOff,false},
-                    {3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true}};
-const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
-// checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
-// while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
-// HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15), the two
-// wireless options while wireless is off
-struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
-                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true},
-                        {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true}};
-const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
-// The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
-// page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
-// keeps exactly one ticked and ticks the chosen one again if a click unticked it). A pick writes the package file (none
-// for the default), sets the row's text and goes back to Advanced (BACK, as after Reset). Option i: action
-// firstAction+i, its raBoolModel firstModel+i, the row's text firstText+i.
-struct Choice { const char* file; const char* name; int n, def; unsigned firstAction, firstModel, rowModel, firstText;
-                const char* const* values; };
-const char* const kOpenValues[]={"never","startup","always"};                       // nbt_knob (openMode)
-const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0","3","6","9","12","15","18","21","24"}; // dB
-const char* const kSideValues[]={"auto","left","right"};                            // native_service (drive_side)
-const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
-const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
-const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
-const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
-const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
-                         {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
-                         {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
-                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
-                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
-                         {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues}};
-const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4;
-const int kSpeedChoice=5;   // its index in kChoices
-// "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
-// or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
-// native_service reads the package file audio-source once at its start (so: * after a reboot). With F6 this plugin
-// still takes over Multimedia's Online Entertainment row and registers OE_2 (F6) with CHmiBestStateService so PDC
-// return, MEDIA, and the Multimedia checkmark behave identically to F3.
-const int kAudioSourceChoice=4;   // its index in kChoices
-// "Audio gain" (Advanced, user 2026-12-08): a gauge (component 930) in place of the row and its selection page 47.
-// Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
-// on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
-// updates text model 932 ("Audio gain: +3 dB", texts 175 .. 191) in real time; raAction 931 commits audio-gain on
-// flash (none for 0 dB) and removes kGainLive. As a Choice for choiceGet / choiceSet, without actions or option models.
-const Choice kGain={"audio-gain","Audio gain",17,8,0,0,932,175,kGainValues};
-const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933;
-const int kGainMin=-24, kGainStep=3;
-const char* const kGainLive="/fs/ram3/nbt-aa-gain";
-// "Android Auto DPI" (Advanced, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
-// Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
-// CarPlay takes no DPI, only the screen's physical size, and ChairPlay found on iOS 18.6 that 100 or 400 mm wide draw
-// the same picture. raGaugeModel 1107: 100 .. 200 DPI, increment 10; raAction 1105; text model 1106 ("Android Auto DPI: 150", texts 164 .. 174). The package file
-// interface-dpi, none for the DPI boot.sh starts native_service with (/fs/ram3/nbt-aa-dpi-boot: 150, 140 in the classic
-// picture mode, or mode.dpi / vid.dpi by hand), which is the gauge's default (kDpiBoot); native_service gives it to every
-// Android Auto session (NBT_VID_DPI). The phone takes a DPI only when it connects, so a change during an Android Auto
-// session asks native_service to connect it again (kReconnectFile, user 2026-12-08: right away): ByeBye, a USB reset of
-// the phone, a new session with the new DPI (a few seconds without picture and sound).
-const char* const kDpiValues[]={"100","110","120","130","140","150","160","170","180","190","200"};
-const Choice kDpi={"interface-dpi","Android Auto DPI",11,5,0,0,1106,164,kDpiValues};   // def: dpiChoice()
-const unsigned kDpiAction=1105, kDpiModel=1107;
-const int kDpiMin=100, kDpiStep=10;
-const char* const kDpiBoot="/fs/ram3/nbt-aa-dpi-boot";
-const char* const kReconnectFile="/fs/ram3/nbt-aa-reconnect";   // native_service: end the session, connect again
-// a gauge's value to its step: clamped to the gauge, then the nearest step
-int gaugeStep(int v,int min,int step,int n) {
-    const int max=min+(n-1)*step;
-    if(v<min)v=min;
-    if(v>max)v=max;
-    return (v-min+step/2)/step;
-}
-// kDpi with its default: boot.sh's DPI (its nearest step), 150 when unknown (the service not started yet)
-Choice dpiChoice() {
-    Choice c=kDpi;
-    char b[16]={0};const int fd=open(kDpiBoot,O_RDONLY);
-    if(fd>=0){
-        const int n=read(fd,b,sizeof(b)-1);close(fd);
-        const int dpi=n>0?atoi(b):0;
-        if(dpi>0)c.def=gaugeStep(dpi,kDpiMin,kDpiStep,c.n);
-    }
-    return c;
-}
-int choiceGet(const Choice& c) {
-    char path[128];pkgPath(c.file,path,sizeof(path));
-    char b[16]={0};const int fd=open(path,O_RDONLY);
-    if(fd<0)return c.def;
-    read(fd,b,sizeof(b)-1);close(fd);
-    for(int i=0;i<c.n;++i){const size_t l=strlen(c.values[i]);if(!strncmp(b,c.values[i],l)&&(b[l]=='\n'||b[l]==0||b[l]=='\r'))return i;}
-    return &c==&kChoices[kSpeedChoice]?1:c.def;   // the speed limit's file is on (nbt_decoder): empty (the old checkbox) = both
-}
-void choiceSet(const Choice& c,int i) {
-    char path[128];pkgPath(c.file,path,sizeof(path));
-    if(i==c.def){unlink(path);return;}
-    const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd<0)return;
-    char b[16];const int n=snprintf(b,sizeof(b),"%s\n",c.values[i]);
-    if(write(fd,b,(size_t)n)!=n){}
-    close(fd);
-}
-void writeGainLive(int i) {
-    char tmp[64];snprintf(tmp,sizeof(tmp),"%s.tmp",kGainLive);
-    const int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd<0)return;
-    char b[16];const int n=snprintf(b,sizeof(b),"%s\n",kGain.values[i]);
-    if(write(fd,b,(size_t)n)!=n){}
-    close(fd);
-    rename(tmp,kGainLive);
-}
-const unsigned kListenAction=703, kListenModel=791, kResetYes=731, kResetNo=732, kRebootNo=734;
+void plog(const char* what,int a);   // below, as the next
+bool runSlotProgram(const char* name,const char* args,const char* log,const char* rc);
+// "Enable web server": what runs is made to fit the flag, in a process of its own
+void webServerSync() { if(!runSlotProgram("web-server.sh","","/dev/null","/dev/null"))plog("web server: its script could not be started",0); }
 // About (Settings > About, user 2026-12-06): its focus, its raDataModels (each slot's version), the button for the
 // slot not in use (its text model, greyed out when that slot is empty), page 53's question and its No
 const unsigned kAboutState=52, kSlotAskState=53;
-const unsigned kAboutSlotModel[2]={1041,1043}, kAboutButton=1044, kAboutButtonModel=1046, kSlotAskModel=1051;
 const unsigned kSlotNo=1055;
 // --- "Logging" (Advanced, page 56, user 2026-12-07) --------------------------------------------------------------------
 // [ ] Enable persistent logging * (session-logs in the package, off by default; boot.sh reads it at the next start of
@@ -480,8 +280,8 @@ const unsigned kSlotNo=1055;
 // reboot", "stops after a reboot"), the sessions logged (CarPlay's and Android Auto's session logs in logs and
 // logs.prev), the space the two folders take of the 20 MB, and the free and whole size of the storage they are on.
 // Free text, English only. Read at each focus of the page and after each tick, nothing in the background.
-const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097}, kLogModel[4]={1098,1099,1100,1101};
-const char* const kLogActive="/fs/ram3/nbt-aa-logging";
+const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097};
+
 // Advanced > Dead reckoning (page 61, user 2026-12-15): what CarPlay's location learned of the car's wheels and yaw rate,
 // or how far the learning is (dr_page.hpp), read every 500 ms while the page has the focus; "Reset dead reckoning
 // learning" (page 62 asks): the kept file goes, and a running nbt_carplay forgets it too (kDrReset; without one the
@@ -492,23 +292,6 @@ const char* const kDrRam="/fs/ram3/nbt-aa-dr";
 const char* const kDrReset="/fs/ram3/nbt-aa-dr-reset";
 const char* const kDrKept="carplay/wheel-scale";           // in the package
 const char* const kDrLive="/fs/ram3/nbt-aa-location-status";   // nbt_carplay, every 10 s while it runs
-const long long kLogLimit=20LL*1024*1024;   // native_service's LOG_LIMIT
-// the session logs and the bytes of one logs folder (missing: nothing)
-void logCount(const char* dir,int* sessions,long long* bytes) {
-    DIR* d=opendir(dir);
-    if(!d)return;
-    struct dirent* e;
-    while((e=readdir(d))!=0){
-        char path[200];snprintf(path,sizeof(path),"%s/%s",dir,e->d_name);
-        struct stat st;
-        if(stat(path,&st)!=0||!S_ISREG(st.st_mode))continue;
-        *bytes+=st.st_size;
-        const char* n=e->d_name;   // carplay-<session>.log, capture-<session>.log (not the -last copies)
-        const char* rest=!strncmp(n,"carplay-",8)?n+8:!strncmp(n,"capture-",8)?n+8:0;
-        if(rest&&*rest>='0'&&*rest<='9')++*sessions;
-    }
-    closedir(d);
-}
 enum { kTxtUseSlotA=150, kTxtUseSlotB=151, kTxtAskSlotA=152, kTxtAskSlotB=153 };   // make_aa_entry_resources.py
 char g_aboutSlot=0;     // the slot About's button offers: set at About's focus
 char g_pendingSlot=0;   // "Reboot and use slot B / A": set by page 53's focus, cleared by page 33's (plain Reboot)
@@ -1202,9 +985,7 @@ public:
             }
         }
         for(int i=0;i<kGreyedCount;++i){
-            int en=1;   // greyed when any of its rows says so
-            for(int j=0;j<kGreyedCount;++j)
-                if(kGreyed[j].checkbox==kGreyed[i].checkbox&&flagSet(kGreyed[j].flag)==kGreyed[j].set)en=0;
+            const int en=greyed(kGreyed[i].checkbox)?0:1;
             if(en!=shownGreyed[i]){
                 static bmw::Parcel* yes=new bmw::Parcel(true);
                 static bmw::Parcel* no=new bmw::Parcel(false);
@@ -1213,7 +994,7 @@ public:
             }
         }
         for(int i=0;i<kBoxCount;++i){
-            const int v=flagSet(kBoxes[i].flag)==kBoxes[i].tickedWhenSet?1:0;
+            const int v=boxTicked(i)?1:0;
             if(v!=shownBox[i]){app->updateModel(kBoxes[i].model,v!=0);shownBox[i]=v;}
         }
         const int listen=running&&onAaSource()?1:0;
@@ -1367,14 +1148,10 @@ public:
     void aboutModels() {
         char line[96];
         for(int i=0;i<2;++i){
-            const char s=(char)('a'+i);
-            char v[64];slotVersion(s,v,sizeof(v));
-            if(!slotHas(s,kSlotMain))snprintf(line,sizeof(line),"Slot %c: empty",'A'+i);
-            else snprintf(line,sizeof(line),"Slot %c: %s%s",'A'+i,v[0]?v:"no version file",
-                          s==g_slot?" (in use)":slotHas(s,kSlotMark)?" (broken)":"");
+            slotLine((char)('a'+i),g_slot,line,sizeof(line));
             app->updateModel(kAboutSlotModel[i],line);
         }
-        g_aboutSlot=g_slot=='a'?'b':g_slot=='b'?'a':slotSelected();
+        g_aboutSlot=slotOther(g_slot);
         bmw::TextID tb(g_aboutSlot=='a'?kTxtUseSlotA:kTxtUseSlotB);app->updateModel(kAboutButtonModel,tb);
         bmw::TextID tq(g_aboutSlot=='a'?kTxtAskSlotA:kTxtAskSlotB);app->updateModel(kSlotAskModel,tq);
         static bmw::Parcel* yes=new bmw::Parcel(true);
@@ -1390,24 +1167,8 @@ public:
         return true;
     }
     void loggingModels() {
-        const bool on=flagSet(kFlagSessionLogs), active=access(kLogActive,F_OK)==0;
         char line[4][96];
-        int sessions=0; long long bytes=0;
-        char dir[128];pkgPath("logs",dir,sizeof(dir));
-        logCount(dir,&sessions,&bytes);
-        pkgPath("logs.prev",dir,sizeof(dir));
-        logCount(dir,&sessions,&bytes);
-        snprintf(line[0],sizeof(line[0]),"%s",on&&active?"Logging since the last start":on?"Logging starts after a reboot"
-                                                 :"Logging stops after a reboot");
-        snprintf(line[1],sizeof(line[1]),"Sessions logged: %d",sessions);
-        snprintf(line[2],sizeof(line[2]),"Space used: %.1f MB of %lld MB",bytes/1048576.0,kLogLimit/1048576);
-        struct statvfs fs;
-        if(statvfs(kPkgDir,&fs)==0){
-            const double unit=fs.f_frsize?(double)fs.f_frsize:(double)fs.f_bsize;
-            snprintf(line[3],sizeof(line[3]),"Storage: %.0f MB free of %.0f MB",fs.f_bavail*unit/1048576.0,
-                     fs.f_blocks*unit/1048576.0);
-        } else snprintf(line[3],sizeof(line[3]),"Storage: size not known");
-        const bool shown=on||active;
+        const bool shown=loggingLines(line);
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
         for(int i=0;i<4;++i){
@@ -1445,15 +1206,12 @@ public:
         const long long tm=now_ms();
         if(tm-e->lastBoxMs<300){plog("checkbox ignored: pressed just before",(int)b.action);return true;}
         e->lastBoxMs=tm;
-        flagWrite(b.flag,!flagSet(b.flag));
-        if(b.flag==kFlagPanelAuto){   // "Show info overlay": the start of every session and the one running now
-            if(flagSet(b.flag)){unlink("/fs/ram3/nbt-aa-panel-page2");unlink("/fs/ram3/nbt-aa-panel-off");}
-            else touch("/fs/ram3/nbt-aa-panel-off");
-        }
+        boxSet(slot->i,!boxTicked(slot->i));
         plog("checkbox, action",(int)b.action);
-        plog("  ticked now",flagSet(b.flag)==b.tickedWhenSet?1:0);
+        plog("  ticked now",boxTicked(slot->i)?1:0);
         e->showModels(false);
         if(b.flag==kFlagSessionLogs&&e->app)e->loggingModels();   // the Logging page's grey lines follow the tick
+        if(b.flag==kFlagWebServer)webServerSync();
         return true;
     }
     // a radiobutton of a selection page: that option (see kChoices), then back to Advanced
@@ -1554,17 +1312,10 @@ public:
     // "Reset values": Yes = every setting to its default; both back to page 42 (Advanced)
     static bool resetYes(void* self,const bmw::Parcel&) {
         Entry* e=static_cast<Entry*>(self);
-        char path[128];
-        for(int i=0;i<kFlags;++i){pkgPath(kFlagFile[i],path,sizeof(path));unlink(path);}
-        for(size_t i=0;i<sizeof(kOldFlags)/sizeof(kOldFlags[0]);++i){pkgPath(kOldFlags[i],path,sizeof(path));unlink(path);}
-        for(int c=0;c<kChoiceCount;++c){pkgPath(kChoices[c].file,path,sizeof(path));unlink(path);}
-        pkgPath(kGain.file,path,sizeof(path));unlink(path);
-        unlink(kGainLive);
-        const Choice dpi=dpiChoice();
-        const int dpiBefore=choiceGet(dpi);
-        pkgPath(kDpi.file,path,sizeof(path));unlink(path);
+        const bool web=flagSet(kFlagWebServer), dpi=resetAll();
+        if(web)webServerSync();
         plog("settings reset to their defaults",0);
-        if(dpiBefore!=dpi.def)e->reconnectForDpi(kDpiMin+dpi.def*kDpiStep);
+        if(dpi)e->reconnectForDpi(kDpiMin+dpiChoice().def*kDpiStep);
         e->showModels(true);
         e->backAdvanced.go(300);
         return true;
@@ -2913,15 +2664,41 @@ static void oeHookOnConn1Thunk(void* selfConn){
 // Note: on close (open == false), CMacroKeysController already verifies PDC is active (curApp == 10 or state 0x8cab)
 // before calling activateMacroApplication, and curApp is not always 10 when state 0x8cab is active, so we do NOT gate
 // close on inMacro.
+static bool g_pdcManual=false;
+static long long g_pdcManualMs=0;
+static const char* const kPdcToggle="/fs/ram3/nbt-aa-pdc-toggle";
+
 static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     const int curApp=g_oeOrigGetActiveApp?((int(*)(void*))g_oeOrigGetActiveApp)(self):-1;
     const bool inMacro=oeIsMacroApp(curApp,g_oeMacroApps);
+    const bool isPark=(macroApp==g_oeMacroApps[0]);
+    const bool fromWeb=(isPark&&unlink(kPdcToggle)==0);
+    if(fromWeb){
+        if(inMacro){
+            g_pdcManual=false;
+            open=false;
+        }else{
+            g_pdcManual=true;
+            g_pdcManualMs=now_ms();
+            open=true;
+        }
+    }else if(isPark){
+        if(open){
+            g_pdcManual=false;
+        }else if(g_pdcManual){
+            if(inMacro||now_ms()-g_pdcManualMs<1000){
+                plog("oe hook: suppressing C22 close while web PDC is open",curApp);
+                return;
+            }
+            g_pdcManual=false;
+        }
+    }
     if(open){
         if(!inMacro){
             g_oeMacroSavedHold=entry.holdFocused()?1:0;
             char msg[160];
-            snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=1) curApp=%d holdFocused=%d",
-                     macroApp,curApp,g_oeMacroSavedHold);
+            snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=1) curApp=%d holdFocused=%d web=%d",
+                     macroApp,curApp,g_oeMacroSavedHold,fromWeb?1:0);
             plog(msg,0);
         }
         // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,
@@ -2940,9 +2717,16 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     g_oeMacroSavedHold=0;
     {
         char msg[160];
-        snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=0) curApp=%d savedHold=%d",
-                 macroApp,curApp,returnToHold?1:0);
+        snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=0) curApp=%d savedHold=%d web=%d",
+                 macroApp,curApp,returnToHold?1:0,fromWeb?1:0);
         plog(msg,0);
+    }
+    if(returnToHold||fromWeb){
+        g_pdcActive=false;
+        g_pdcFromAa=false;
+        g_pdcBack=false;
+        g_pdcReturnUntil=0;
+        pdcFile(2);
     }
     if(returnToHold){
         pthread_mutex_lock(&g_oeMu);
@@ -2952,11 +2736,6 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         const long ctxOff=g_oeSvcCtxOff;
         pthread_mutex_unlock(&g_oeMu);
         if(holdId&&svcObj&&ctxOff>=0){
-            g_pdcActive=false;
-            pdcFile(2);
-            g_pdcFromAa=false;
-            g_pdcBack=false;
-            g_pdcReturnUntil=0;
             const unsigned long ctx=svcObj+(unsigned long)ctxOff;
             const unsigned long ctxVt=*(unsigned int*)ctx;
             void* const sm=((void*(*)(unsigned long,int))(*(unsigned int*)(ctxVt+16)))(ctx,10);

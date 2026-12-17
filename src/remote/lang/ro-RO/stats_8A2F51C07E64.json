@@ -1,0 +1,23 @@
+{
+	"Statistics": "Statistici",
+	"Processor": "Procesor",
+	"Memory in use": "Memorie folosită",
+	"Refresh every (seconds)": "Reîmprospătare la fiecare (secunde)",
+	"Partition": "Partiție",
+	"Budget": "Buget",
+	"Program": "Program",
+	"Priority": "Prioritate",
+	"Threads": "Fire de execuție",
+	"Private memory": "Memorie proprie",
+	"Bold: this web server. Private memory is an estimate and is looked up a few programs at a time.": "Îngroșat: acest server web. Memoria proprie este o estimare și se citește pentru câteva programe odată.",
+	"The last pictures of the live view, step by step": "Ultimele imagini live, pas cu pas",
+	"After the one before": "După cea dinainte",
+	"Waited for a new frame": "A așteptat un cadru nou",
+	"GPU": "GPU",
+	"Queued": "În coadă",
+	"Packing": "Împachetare",
+	"Handed over": "Predare",
+	"Frames since": "Cadre între timp",
+	"Programs to show, e.g. HmiMain3D,nbt_remote": "Programele de afișat, ex. HmiMain3D,nbt_remote",
+	"Together": "Împreună"
+}

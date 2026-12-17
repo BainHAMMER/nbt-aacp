@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../carplay/hq_resample.h"
+#include "../remote/sound_tap.h"
 
 namespace nbt {
 namespace mediaout {
@@ -319,6 +320,7 @@ void* gainPoll(void*) {
     bool wasLive = false;
     int flashTicks = 0;
     while (!g_stop) {
+        nbt_sound_look();
         char b[16] = {0};
         bool have = false, got = false;
         if (FILE* f = fopen(kGainLive, "r")) {
@@ -525,6 +527,8 @@ bool pump(Out& o, void (*fill)(int16_t*, size_t)) {
     if (rc == kNoBuffer && o.primed < primeCount(o)) { usleep(2000); return false; }
     if (rc || !buf || !size) { usleep(2000); return false; }
     fill((int16_t*)buf, size / o.frameBytes);
+    // the web page's copy, only while somebody listens there (sound_tap.h)
+    nbt_sound_put(&o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)buf, (unsigned)(size / o.frameBytes), o.frameBytes / 2, o.rate);
     reportConsumed();
     rc = a_write(o.h, buf, size, 0);
     if (rc) {

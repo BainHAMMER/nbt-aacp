@@ -1,6 +1,7 @@
 // aa_mic: the car's microphone to the phone, see aa_mic.hpp.
 #include "aa_mic.hpp"
 #include "aa_session.hpp"
+#include "../remote/mic_tap.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -97,7 +98,28 @@ void capture() {
     unsigned long frames = 0, chunks = 0, failures = 0;
     double energy = 0;
     unsigned long samples = 0;
+    bool web = false;                             // the web page's microphone (src/remote/mic_tap.h) instead of the car's
+    uint32_t webPos = 0;
+    int16_t webOut[kChunk];
+    unsigned webN = 0;
+    unsigned long webChunks = 0;
     while (wanted()) {
+        const struct nbt_mic* w = nbt_mic_look();
+        const bool fresh = nbt_mic_fresh(w) != 0;
+        if (fresh != web) {
+            web = fresh;
+            printf("AA_MIC the web page's microphone %s\n", fresh ? "comes: it goes to the phone instead of the car's" : "stopped: the car's again");
+            if (fresh) { webPos = w->wpos - 320; webN = 0; }
+            n = 0;
+        }
+        if (web) {
+            const uint32_t wp = w->wpos;
+            if ((int)(wp - webPos) < 0 || (int)(wp - webPos) > (int)NBT_MIC_FRAMES / 2) webPos = wp - 320;
+            while ((int)(wp - webPos) > 0) {
+                webOut[webN++] = w->ring[webPos++ & (NBT_MIC_FRAMES - 1)];
+                if (webN == kChunk) { g_session->postMicData((const uint8_t*)webOut, sizeof(webOut)); ++webChunks; webN = 0; }
+            }
+        }
         if (a_notify(h)) {
             ++failures;
             usleep(1000);
@@ -109,6 +131,7 @@ void capture() {
         const int16_t* s = (const int16_t*)buf;
         const size_t count = size / (2 * g_channels);
         frames += count;
+        if (web) continue;                          // read as before, not sent
         for (size_t f = 0; f < count; ++f, s += g_channels) {
             const int cur = g_channels > 1 ? (s[0] + s[1]) / 2 : s[0];
             while (pos < kOutRate) {                // outputs falling between prev and cur
@@ -141,8 +164,8 @@ void capture() {
         rms = m > 0 ? x : 0;
     }
     printf("AA_MIC car microphone closed: %lu frames in, %lu chunks to the phone, level peak %u rms %d (of 32767), "
-           "%lu notification failures, stop rc=%d, close rc=%d\n", frames, chunks, peak, (int)rms, failures, stop,
-           closed);
+           "%lu notification failures, stop rc=%d, close rc=%d, %lu chunks from the web page\n", frames, chunks, peak, (int)rms,
+           failures, stop, closed, webChunks);
 }
 
 void* thread(void*) {
