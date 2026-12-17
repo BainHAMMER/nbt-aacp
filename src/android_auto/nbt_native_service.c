@@ -364,6 +364,10 @@ static void keep_reported(unsigned session)
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
 #define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
+/* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
+ * no phone, no board, no stick. WIFI_ONBOARD_OFF: not used */
+#define WIFI_ONBOARD_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off"
+static int g_onboard;       /* it is the local wireless mode's access point now (else the stick) */
 static int g_local_wifi;    /* nbt_wifi and nbt_iapgate are there and CarPlay mode is on */
 
 /* CarPlay mode (2026-11-23, docs/CARPLAY.md): with nbt_carplay in the runtime directory, decoder mode and no
@@ -896,7 +900,14 @@ static void interface_dpi(void)
 static void local_wifi_up(Child* wifi, Child* gate)
 {
     static long long gate_next, wifi_next;
-    static int said_off;
+    static int said_off, source;
+    if (source != g_onboard) {   /* the stick came or went: nbt_wifi again, for the other one */
+        source = g_onboard;
+        if (alive(wifi))
+            end(wifi);
+        wifi_next = 0;
+        printf("[native] local wireless: with %s\n", g_onboard ? "the head unit's own Wi-Fi module" : "the USB Wi-Fi stick");
+    }
     if (!alive(gate) && ms() >= gate_next) {
         char* args[] = {"./nbt_iapgate", 0};
         if (gate_next)
@@ -905,7 +916,7 @@ static void local_wifi_up(Child* wifi, Child* gate)
         gate_next = ms() + 10000;
     }
     if (!alive(wifi) && ms() >= wifi_next) {
-        char* args[] = {"./nbt_wifi", 0};
+        char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
         if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3) {
             if (!said_off++)
                 printf("[native] local wireless: nbt_wifi is switched off (wifi.off)\n");
@@ -950,6 +961,51 @@ static void local_wifi_down(Child* wifi, Child* gate, const char* why)
     end(wifi);
     end(gate);
     unlink(WIFI_SOCKET);
+}
+
+/* the head unit has a Wi-Fi module of its own: nbt_wifi looks (uaputl, uap0). Not found: again every 30 s in the first 5
+ * minutes (its driver may come up later than we do), then no more */
+static int onboard_there(void)
+{
+    static int there;
+    static long long next;
+    if (!there && ms() >= next && (!next || ms() < 300000)) {
+        char* args[] = {"./nbt_wifi", "--onboard-probe", 0};
+        const long long until = ms() + 5000;
+        Child c;
+        setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
+        c = spawn(args, 0, 0);
+        setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
+        while (!stopping && alive(&c) && ms() < until)
+            usleep(20000);
+        there = !alive(&c) && WIFEXITED(c.status) && WEXITSTATUS(c.status) == 0;
+        end(&c);
+        if (there || !next)
+            printf("[native] local wireless: the head unit's own Wi-Fi module: %s\n", there ? "found" : "not there (yet)");
+        next = ms() + 30000;
+    }
+    return there;
+}
+
+/* after find_phone: 1 = there is an access point for the local wireless mode, g_onboard says which. The own module only when
+ * nothing usable has been plugged in for 10 s (a phone is away for a moment after our USB reset; at the start of the car
+ * the USB devices come one after the other) */
+static int local_source(int type)
+{
+    static long long quiet;
+    if (type || g_phone_present || g_stick_present) {
+        quiet = 0;
+        if (type || !g_stick_present)
+            return 0;
+        g_onboard = 0;
+        return 1;
+    }
+    if (!quiet)
+        quiet = ms();
+    if (ms() - quiet < 10000 || access(WIFI_ONBOARD_OFF, F_OK) == 0 || !onboard_there())
+        return 0;
+    g_onboard = 1;
+    return 1;
 }
 
 /* ---- main ------------------------------------------------------------------------------------------------------------ */
@@ -1363,8 +1419,9 @@ int main(int argc, char** argv)
             continue;
         }
         type = held ? PHONE_CARPLAY : find_phone(&bus, &device);
-        /* Local wireless mode: the stick, and no phone or board (which come first) */
-        if (g_local_wifi && g_stick_present && !type) {
+        /* Local wireless mode: the stick or the own module, and no phone or board (which come first) */
+        if (g_local_wifi && local_source(type)) {
+            const int onboard = g_onboard;
             const int wifi_aa = access(WIFI_AA_FLAG, F_OK) == 0;
             char* args[8];
             int na = 0;
@@ -1405,7 +1462,7 @@ int main(int argc, char** argv)
                         int b2 = -1, d2 = -1;
                         const int t2 = find_phone(&b2, &d2);
                         next_poll = ms() + 2000;
-                        if (t2 || !g_stick_present || access(WIFI_AA_FLAG, F_OK) != 0) {
+                        if (!local_source(t2) || g_onboard != onboard || access(WIFI_AA_FLAG, F_OK) != 0) {
                             printf("[native] local wireless AA: session %u ended\n", session);
                             break;
                         }
@@ -1445,9 +1502,12 @@ int main(int argc, char** argv)
                     int b2 = -1, d2 = -1;
                     const int t2 = find_phone(&b2, &d2);
                     next_poll = ms() + 2000;
-                    if (t2 || !g_stick_present) {
+                    if (!local_source(t2) || g_onboard != onboard) {
                         printf("[native] local wireless: %s: session %u ended\n",
-                               t2 ? "a phone or the bridge board was plugged in" : "the Wi-Fi stick was unplugged",
+                               t2 || g_phone_present  ? "a phone or the bridge board was plugged in"
+                               : g_onboard != onboard ? "a Wi-Fi stick was plugged in"
+                               : onboard              ? "the own Wi-Fi module was switched off"
+                                                      : "the Wi-Fi stick was unplugged",
                                session);
                         break;
                     }
@@ -1476,8 +1536,8 @@ int main(int argc, char** argv)
                     usleep(200000);
             }
         } else
-            local_wifi_down(&wifi, &iapgate, g_stick_present ? "a phone or the bridge board comes first"
-                                                             : "no Wi-Fi stick");
+            local_wifi_down(&wifi, &iapgate, type || g_phone_present ? "a phone or the bridge board comes first"
+                                                                     : "no Wi-Fi stick");
         if (!type) {
             attempts = 0;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */

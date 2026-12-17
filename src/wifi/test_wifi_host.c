@@ -22,6 +22,7 @@
 #include "wifi_dhcp.h"
 #include "wifi_health.h"
 #include "wifi_link.h"
+#include "wifi_onboard.h"
 
 static int g_failed, g_checks;
 
@@ -150,6 +151,25 @@ static void test_link(void)
     b[2] = 0xff;
     wl_feed(&r, b, 3);
     check("a record header with a length over WL_MAX breaks the stream", wl_next(&r, &type, &p, &len) == -1);
+}
+
+/* ---- the head unit's own module: the parts without it ---- */
+
+static void test_onboard(void)
+{
+    unsigned char b[64];
+    const unsigned char* f = 0;
+    unsigned n = 0;
+    check("channel: uaputl's answers", onboard_channel("AP is using channel = 6\n") == 6 &&
+          onboard_channel("\nChannel        = 11\nChannel Select Mode = Manual\n") == 11 &&
+          onboard_channel("Channel Select Mode = ACS\nChannel = 149\n") == 149 && onboard_channel("channel 1") == 1);
+    check("channel: none in it", !onboard_channel("") && !onboard_channel("ERR:Command not supported\n") &&
+          !onboard_channel("Channel Select Mode = ACS\n6\n") && !onboard_channel("channel = 0"));
+    memset(b, 0, sizeof(b));
+    check("BPF: two records in one read, the second on a 4-byte step", onboard_record(b, 64, 15, 18, &f, &n) == 36 &&
+          f == b + 18 && n == 15 && onboard_record(b + 36, 28, 10, 18, &f, &n) == 28 && f == b + 54 && n == 10);
+    check("BPF: broken records end the read", !onboard_record(b, 64, 47, 18, &f, &n) && !onboard_record(b, 64, 1, 0, &f, &n) &&
+          !onboard_record(b, 10, 0, 18, &f, &n) && !onboard_record(b, 64, 0xffffffffu, 18, &f, &n));
 }
 
 /* ---- wifi.conf ---- */
@@ -836,6 +856,7 @@ int main(void)
 {
     test_crypto();
     test_link();
+    test_onboard();
     test_conf();
     test_dhcp();
     test_ap();

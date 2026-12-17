@@ -6,7 +6,8 @@
 # passphrase  WPA2, 8 to 63 printable characters; empty: nbt_wifi makes a random one once and keeps it in wifi.psk
 #             (the iPhone gets it over Bluetooth, nobody has to type it)
 # country     two capital letters (DE, GB, FR, US, ...): the beacon's country element
-# channel     auto (= 36), 36 (5 GHz, the default) or 1..13 (2.4 GHz; 12 and 13 not in US / CA)
+# channel     auto (= 36), 36 (5 GHz, the default) or 1..13 (2.4 GHz; 12 and 13 not in US / CA). The head unit's own module
+#             (no stick): 1..13 is set, with auto and 36 it keeps its own
 ssid=
 passphrase=
 country=DE
