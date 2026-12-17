@@ -31,7 +31,9 @@
 #include "cluster_text.hpp"
 #include "cluster_arrows.hpp"
 #include "cluster_detect.hpp"
+#include "gv_shapes.hpp"
 #include <ctype.h>
+#include <dirent.h>
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
@@ -54,6 +56,8 @@ const uint8_t kFb = 0x82;
 const unsigned kIconA = 0x18, kIconB = 0x19;         // RoadIcon bitmap areas, 305 x 44 (the top line)
 const unsigned kLanes = 0x23, kLanesAlt = 0x24;     // flat strip at the bottom, 283 x 40: lane row
 const unsigned kArea = 0x17, kStreet = 0x1a, kDist = 0x1b, kUnit = 0x1c, kDraw = 0x1f, kOther = 0x20, kBar = 0x35;
+const unsigned kSymbol = 0x1d, kSymbolAlt = 0x1e;   // flat strip under the top row, 145 x 44 (HUD 176 x 36): BMW's small
+                                                     // manoeuvre symbol (kGvView)
 // 6WA (extended black-panel cluster, car 2026-12-09): flat 2D arrow double-buffer (0x05/0x06, ~48..124 x 37..107),
 // big distance (0x03), small unit (0x04), overall container (0x01); no street, road shield, lanes or distance bar.
 struct ClusterLayout {
@@ -102,6 +106,16 @@ const uint8_t kHudSignRing = kHudArrow, kHudSignDigits = 0x07;   // its speed si
                                                      // seen on the owner's F10); kHudSignDigits = kHudArrow: one colour
 const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test (lanes not to take)
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
+// BMW's own guidance shapes on a 6WB and its HUD (gv_shapes.hpp): read at the start from the head unit's navigation, the
+// first folder under kGvRoot whose bin has them; the cluster's view kGvView, the HUD's kGvView + 1000. Without them, or
+// with a file that fails a check, our own shapes as before.
+const char* const kGvRoot = "/fs/sda0/opt/nav";
+const int kGvView = 2201;                            // the direction arrow as an outline in 0x1F, the small manoeuvre
+                                                     // symbol in kSymbol, the lanes in 0x23 (BMW's 2401: big symbol, bar)
+const uint8_t kGvLight = 0x04, kGvDark = 0x0A;      // BMW's light and dark shapes: the indices BMW sends (its 6WA trace,
+                                                     // its 6WB drive's acknowledgements)
+gv::Display g_gv[2];                                 // the cluster's, the HUD's (ok: loaded)
+bool g_gvRaw = false;                                // forHud(): BMW's HUD shapes come at the HUD's own size
 const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
@@ -325,7 +339,7 @@ std::vector<uint8_t> forHud(uint16_t fkt, const std::vector<uint8_t>& data) {
     if (fkt != 0x21D || data.size() < 6) return data;
     const unsigned inst = (data[0] << 8) | data[1];
     double s = 1, sy = 1, dx = 0, dy = 0;
-    if (inst == kDraw || inst == kOther) { Xf x = hudXf(); s = sy = x.s; dx = x.dx; dy = x.dy; }
+    if ((inst == kDraw || inst == kOther) && !g_gvRaw) { Xf x = hudXf(); s = sy = x.s; dx = x.dx; dy = x.dy; }
     else return data;
     std::vector<uint8_t> o(data);
     const size_t n = data[5];
@@ -733,6 +747,45 @@ void drawLanes(const std::vector<Lane>& lanes, double w, double h, bool hud) {
         }
     }
     g_inst = kDraw;
+}
+// ---- BMW's own shapes (kGvView) -------------------------------------------------------------------------------------
+void gvLoad() {
+    DIR* d = opendir(kGvRoot);
+    if (!d) printf("[gv] no %s: our own shapes\n", kGvRoot);
+    while (struct dirent* e = d ? readdir(d) : 0) {
+        if (e->d_name[0] == '.') continue;
+        const std::string bin = std::string(kGvRoot) + "/" + e->d_name + "/bin";
+        for (int k = 0; k < (g_hudDev ? 2 : 1); ++k) {
+            if (g_gv[k].ok) continue;
+            const char* why = gv::load(bin, kGvView + 1000 * k, g_gv[k]);
+            printf("[gv] %s, view %d: %s\n", bin.c_str(), kGvView + 1000 * k, why ? why : "BMW's shapes");
+        }
+    }
+    if (d) closedir(d);
+}
+// one element's shapes into its area, emptied first: BMW's light ones in kGvLight, its dark ones in kGvDark, the colour
+// sent when it changes (as BMW does)
+void gvFill(unsigned inst, const gv::Fills& f) {
+    clearInst(inst);
+    g_inst = inst; g_item = 0x80; g_gvRaw = true;
+    int ink = -1;
+    for (size_t i = 0; i < f.size(); ++i) {
+        const uint8_t c = f[i].light ? kGvLight : kGvDark;
+        if (c != ink) colour(inst, (uint8_t)(ink = c));
+        polyline(f[i].p, 3);
+    }
+    g_inst = kDraw; g_gvRaw = false;
+}
+// the manoeuvre as the view's small symbol, drawn while its strip is hidden (the HUD shows each polygon as it comes)
+void gvSymbol(const gv::Display& d, int aa, bool hasAngle, long long angle) {
+    int type; unsigned out;
+    gv::fromAa(aa, hasAngle, angle, type, out);
+    visible(kSymbol, false); gvFill(kSymbol, gv::symbol(d, type, out)); visible(kSymbol, true);
+}
+void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) {   // a lane to take is BMW's recommended lane
+    std::vector<bool> take;
+    for (size_t i = 0; i < lanes.size(); ++i) take.push_back(lanes[i].take);
+    gvFill(kLanes, gv::lanes(d, take));
 }
 // A 6WA's lane row (hud-lanes), Rainer Tok's (discussion 56, 2026-12-14): under the arrow in the same buffer, filled
 // polygons only; a lane to take long and wide, the others shorter and slimmer. His rows: the 6WA's (not car-tested by
@@ -1404,6 +1457,7 @@ int main(int argc, char** argv) {
     // the HUD mirror (superfun2k26, hud.on) copies the 6WB's instance numbers and geometry (HUD 82/02); a 6WA draws its
     // HUD into 82/00 07/08 instead (hud-6wa above), so with a 6WA this mirror stays off
     if (g_6wa && g_hudDev) { printf("[hud] mirror OFF: it is made for the 6WB, this cluster is a 6WA\n"); g_hudDev = 0; }
+    if (!g_6wa) gvLoad();
     if (doBench) { bench(); fflush(stdout); _exit(0); }
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
     if (doMapDemo) { mapDemo(seconds ? seconds : 40, mapInst); fflush(stdout); _exit(0); }
@@ -1507,6 +1561,7 @@ int main(int argc, char** argv) {
                     g_outCluster = true; g_outHud = false;
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
+                    if (g_gv[0].ok) { clearInst(kSymbol); visible(kSymbol, false); }
                     visible(kBar, false); visible(kArea, false);
                 }
                 if (shown && useCluster) shown = false;   // draw everything again, now into the cluster as well
@@ -1542,6 +1597,9 @@ int main(int argc, char** argv) {
                 visible(kLanesAlt, false); clearInst(kLanes);
                 visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
+                // BMW's shapes: the symbol strip's other buffer hidden; the cluster's direction arrow is drawn once
+                if (g_gv[0].ok) { OneTerminal cluster(false); visible(kSymbolAlt, false); gvFill(kDraw, gv::compass(g_gv[0])); }
+                if (g_gv[1].ok) { OneTerminal hud(true); visible(kSymbolAlt, false); }
                 // the HUD (PCichowczyc, discussion 47, F11 6WB + HUD): its road sign areas hidden (see send()), then the
                 // iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the bar, about 26 characters
                 if (g_hudDev) {
@@ -1656,9 +1714,12 @@ int main(int argc, char** argv) {
                         printf("%9.3f [cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", nowMs() / 1000.0, big, n.dist,
                                n.type2, n.road2.c_str());
                         OneTerminal cluster(false);
-                        clearInst(kDraw); g_item = 0x80;
-                        colour(kDraw, kColour); lineWidth(kDraw, kLine);
-                        drawManeuver(carrow::style6wb(), big, n.hasAngle, n.angle, n.exits);
+                        if (g_gv[0].ok) gvSymbol(g_gv[0], big, n.hasAngle, n.angle);   // under BMW's arrow (show)
+                        else {
+                            clearInst(kDraw); g_item = 0x80;
+                            colour(kDraw, kColour); lineWidth(kDraw, kLine);
+                            drawManeuver(carrow::style6wb(), big, n.hasAngle, n.angle, n.exits);
+                        }
                     }
                     // the HUD: the same shapes filled (the style's filled look, the 6WA's), drawn while its plane is
                     // hidden, as the HUD shows each polygon as it comes and so the arrow appears whole (PCichowczyc,
@@ -1666,12 +1727,17 @@ int main(int argc, char** argv) {
                     // and fitted into its plane by hudFlush()
                     if (g_hudDev) {
                         OneTerminal hud(true);
-                        carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
-                        visible(kDraw, false); clearInst(kDraw); colour(kDraw, kHudArrow);
-                        g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
-                        drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
-                        hudFlush();
+                        visible(kDraw, false);
+                        if (g_gv[1].ok) gvFill(kDraw, gv::compass(g_gv[1]));   // BMW's arrow at the HUD's size
+                        else {
+                            carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
+                            clearInst(kDraw); colour(kDraw, kHudArrow);
+                            g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
+                            drawManeuver(st, big, n.hasAngle, n.angle, n.exits);
+                            hudFlush();
+                        }
                         visible(kDraw, true);
+                        if (g_gv[1].ok && arrow) gvSymbol(g_gv[1], big, n.hasAngle, n.angle);
                         // the sign and the alert beside the arrow's box (hudSign), after the arrow is shown. With bitmaps
                         // (hud.on) the sign is in the HUD's own top-line picture instead (topPicture)
                         if ((hl || ha) && !g_hudBitmaps) hudSign(hl, ha);
@@ -1683,8 +1749,11 @@ int main(int argc, char** argv) {
                     const std::vector<Lane> lanes = parseLanes(n.lanes);
                     if (!lanes.empty()) {
                         printf("[cluster] lanes %s\n", n.lanes.c_str());
-                        { OneTerminal cluster(false); drawLanes(lanes, 283, 40, false); }
-                        if (g_hudDev) { OneTerminal hud(true); drawLanes(lanes, g_hudLaneW, g_hudLaneH, true); }
+                        { OneTerminal cluster(false); if (g_gv[0].ok) gvLanes(g_gv[0], lanes); else drawLanes(lanes, 283, 40, false); }
+                        if (g_hudDev) {
+                            OneTerminal hud(true);
+                            if (g_gv[1].ok) gvLanes(g_gv[1], lanes); else drawLanes(lanes, g_hudLaneW, g_hudLaneH, true);
+                        }
                     }
                     else clearInst(kLanes);
                     drawnLanes = n.lanes;
@@ -1741,6 +1810,7 @@ int main(int argc, char** argv) {
                 } else {
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
+                    if (g_gv[0].ok || g_gv[1].ok) { clearInst(kSymbol); visible(kSymbol, false); }
                     visible(kBar, false); visible(kArea, false);
                 }
             } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
@@ -1756,7 +1826,9 @@ int main(int argc, char** argv) {
             if (g_guidanceSent) guidanceActive(false);
         } else {
             clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);
-            clearInst(kLanes); visible(kLanes, false); visible(kBar, false); visible(kArea, false);
+            clearInst(kLanes); visible(kLanes, false);
+            if (g_gv[0].ok || g_gv[1].ok) { clearInst(kSymbol); visible(kSymbol, false); }
+            visible(kBar, false); visible(kArea, false);
         }
         usleep(300000);
     }
