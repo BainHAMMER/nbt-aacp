@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **The car's own Wi-Fi name (local wireless mode):** `BMW-NBT-` and the last 7 characters of the VIN instead of
+  `NBT-CarPlay`, so two cars next to each other no longer have the same network. The iPhone gets the new name over
+  Bluetooth by itself. `ssid` in `wifi.conf` still sets another one. Host-tested.
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`

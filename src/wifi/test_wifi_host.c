@@ -15,6 +15,7 @@
 #include "mbedtls/md.h"
 #include "mbedtls/nist_kw.h"
 #include "mbedtls/pkcs5.h"
+#include "vin7.h"
 #include "wifi_crypto.h"
 #include "wifi_ap.h"
 #include "wifi_conf.h"
@@ -158,7 +159,24 @@ static void test_conf(void)
     struct wifi_conf c;
     char err[160];
     wifi_conf_defaults(&c);
-    check("defaults: NBT-CarPlay on 36", !strcmp(c.ssid, "NBT-CarPlay") && c.channel == 36 && !c.passphrase[0]);
+    check("defaults: automatic name, channel 36", !c.ssid[0] && c.channel == 36 && !c.passphrase[0]);
+    {
+        char v[8] = "";
+        check("the VIN out of a CDS value", vin7_from("{\"VIN\":\"WBA3A5C50CF256985\"}", v) && !strcmp(v, "F256985"));
+        check("a VIN alone, small letters", vin7_from("wba3a5c50cf256985\n", v) && !strcmp(v, "F256985"));
+        check("only the last 7", vin7_from("NR12345", v) && !strcmp(v, "NR12345"));
+        strcpy(v, "x");
+        check("no VIN: empty, dashes, a name, 16 characters", !vin7_from("", v) && !vin7_from("{\"VIN\":\"\"}", v) &&
+              !vin7_from("{\"VIN\":\"-----------------\"}", v) && !vin7_from("vehicle VIN unknown", v) &&
+              !vin7_from("BA3A5C50CF256985", v) && !strcmp(v, "x"));
+        wifi_ssid_auto(&c, "F256985");
+        check("the automatic name", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        wifi_ssid_auto(&c, "NR12345");
+        check("a name that is set stays", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        check("an empty ssid line: automatic; without the VIN", !wifi_conf_parse("ssid=\n", &c, err, sizeof(err)) &&
+              !c.ssid[0] && (wifi_ssid_auto(&c, ""), !strcmp(c.ssid, "BMW-NBT")));
+        wifi_conf_defaults(&c);
+    }
     check("a full file", !wifi_conf_parse("# comment\n\nssid = My Car \npassphrase=abcdefgh1\ncountry=GB\n"
                                           "channel=auto\n", &c, err, sizeof(err)) &&
                          !strcmp(c.ssid, "My Car") && !strcmp(c.passphrase, "abcdefgh1") &&

@@ -37,6 +37,7 @@
 #include "mbedtls/sha256.h"
 #include "rtw88/rtw88_nbt.h"
 #include "rtwn/rtwn_port.h"
+#include "vin7.h"
 #include "wifi_ap.h"
 #include "wifi_conf.h"
 #include "wifi_dhcp.h"
@@ -616,6 +617,47 @@ static int make_passphrase(char* out, unsigned size)
     return 0;
 }
 
+/* the last 7 characters of the VIN: from the plugin (VIN7_FILE; at a start of the car it may come a little later than we
+ * do), else the ones kept from an earlier start; "" when neither is there after 20 s */
+static int vin7_read(const char* path, char out[8])
+{
+    char b[64];
+    size_t n;
+    FILE* f = fopen(path, "r");
+    if (!f)
+        return 0;
+    n = fread(b, 1, sizeof(b) - 1, f);
+    fclose(f);
+    b[n] = 0;
+    return vin7_from(b, out);
+}
+
+static void vin7_get(char out[8])
+{
+    char kept[8] = "";
+    const long long until = ms_now() + 20000;
+    const int have = vin7_read(VIN7_KEPT, kept);
+    out[0] = 0;
+    if (!have && access(VIN7_FILE, F_OK))
+        say("wifi: waiting for the car's VIN (the network's name)");
+    while (!vin7_read(VIN7_FILE, out) && !have && !g_stop && ms_now() < until)
+        usleep(250000);
+    if (!out[0]) {
+        memcpy(out, kept, 8);
+        return;
+    }
+    if (strcmp(out, kept)) {
+        FILE* f = fopen(VIN7_KEPT ".tmp", "w");
+        if (f) {
+            fprintf(f, "%s\n", out);
+            if (!fclose(f)) {
+                chmod(VIN7_KEPT ".tmp", 0600);
+                rename(VIN7_KEPT ".tmp", VIN7_KEPT);
+            }
+        }
+    }
+}
+
 /* ---- one access point run: the stick from plugged in to gone ---- */
 
 static void stopped(int s)
@@ -861,6 +903,13 @@ int main(int argc, char** argv)
     if (wifi_conf_load(conf_path, WIFI_PSK_FILE, &conf, err, sizeof(err))) {
         say("wifi: %s: %s", conf_path, err);
         return 1;
+    }
+    if (!conf.ssid[0]) {
+        char vin7[8];
+        vin7_get(vin7);
+        if (!vin7[0])
+            say("wifi: the car's VIN is not known");
+        wifi_ssid_auto(&conf, vin7);
     }
     if (!conf.passphrase[0] && make_passphrase(conf.passphrase, sizeof(conf.passphrase)))
         return 1;
