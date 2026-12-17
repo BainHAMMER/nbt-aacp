@@ -135,7 +135,8 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 `.github/workflows/build.yml` builds everything on each push on a GitHub-hosted Windows runner (not when a push only
 changes docs, Markdown or the issue and discussion templates; `installer/README.md` still counts) and uploads the
-programs, the plugin resources and the build log as an artifact (the run's page, "Artifacts"). The runner fills
+programs, the plugin resources and the build log as an artifact (the run's page, "Artifacts"), and the Windows installer
+of that build as another, `NBT-AndroidAuto-Installer-<run>-<commit>` (GitHub packs it into a ZIP). The runner fills
 `local/` from one encrypted archive, `local.7z`, and runs `scripts/build_all.py`, as on a PC.
 
 `local.7z` holds the files of [The local folder](#the-local-folder) (not in the repository; at the top of the
