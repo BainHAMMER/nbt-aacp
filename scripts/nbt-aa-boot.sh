@@ -129,7 +129,7 @@ fi
 # Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): with CarPlay on, a USB Wi-Fi stick 2357:011e makes the
 # access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel). touch
 # $P/wifi.off = none of this. Without a stick the head unit's own Wi-Fi module does it (nbt_wifi --onboard, 2026-12-17),
-# unless $P/wifi-onboard.off exists. An nbt_wifi or nbt_iapgate left by a native_service that was killed (restart.sh) is
+# when $P/wifi-onboard.on exists. An nbt_wifi or nbt_iapgate left by a native_service that was killed (restart.sh) is
 # ended first: one of each, the new service starts them again.
 slay -f -Q nbt_wifi nbt_iapgate 2>/dev/null
 rm -f $R/nbt_wifi $R/nbt_iapgate $R/wifi.sock

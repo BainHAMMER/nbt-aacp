@@ -141,9 +141,10 @@
            LOCATION sensor, Rainer Tok's (discussion 56); CarPlay offers the iPhone the position over iAP2; after a reboot -->
       <raAction id="3001"/>
       <!-- Wireless (Features, owner 2026-12-17): "Wireless CarPlay / Android Auto" on by default, flag wifi.off when
-           unticked (boot.sh then stages no nbt_wifi: after a reboot); "Wireless: use the head unit's own Wi-Fi" on by
-           default, flag wifi-onboard.off when unticked; "Wireless: Android Auto instead of CarPlay" off by default, flag
-           wifi-aa when ticked (native_service); the first two switched off also remove wifi.ap (plugin) -->
+           unticked (boot.sh then stages no nbt_wifi: after a reboot); "Wireless: use the head unit's own Wi-Fi" off by
+           default (it needs the car's Wi-Fi antenna), flag wifi-onboard.on when ticked; "Wireless: Android Auto instead
+           of CarPlay" off by default, flag wifi-aa when ticked (native_service); the first two switched off also remove
+           wifi.ap (plugin) -->
       <raAction id="3201"/>
       <raAction id="3204"/>
       <raAction id="3207"/>

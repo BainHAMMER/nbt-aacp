@@ -18,9 +18,11 @@ switched on.
 - With a USB Wi-Fi stick in the car's USB port. TP-Link Archer T2U (RTL8821AU): car. Archer T3U and Mercusys MA30N
   (RTL8812BU, 5 GHz, 40 MHz, two streams): car on an F11; on other cars the stick's chip switched itself off until
   the bit-order fix (dcd766a7), not driven there since.
-- With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. It is used
-  when nothing is on USB; `wifi-onboard.off` switches it off. Its network is announced to the iPhone with the
-  address it is on the air with (it was all zero on one head unit): host.
+- With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. **Off by
+  default, and it needs the car's Wi-Fi antenna** (without it the signal is too weak, measured on two cars): tick
+  Settings > Features > "Wireless: use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
+  is on USB. Its network is announced to the iPhone with the address it is on the air with (it was all zero on one
+  head unit): host.
 - Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
   "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
@@ -118,6 +120,12 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The head unit's own Wi-Fi module is off by default (host-tested, not driven):** it works where the car has its
+  Wi-Fi antenna (one car: a phone on the dashboard at -43 dBm) and not without it (one car: -80 to -87 dBm with the
+  phone at the head unit; another: no phone ever joined). So it is now an option: Settings > Features > "Wireless:
+  use the head unit's own Wi-Fi", unticked by default, file `wifi-onboard.on`. **If you used it before, tick it once
+  after this update.** `wifi-onboard.off` from the day it was on by default does nothing any more ("Reset values"
+  removes it). Without the antenna a USB Wi-Fi stick is the way ([docs](docs/WIRELESS-LOCAL-WIFI.md)).
 - **The own Wi-Fi module's address (host-tested, not driven):** on one head unit `uap0`'s own address reads all
   zero, and that went to the iPhone as the network's BSSID and to CarPlay as its device ID, while the module is on
   the air with the address `uaputl` names (a laptop's scan showed that one). The address is now asked from the
@@ -155,8 +163,9 @@ switched on.
   -104 dBFS; after -100 dBFS or lower, at most 1 LSB, no DC, the harmonics gone (81 files; the 5 others differ
   between all decoders). Same CPU on the PC. Test: `test_codec_host.c`.
 - **Wireless switches in the menu (host-tested, not in a car):** three rows in Settings > Features after the car's
-  GPS. Wireless on / off (on by default, after a reboot, file `wifi.off`), the head unit's own Wi-Fi (on,
-  `wifi-onboard.off`), Android Auto instead of CarPlay (off, `wifi-aa`); the last two are greyed out while wireless is
+  GPS. Wireless on / off (on by default, after a reboot, file `wifi.off`), the head unit's own Wi-Fi (off,
+  `wifi-onboard.on`; until the change at the top of this list it was on, with `wifi-onboard.off` as its switch),
+  Android Auto instead of CarPlay (off, `wifi-aa`); the last two are greyed out while wireless is
   off. Switching either of the first two off also removes `wifi.ap`, so a wired iPhone is no longer offered the
   network. A wired phone needs no switch: the cable always comes first. Without the files nothing changes.
 - **6WB lane row redrawn (simulated, not driven):** slim arrows on one baseline, the lane to take a solid arrow, the
@@ -214,7 +223,7 @@ switched on.
   with the old session and ignore the next one.
 - **Wireless CarPlay over the head unit's own Wi-Fi module, no stick:** with no phone, board or stick on USB, the
   module makes the access point (`nbt_wifi --onboard`, BMW's `uaputl`); everything after it is as with the stick. Works in
-  the car. Off with `wifi-onboard.off` ([docs](docs/WIRELESS-LOCAL-WIFI.md)). The commands that bring the module's access
+  the car. On with `wifi-onboard.on` ([docs](docs/WIRELESS-LOCAL-WIFI.md); at first on by default). The commands that bring the module's access
   point up are from Nunovaz9117.
 - **The car's own Wi-Fi name (local wireless mode):** `BMW-NBT-` and the last 7 characters of the VIN instead of
   `NBT-CarPlay`, so two cars next to each other no longer have the same network. The iPhone gets the new name over

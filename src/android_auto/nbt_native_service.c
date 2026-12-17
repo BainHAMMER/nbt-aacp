@@ -365,8 +365,9 @@ static void keep_reported(unsigned session)
 #define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
- * no phone, no board, no stick. WIFI_ONBOARD_OFF: not used */
-#define WIFI_ONBOARD_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off"
+ * no phone, no board, no stick. Only with WIFI_ONBOARD_ON (off without it since 2026-12-17: the module needs the car's Wi-Fi
+ * antenna; with it a phone saw -43 dBm, without it -80 to -87 at the head unit on one car and no phone ever joined on another) */
+#define WIFI_ONBOARD_ON "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.on"
 /* seconds without anything usable on USB at the start before it is used (0 to 60; without the file 0) */
 #define WIFI_ONBOARD_WAIT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.wait"
 static int g_onboard;       /* it is the local wireless mode's access point now (else the stick) */
@@ -1023,7 +1024,7 @@ static int local_source(int type)
     }
     if (!quiet)
         quiet = ms();
-    if (ms() - quiet < (seen ? 10000 : onboard_wait()) || access(WIFI_ONBOARD_OFF, F_OK) == 0 || !onboard_there())
+    if (access(WIFI_ONBOARD_ON, F_OK) != 0 || ms() - quiet < (seen ? 10000 : onboard_wait()) || !onboard_there())
         return 0;
     g_onboard = 1;
     return 1;

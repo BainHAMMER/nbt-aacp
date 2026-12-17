@@ -129,7 +129,17 @@ channel over Bluetooth: no `/dev/IAP1`, and carplay-N.log stays at `bt: /dev/IAP
 Status (2026-12-17): **wireless CarPlay works in the car**. The `uaputl` commands that bring the module's access point up are
 from [Nunovaz9117](https://github.com/Nunovaz9117) ([PR #72](https://github.com/valinet/nbt-aacp/pull/72#issuecomment-7786948043)).
 
-With nothing usable on USB (no phone, no bridge board, no stick), at once at the start and 10 s after one was unplugged,
+**It needs the car's Wi-Fi antenna and is off by default** (2026-12-17). Three cars so far: with the antenna a phone on
+the dashboard is heard at -43 dBm and CarPlay runs well; without it one car has -80 to -87 dBm with the phone held at the
+head unit (it connects, larger transfers are unstable), and on another no phone ever joined (a laptop at the head unit did
+not see the network at the module's 6 dBm, and in half its scans at 13 dBm). Without the antenna a USB Wi-Fi stick is the
+way. To see what a car has, with a phone connected: `uaputl -i uap0 sta_list` prints its `Rssi` (after
+`export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/opt/conn/bin` and the `LD_LIBRARY_PATH` of `wifi_onboard.c`).
+
+- On: Settings > Features > "Wireless: use the head unit's own Wi-Fi" ticked, which writes `wifi-onboard.on` (by hand:
+  `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.on`); live, no reboot.
+
+With that and nothing usable on USB (no phone, no bridge board, no stick), at once at the start and 10 s after one was unplugged,
 native_service starts `nbt_wifi --onboard`: BMW's `uaputl` (`/opt/conn/bin`) sets up the module's access point on `uap0`
 (WPA2 with CCMP, 2.4 GHz rates), with the same name and passphrase as with a stick. WPA2 is the module's work here.
 
@@ -138,9 +148,9 @@ So DHCP, nbt_carplay's own TCP/IP stack and 192.168.105.1 stay as with the stick
 touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`, Settings >
 Features > "Wireless: Android Auto instead of CarPlay") is wired up the same way, not tried over the module yet.
 
-- Off: Settings > Features > "Wireless: use the head unit's own Wi-Fi" unticked, which writes `wifi-onboard.off` (by hand:
-  `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off`) and removes `wifi.ap`, so a wired iPhone is not offered
-  the module's network any more. "Wireless CarPlay / Android Auto" (`wifi.off`) switches the sticks off too.
+- Off again: the same row unticked, which removes `wifi-onboard.on` and `wifi.ap`, so a wired iPhone is not offered the
+  module's network any more. "Wireless CarPlay / Android Auto" (`wifi.off`) switches the sticks off too. (For one day,
+  2026-12-17, the module was on by default and `wifi-onboard.off` switched it off: that file no longer does anything.)
 - While it is on, the module is ours: an access point BMW's software had set up on `uap0` is stopped (`bss_stop`) and does
   not come back before the next restart. `nbt_iapgate` runs as with the stick: iDrive's iPod handler gets no iAP over
   Bluetooth.
