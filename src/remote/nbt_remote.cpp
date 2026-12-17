@@ -1366,8 +1366,7 @@ Str uploadOpen(Upload* u, long long size) {
     return u->fd < 0 ? Str(strerror(errno)) : Str();
 }
 bool allowed(const Conn* c, const web::Request& r) {
-    return c->peer.compare(0, 4, "127.") == 0 ||             // the car's own programs need no login
-           web::authorized(r.header("authorization"), g_conf.user + ":" + g_conf.password);
+    return web::authorized(r.header("authorization"), g_conf.user + ":" + g_conf.password);
 }
 void refuse(Conn* c) { respond(c, 401, "Unauthorized", "text/plain", "Unauthorized\n", "WWW-Authenticate: Basic realm=\"" APP_NAME "\"\r\n"); }
 void uploadEnd(Conn* c) {

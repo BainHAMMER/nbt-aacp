@@ -132,6 +132,9 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The web server over the car's Wi-Fi (not driven):** with "Enable web server" ticked, a phone on the wireless CarPlay network
+  opens `http://192.168.105.1:8000/`, also the one CarPlay runs on. With its login, as over the cable
+  ([docs/REMOTE.md](docs/REMOTE.md)).
 - **The head unit's own Wi-Fi can be switched off and on again (cause found and shown on a car):** after off and on the network
   was "started" but not on the air until the head unit restarted. BMW's driver writes `uap0`'s all-zero address into the
   module at the next `ifconfig ... up` once anybody has asked the module for its address, as nbt_wifi did since the day

@@ -348,7 +348,7 @@ CARPLAY = ["nbt_carplay", "cp_util", "cp_acp", "cp_usb", "cp_lockdown", "cp_iap2
            "cp_crypto", "cp_airplay", "cp_screen", "cp_audio", "cp_codec", "cp_mic", "cp_input", "cp_tel",
            "cp_callplan", "lwip_port/sys_arch", "cp_location", "cp_dr", "cp_loc_feed",
            # local wireless mode (docs/WIRELESS-LOCAL-WIFI.md)
-           "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "../wifi/wifi_link"]
+           "cp_wifi", "cp_bt", "cp_mdns", "cp_mdns_msg", "cp_web", "../wifi/wifi_link"]
 # nbt_wifi (src/wifi/): the access point on the USB Wi-Fi stick; rtwn/ is the RTL8821AU code ported from FreeBSD,
 # rtw88/ Linux's driver of the RTL8812BU with our glue (rtw88_glue.c)
 WIFI = ["nbt_wifi", "wifi_usb", "wifi_ap", "wifi_crypto", "wifi_dhcp", "wifi_link", "wifi_conf", "wifi_onboard"]

@@ -26,6 +26,15 @@ log is `/fs/ram3/nbt-web-server.log`, 256 KB at most.
 (`ctrl_sources.hpp`; until 2026-12-16 only those of the first one that had turned, so with the page first the car's controller
 had no MENU, BACK, push and tilts there until the next boot).
 
+## Over the car's Wi-Fi
+
+While wireless CarPlay's Wi-Fi is on (the head unit's own module or a USB stick), a phone or a laptop on it opens
+`http://192.168.105.1:8000/` (https too), also while CarPlay runs on that phone. The Wi-Fi's password is in
+`NbtAndroidAutoRT/wifi.psk`; an iPhone with CarPlay is on it already. `nbt_carplay` passes the connections on
+(`src/carplay/cp_web.c`), because the phones' network ends in it. **The login is needed there as everywhere: change `admin` /
+`admin` first**, whoever is on the Wi-Fi and knows it has a terminal as root. The picture goes over the same Wi-Fi as CarPlay.
+Not with wireless Android Auto.
+
 ## By hand: build, copy, start
 
 Untick the box first.
@@ -65,8 +74,8 @@ diagnostic network (the ENET cable, 169.254.199.99): 22, 23, 80, 851, 3804, 6801
 program starts and listens, but the browser gets no answer (car 2026-12-16, port 8080).
 
 `--conf FILE`, `--port N` and `--root FOLDER` (instead of `nbt-remote/`) are for tests. The login is HTTP Basic
-authentication without encryption: whoever can listen on that network can read it. Programs on the car itself (127.0.0.1)
-need no login.
+authentication without encryption: whoever can listen on that network can read it. Everybody has to log in, programs
+on the car itself too.
 
 ## The picture
 

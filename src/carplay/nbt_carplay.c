@@ -58,6 +58,7 @@
 #include "cp_mdns.h"
 #include "cp_tel.h"
 #include "cp_usb.h"
+#include "cp_web.h"
 #include "nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include "../wifi/wifi_link.h"
@@ -487,6 +488,7 @@ static int wireless_local(struct iap2_carplay* cp)
     snprintf(m.txt[m.ntxt++], sizeof(m.txt[0]), "pk=%s", cp->public_key);
     if (mdns_start(&m))
         say("wireless: mDNS could not start (the iPhone may still connect by the address in CarPlayStartSession)");
+    web_start();
     cp_step(STEP_BOARD_READY, "Wireless: Wi-Fi \"%s\" ready", up.ssid);
     cp_step(STEP_WAIT_PHONE, "Wireless: waiting for the iPhone over Bluetooth");
     say("wireless: Wi-Fi \"%s\" (%s), channel %u, our address %s; head unit Bluetooth %s", up.ssid, devid,
