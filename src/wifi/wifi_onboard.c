@@ -236,6 +236,9 @@ int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* 
         say("onboard: %s has no address", ONBOARD_IF);
         goto fail;
     }
+    /* the BSSID on the air is the module's: uap0's own address can be all zero (car 2026-12-17, the iPhone was told 0) */
+    if (RUN(0, "uaputl", "sys_cfg_ap_mac_address") == 0)
+        onboard_mac(out, g_mac);
     if (bpf_open())
         goto fail;
     memcpy(mac, g_mac, 6);

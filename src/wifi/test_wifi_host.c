@@ -165,6 +165,18 @@ static void test_onboard(void)
           onboard_channel("Channel Select Mode = ACS\nChannel = 149\n") == 149 && onboard_channel("channel 1") == 1);
     check("channel: none in it", !onboard_channel("") && !onboard_channel("ERR:Command not supported\n") &&
           !onboard_channel("Channel Select Mode = ACS\n6\n") && !onboard_channel("channel = 0"));
+    {   /* car 2026-12-17: uap0's own address all zero, the module on the air with the one uaputl names */
+        unsigned char mac[6] = {0, 0, 0, 0, 0, 0};
+        const unsigned char want[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55}, kept[6] = {2, 4, 6, 8, 10, 12};
+        check("address: uaputl's answer in place of uap0's zeros", onboard_mac("AP MAC address = 00:11:22:33:44:55\n", mac) &&
+              !memcmp(mac, want, 6));
+        check("address: the first one, not the rates before it nor a word after", onboard_mac(
+              "Basic Rates = 0x82 0x84\nAP MAC address = 00:11:22:33:44:55\nBeacon period = 100\naa:bb:cc:dd:ee:ff\n", mac) &&
+              !memcmp(mac, want, 6));
+        memcpy(mac, kept, 6);
+        check("address: none in it leaves uap0's", !onboard_mac("", mac) && !onboard_mac("ERR:Command sending failed!\n", mac) &&
+              !onboard_mac("1:2:3:4:5:6 00:11:22:33:44 0011.2233.4455\n", mac) && !memcmp(mac, kept, 6));
+    }
     memset(b, 0, sizeof(b));
     check("BPF: two records in one read, the second on a 4-byte step", onboard_record(b, 64, 15, 18, &f, &n) == 36 &&
           f == b + 18 && n == 15 && onboard_record(b + 36, 28, 10, 18, &f, &n) == 28 && f == b + 54 && n == 10);

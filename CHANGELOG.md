@@ -19,7 +19,8 @@ switched on.
   (RTL8812BU, 5 GHz, 40 MHz, two streams): car on an F11; on other cars the stick's chip switched itself off until
   the bit-order fix (dcd766a7), not driven there since.
 - With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. It is used
-  when nothing is on USB; `wifi-onboard.off` switches it off.
+  when nothing is on USB; `wifi-onboard.off` switches it off. Its network is announced to the iPhone with the
+  address it is on the air with (it was all zero on one head unit): host.
 - Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
   "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
@@ -117,6 +118,11 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The own Wi-Fi module's address (host-tested, not driven):** on one head unit `uap0`'s own address reads all
+  zero, and that went to the iPhone as the network's BSSID and to CarPlay as its device ID, while the module is on
+  the air with the address `uaputl` names (a laptop's scan showed that one). The address is now asked from the
+  module (`uaputl sys_cfg_ap_mac_address`); `uap0`'s stays where the module names none (`wifi_onboard.h`,
+  `onboard_mac`). It does nothing for a module without its antenna: there the signal is too weak to join.
 - **The connection page for a moment at R, third fix (host-tested, not driven):** a car log showed why the second
   fix could not work. iDrive opened the park display at 337.960 while the car still said N (R came 0.37 s later),
   our picture went at 337.972 and the page's text was taken off at 337.971; iDrive draws about 10 frames a second, so
