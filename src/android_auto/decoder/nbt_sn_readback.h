@@ -1,19 +1,74 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu. GNU GPL version 3 with the additional permission in NOTICE.md (GPLv3 parts). */
 /* nbt_sn_readback.h: pure helpers for reading Waze's turn card and speed-limit sign back from the car's
- * hardware-decoded NVVA video surface (NVVAVideoSurfaceGetBits) instead of re-decoding key frames on the CPU.
+ * hardware-decoded NVVA video surface (NVVAVideoSurfaceGetBits) instead of re-decoding key frames on the CPU, and what
+ * nbt_decoder and cp_screen both read for the reader (the camera files, nav.state) and the mark between them.
  *
  * Shared by nbt_decoder.c, cp_screen.c and test_sn_readback_host.c.
  */
 #ifndef NBT_SN_READBACK_H
 #define NBT_SN_READBACK_H
 
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
+#define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 #define SN_READBACK_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback"
 #define SN_READBACK_FAIL_FILE "/fs/ram3/nbt-aa-native/decoder.snreadfail"
+/* written by the HMI plugin: gear (2 = reverse) and parking assistant (1 = on screen) */
+#define GEAR_FILE "/fs/ram3/nbt-aa-gear"
+#define PDC_FILE "/fs/ram3/nbt-aa-pdc"
+#define GEAR_REVERSE 2
+#define PDC_ON 1
+/* cp_screen -> nbt_decoder's FIFO, before a key frame read while the CarPlay page is hidden: that access unit goes to
+ * the reader alone (sn_post), never to the hardware decoder. A NAL unit of type 31 with nothing after its header: the
+ * type is unspecified in H.264 and unused by RTP (RFC 6184), so no encoder writes it; FFmpeg would skip it. */
+#define SN_MARK "\0\0\0\1\x1f"
+
+/* first number in the file ('{"gear":2}'), -1 if none */
+static inline int car_value(const char* path)
+{
+    char text[64];
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    const ssize_t n = read(fd, text, sizeof(text) - 1);
+    close(fd);
+    text[n > 0 ? n : 0] = 0;
+    const char* d = text;
+    while (*d && (*d < '0' || *d > '9'))
+        ++d;
+    return *d ? atoi(d) : -1;
+}
+
+/* cp_screen: the reverse gear or the parking assistant on, or either not known: no reading while the page is hidden */
+static inline int sn_cp_camera(void)
+{
+    const int g = car_value(GEAR_FILE), p = car_value(PDC_FILE);
+    return g < 0 || p < 0 || g == GEAR_REVERSE || p == PDC_ON;
+}
+
+/* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
+static inline int sn_other(void)
+{
+    char text[600];
+    struct stat st;
+    const int fd = open(NAV_STATE, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    const ssize_t n = read(fd, text, sizeof(text) - 1);
+    text[n > 0 ? n : 0] = 0;
+    const int other = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 15 && strstr(text, "status=1\n") &&
+                      !strstr(text, "src=screen\n");
+    close(fd);
+    return other;
+}
 
 enum {
     SN_RB_MODE_NV12 = 0,     /* NVVAVideoSurfaceGetBits mode 0: Y in plane 0, interleaved UV in plane 1 */

@@ -90,11 +90,6 @@
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
 #define STATE_FILE "/fs/ram3/nbt-aa-state"
-/* written by the HMI plugin: gear (2 = reverse) and parking assistant (1 = on screen) */
-#define GEAR_FILE "/fs/ram3/nbt-aa-gear"
-#define PDC_FILE "/fs/ram3/nbt-aa-pdc"
-#define GEAR_REVERSE 2
-#define PDC_ON 1
 #define LAYER_VIDEO 1052
 #define STREAM_ID (-28)   /* -> layer 1024, EARLYVIDEO */
 
@@ -2015,7 +2010,6 @@ static void layout_poll(void)
  * and while no other source guides; Apple Maps and Google Maps, CarPlay's or Android Auto's, get their own guidance
  * only (owner 2026-12-15). Nothing of it runs or is allocated without decoder.speedlimit. */
 #include "nbt_sli.h"
-#define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 enum sn_work { SN_WORK_NONE = 0, SN_WORK_CPU = 1, SN_WORK_AU = 2, SN_WORK_HW = 3 };
 static struct {
     int on;                 /* decoder.screennav, CarPlay (settings_poll) */
@@ -2164,22 +2158,6 @@ static void sn_readback_poll(int reader_on)
         sn_hw_drain();
         g_nv_lock_on = 0;
     }
-}
-
-/* nav.state is another source's guidance, at most 15 s old (as nbt_cluster counts) */
-static int sn_other(void)
-{
-    char text[600];
-    struct stat st;
-    const int fd = open(NAV_STATE, O_RDONLY);
-    if (fd < 0)
-        return 0;
-    const ssize_t n = read(fd, text, sizeof(text) - 1);
-    text[n > 0 ? n : 0] = 0;
-    const int other = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 15 && strstr(text, "status=1\n") &&
-                      !strstr(text, "src=screen\n");
-    close(fd);
-    return other;
 }
 
 /* nav.state: r, or status=0 without one */
@@ -3357,22 +3335,6 @@ static int debug_interaction(long long now)
     return on;
 }
 
-/* first number in the file ('{"gear":2}'), -1 if none */
-static int car_value(const char* path)
-{
-    char text[64];
-    const int fd = open(path, O_RDONLY);
-    if (fd < 0)
-        return -1;
-    const ssize_t n = read(fd, text, sizeof(text) - 1);
-    close(fd);
-    text[n > 0 ? n : 0] = 0;
-    const char* d = text;
-    while (*d && (*d < '0' || *d > '9'))
-        ++d;
-    return *d ? atoi(d) : -1;
-}
-
 /* 2: reverse just engaged (for 1 s), 1: parking assistant on, 0: neither.
  * Our picture has to stop at once: the window server needs about 0.25 s of silence from our stream before the
  * camera's stream starts, otherwise it asserts when the camera closes and the head unit resets (DECODER.md). */
@@ -3891,6 +3853,15 @@ static uint8_t g_input[INPUT_SIZE];
 static uint8_t g_au[AU_SIZE + AV_INPUT_BUFFER_PADDING_SIZE];
 static size_t g_au_len;
 static int g_au_slices;
+static long g_au_mark;   /* 1 + where a marked access unit starts in g_au (SN_MARK); -1: given, its AUD to drop */
+
+/* a key frame cp_screen read while the CarPlay page is hidden (SN_MARK up to its AUD) to the turn card reader alone;
+ * g_au keeps what came before it, as if it had not come */
+static void mark_out(void)
+{
+    sn_post(0, g_au + g_au_mark - 1, g_au_len - (size_t)(g_au_mark - 1));
+    g_au_len = (size_t)(g_au_mark - 1);
+}
 
 /* a NAL unit with its start code; a new access unit starts with AUD, SPS, PPS, SEI or types 14-18 after a slice, or
  * with a slice whose first_mb_in_slice is 0 (its first bit is 1) */
@@ -3902,12 +3873,30 @@ static void nal_unit(const uint8_t* nal, size_t len)
     const int type = nal[head] & 0x1f;
     if (type == 12)
         return;   /* filler */
+    const int mark = len == head + 1 && nal[head] == (uint8_t)SN_MARK[4];
+    if (g_au_mark > 0 && !mark && type != 9) {
+        if (g_au_len + len <= AU_SIZE) {
+            memcpy(g_au + g_au_len, nal, len);
+            g_au_len += len;
+        }
+        return;
+    }
+    if (g_au_mark > 0)
+        mark_out();
+    const long marked = g_au_mark;
+    g_au_mark = 0;
+    if (marked && type == 9)
+        return;
     const int slice = type == 1 || type == 5;
-    if (g_au_slices && ((type >= 6 && type <= 9) || (type >= 14 && type <= 18) ||
+    if (g_au_slices && ((type >= 6 && type <= 9) || (type >= 14 && type <= 18) || mark ||
                         (slice && len > head + 1 && (nal[head + 1] & 0x80)))) {
         decode(g_au, g_au_len);
         g_au_len = 0;
         g_au_slices = 0;
+    }
+    if (mark) {
+        g_au_mark = (long)g_au_len + 1;
+        return;
     }
     if (g_au_len + len > AU_SIZE) {
         say("input: access unit larger than %d bytes, dropped", AU_SIZE);
@@ -3927,6 +3916,7 @@ static int read_session(int fd)
     long start = -1;   /* the NAL unit being read */
     g_au_len = 0;
     g_au_slices = 0;
+    g_au_mark = 0;
     while (!g_quit) {
         if (!g_opt.bench) {
             window_policy();
@@ -3977,6 +3967,9 @@ static int read_session(int fd)
                 decode(g_au, g_au_len);
                 g_au_len = 0;
                 g_au_slices = 0;
+            } else if (h < fill && (g_input[h] & 0x1f) == 9 && g_au_mark > 0) {
+                mark_out();
+                g_au_mark = -1;
             }
             i += 2;
         }

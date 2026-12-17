@@ -6,6 +6,12 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Waze arrows while another iDrive page is on screen (host-tested, not driven):** Waze's arrow and distance keep
+  counting in the cluster and HUD while the radio or a menu is on screen (before, they went about 15 s after leaving
+  the CarPlay page). Only then, one key frame a second goes to the reader alone, marked in the decoder's stream: the
+  car's hardware decoder and the window never get it. It costs about 8-9 % of one CPU near a turn (a third of that
+  further out or with no route), only while the page is hidden with "Show Waze arrows" on; not under the reverse
+  camera or the parking assistant, not with `decoder.snreadback`, not while Apple or Google Maps guide.
 - **Wireless CarPlay, a still screen:** the picture is asked for again sooner, so one late answer no longer hides CarPlay
   for a moment ("Device connected").
 - **Wireless CarPlay, music with short drops:** a sound packet lost on the Wi-Fi is asked for again (AirPlay's own request);

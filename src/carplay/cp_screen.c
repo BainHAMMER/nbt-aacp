@@ -18,7 +18,10 @@
  * screen_last_message(): when the last message came; wireless, nothing for 10 s means the iPhone left (nbt_carplay.c).
  * Page not on screen (/fs/ram3/nbt-aa-hidden for 0.5 s, with NBT_AA_BG_FOCUS=1 from native_service, user 2026-11-25):
  * the frames are not decrypted and not written, so nbt_decoder decodes nothing. Back on screen a key frame is asked for
- * (every second until it comes) and the frames go to the FIFO again from it.
+ * (every second until it comes) and the frames go to the FIFO again from it. Except for the reader (its key frames
+ * above, without decoder.snreadback) while Apple / Google Maps do not guide and neither the reverse gear nor the
+ * parking assistant is on: then one key frame a second is asked for, decrypted and written marked (SN_MARK) for the
+ * reader alone; nbt_decoder's hardware decoder and window get nothing of it.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -191,8 +194,9 @@ static void* screen_thread(void* arg)
     unsigned char *body = 0, *plain = 0, *out = 0;
     unsigned cap = 0;
     unsigned long long counter = 0, bytes = 0, last_frames = 0;
-    long long last = ms_now(), first = 0, last_frame = ms_now(), asked = 0, reader_asked = 0;
+    long long last = ms_now(), first = 0, last_frame = ms_now(), asked = 0, reader_asked = 0, hidden_asked = 0;
     unsigned reader_keys = 0;
+    int hidden_read = 0;   /* the page hidden: key frames for the reader (it needs them, no readback, no other guide) */
     int heartbeats = 0;
     struct net_addr peer;
     int c = -1;
@@ -247,10 +251,12 @@ static void* screen_thread(void* arg)
         /* nbt_decoder's turn card and speed sign reader (decoder.screennav) needs key frames on the car's hardware
          * decoder (decoder.hw, boot.sh; not after decoder.hwfail) only when it cannot read the car's surface directly
          * (no decoder.snreadback, or decoder.snreadfail exists): one a second, and one at once when it has a new
-         * reading to confirm (reader.key, sn_gap_ms) */
-        if (!g_paused && (ms_now() - reader_asked >= 1000 ||
-                          (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0))) {
-            reader_asked = ms_now();
+         * reading to confirm (reader.key, sn_gap_ms). The page hidden: one a second, not while Apple / Google Maps
+         * guide (sn_other) or the camera can come */
+        if (g_paused ? ms_now() - hidden_asked >= 1000
+                     : ms_now() - reader_asked >= 1000 ||
+                           (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0)) {
+            *(g_paused ? &hidden_asked : &reader_asked) = ms_now();
             const int need_base =
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&
@@ -258,7 +264,12 @@ static void* screen_thread(void* arg)
                 access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0;
             const int rb_on = need_base && access(SN_READBACK_FLAG, F_OK) == 0;
             const int rb_fail = rb_on && access(SN_READBACK_FAIL_FILE, F_OK) == 0;
-            if (sn_cp_need_reader_keyframe(need_base, 0, need_base, 0, rb_on, rb_fail)) {
+            const int need = sn_cp_need_reader_keyframe(need_base, 0, need_base, 0, rb_on, rb_fail);
+            hidden_read = g_paused && need && !rb_on && !sn_other();
+            if (g_paused) {
+                if (hidden_read && !sn_cp_camera())
+                    airplay_key_frame();
+            } else if (need) {
                 if (!reader_keys++)
                     say("screen: a key frame every second for the turn card / speed sign reader");
                 airplay_key_frame();
@@ -276,7 +287,7 @@ static void* screen_thread(void* arg)
             continue;
         }
         last_frame = ms_now();
-        if (g_paused) {   /* not decrypted: only the nonce counter goes on */
+        if (g_paused && (!hidden_read || sn_cp_camera())) {   /* not decrypted: only the nonce counter goes on */
             if (size >= 16)
                 ++counter;
             continue;
@@ -296,6 +307,16 @@ static void* screen_thread(void* arg)
                 fn = size - 16;
             }
             on = annexb_convert(frame, fn, g_nal_len, out, cap * 2, &key);
+            if (g_paused) {   /* a key frame for the reader alone */
+                if (key && on) {
+                    fifo_write((const unsigned char*)SN_MARK, sizeof(SN_MARK) - 1);
+                    if (g_params_n)
+                        fifo_write(g_params, g_params_n);
+                    fifo_write(out, on);
+                    fifo_write(aud, sizeof(aud));
+                }
+                continue;
+            }
             if (g_wait_key && !key)
                 continue;
             if (g_wait_key) {
