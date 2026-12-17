@@ -1266,18 +1266,19 @@ public:
         if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
-    // the hold page's lines while the picture is off for BMW's camera (pdc_state.hpp, holdLinesOff): the status line, "Press
-    // OPTION for Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
+    // the hold page's lines while the picture is not up yet or off for BMW's camera (pdc_state.hpp, holdLinesOff): the
+    // status line, "Press OPTION for Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is
+    // left to showStep. Not before the page was opened once (lastFocusMs)
     void holdLines(bool session) {
         static bool off=false;
-        if(!app||stopping||holdLinesOff(off,session,holdFocused(),g_pdcActive,g_gear)==off)return;
+        if(!app||stopping||!lastFocusMs||holdLinesOff(session,holdFocused(),g_pdcActive,g_gear,now_ms()-lastFocusMs)==off)return;
         off=!off;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
         static const unsigned lines[]={kStatusLabel,848,849,987,989};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,off||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
-        plog(off?"hold page: its lines off while the camera may come, gear":"hold page: its lines back, gear",g_gear);
+        plog(off?"hold page: its lines off (a camera, or the picture comes first), gear":"hold page: its lines back, gear",g_gear);
     }
     // HMI thread, every 500 ms while one of our pages has the focus: status text, the settings' models. Those only while
     // a menu page has the focus (its focus refreshes them all, menuFocusBit): none is on the hold state, and with the
@@ -1622,6 +1623,7 @@ public:
             if(pdcOverOnOurFocus(g_pdcActive,g_gear,now_ms()-g_pdcOnMs))pdcTakenOff();
             unlink(kLeave);touch(kRequest);   // the phone for us now (gate-on: it waits for this)
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
+            e->holdLines(e->running);   // before the page's first frame
             e->holdView(e->running?"hold state: focus, full screen, picture shown":"hold state: focus, full screen, no session (status)");
             e->startPolling(50);
             unlink(kTuiKey);   // a key from before this focus does not count
@@ -1629,6 +1631,7 @@ public:
         }
         else {
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
+            if(g_holdLines.app)g_holdLines.app->post(&g_holdLines,0);   // off for the next time, after iDrive's own change
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
@@ -2857,8 +2860,9 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         }
         // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,
         // so the camera's picture never starts under ours (pdc_state.hpp, docs/DECODER.md "Reverse and the head unit
-        // reset"); PDCStatus 1 from the car follows and changes nothing more
-        if(parkDisplayOpening(macroApp,open,g_oeMacroApps[0])){
+        // reset"); PDCStatus 1 from the car follows and changes nothing more. The side view and night vision over our
+        // page count the same (pdc_state.hpp); no PDCStatus ends those: the close below or our page's focus does
+        if(cameraDisplayOpening(macroApp,open,g_oeMacroApps,g_oeMacroSavedHold!=0)){
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
         }
@@ -2884,6 +2888,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         pthread_mutex_unlock(&g_oeMu);
         if(holdId&&svcObj&&ctxOff>=0){
             g_pdcActive=false;
+            pdcFile(2);
             g_pdcFromAa=false;
             g_pdcBack=false;
             g_pdcReturnUntil=0;
