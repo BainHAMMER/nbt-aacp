@@ -1590,7 +1590,9 @@ int main(int argc, char** argv) {
         }
         if (!want && shown) {
             if (!bmw) {
-                printf("%9.3f [cluster] hide\n", nowMs() / 1000.0);
+                if (!haveNav) printf("%9.3f [cluster] hide: no nav.state\n", nowMs() / 1000.0);
+                else printf("%9.3f [cluster] hide: nav.state %ld s old, status %d, from the %s%s\n", nowMs() / 1000.0,
+                            (long)time(0) - n.mtime, n.status, n.screen ? "screen" : "phone", demo || aaRunning() ? "" : ", no session");
                 if (g_6wa) {
                     hide6wa(layout);
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
