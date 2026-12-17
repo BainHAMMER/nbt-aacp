@@ -889,10 +889,14 @@ std::vector<uint32_t> shield(bool autobahn, const std::string& number) {
     drawNumber(px, number, (x0 + x1) / 2, (y0 + y1) / 2, h, number.size() > 2 ? 2.6 : 3.0, ink);
     return px;
 }
-// speed limit sign (red ring, white disc, black number) into an existing top-line picture, centre x = cx
+// speed limit sign (red ring, white disc, black number) into an existing top-line picture, centre x = cx. The picture
+// is 44 px tall, so the sign cannot grow; its number can. The owner's photo (2026-12-17, 3.jpg) shows the 15 px tall
+// number's 2.8 px strokes eaten to 1.7 px by the bright disc: up to 99 now 18 px tall (as far as the disc allows)
+// with 3.4 px strokes (the digits just apart), the ring 4.4 px instead of 5.3; 100 and more stay as they were, the
+// disc has no room for more (docs/2026-12-17-simulator-fidelity-lanes-sign.md)
 const uint32_t kRed = 0xFFE01010;
 void speedSign(std::vector<uint32_t>& px, int cx, int limit) {
-    const double cy = 22, ro = 20.5, ri = 15.2;
+    const double cy = 22, ro = 21, ri = 16.6;
     for (int y = 0; y < kIconH; ++y)
         for (int x = cx - 22; x <= cx + 22; ++x) {
             const double d = sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy));
@@ -901,7 +905,7 @@ void speedSign(std::vector<uint32_t>& px, int cx, int limit) {
             if (d < ri + 0.5) blendPx(px, x, y, kWhite, ri + 0.5 - d);
         }
     char num[8]; snprintf(num, sizeof(num), "%d", limit);
-    drawNumber(px, num, cx, cy, strlen(num) > 2 ? 13 : 15, strlen(num) > 2 ? 2.4 : 2.8, kBlack);
+    drawNumber(px, num, cx, cy, strlen(num) > 2 ? 13 : 18, strlen(num) > 2 ? 2.4 : 3.4, kBlack);
 }
 // the phone map's alert (decoder.speedlimit): a yellow warning triangle with a red rim and a black "!", centre x = cx
 // (Rainer Tok's, discussion 56, 2026-12-14)
