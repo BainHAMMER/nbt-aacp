@@ -648,7 +648,9 @@ static void* stream_thread(void* arg)
     memset(&iphone, 0, sizeof(iphone));
     raise_priority_to(18);   /* above normal apps / video bursts, below the 21 SCHED_RR A2I writers */
     while (!s->closing && !g_stop) {
-        int n = net_recvfrom(s->data, p, sizeof(p), ro && ro_count ? 5 : 500, &from), again = 0;
+        /* a TEARDOWN waits for this receive (audio_stream_close), its answer and the iPhone's next SETUP too: at 500 ms
+         * the music after a call came that much later (car 2026-12-17) */
+        int n = net_recvfrom(s->data, p, sizeof(p), ro && ro_count ? 5 : 50, &from), again = 0;
         const long long now = ms_now();
         if (n > 0)
             iphone = from;

@@ -58,6 +58,8 @@ static unsigned g_packets = 120;
 static int g_answers;                 /* the iPhone answers requests; 2: each twice, the second copy stays unread */
 static unsigned g_sent, g_requests, g_wanted[64], g_wanted_n;
 static long long g_due;
+static int g_wired;
+static long long g_teardown_ms, g_teardown_at;   /* the TEARDOWN this long after the last packet (0: 1 s, unmeasured) */
 
 static int lost(unsigned seq) { return g_packets > 120 ? seq == 20 || seq == 650 : seq == 20 || seq == 50 || seq == 51 || seq == 90; }
 
@@ -130,7 +132,10 @@ int net_recvfrom(int s, void* b, int n, int t, struct net_addr* from)
         g_due += 23;
     }
     if (g_sent == g_packets) {
-        g_s[2].closing = g_clock > g_due + 1000;
+        if (!g_teardown_ms)
+            g_s[2].closing = g_clock > g_due + 1000;
+        else if (g_clock + t > (g_teardown_at = g_due - 23 + g_teardown_ms))
+            g_s[2].closing = 1;   /* came while this receive waited: seen when it returns */
         return g_clock += t, -2;
     }
     if (g_clock + t < g_due)
@@ -148,7 +153,7 @@ static void play(int answers)
     g_sent = g_requests = g_wanted_n = 0;
     g_due = g_clock + 23;
     g_rate = 44100;
-    g_opt.wireless = 1;
+    g_opt.wireless = !g_wired;
     free(g_q[Q_MEDIA].buf);
     memset(&g_q[Q_MEDIA], 0, sizeof(g_q[0]));
     q_init(&g_q[Q_MEDIA], "media", 44100 * 20, 0);
@@ -192,6 +197,16 @@ int main(void)
         wrong += q->buf[2 * i] != (i ? tone_at(i - 1) : 0);
     check(q->count == g_packets * 1024 && !wrong && !g_s[2].missing,
           "an old answer read at the next request, 630 packets later, is not played (car 2026-12-17)");
+    /* the TEARDOWN's answer, and the iPhone's next SETUP after it, wait until the stream is closed (car 2026-12-17:
+     * 500 ms after each TEARDOWN, the music after a call that much later) */
+    g_packets = 40;
+    g_teardown_ms = 5;
+    for (g_wired = 1; g_wired >= 0; --g_wired) {
+        play(1);
+        printf("      closed %lld ms after the TEARDOWN\n", g_clock - g_teardown_at);
+        check(g_clock - g_teardown_at <= 50, g_wired ? "a TEARDOWN 5 ms after the last packet: closed within 50 ms (wired)"
+                                                     : "... and over Wi-Fi");
+    }
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
