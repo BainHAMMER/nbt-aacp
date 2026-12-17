@@ -12,6 +12,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -207,16 +208,19 @@ struct Xar {
 
 // ---- one display's guidance, as BMW's view lays it out -------------------------------------------------------------
 // The view's direction arrow (its compass record's image for 0 degrees: Android Auto gives no heading), its manoeuvre
-// symbol (symbol type -> program, read from the record) and its lane row, each with its origin in its element's area.
+// symbol (symbol type -> program, read from the record), its lane row and its fixed picture (Graphic2D), each with its
+// origin in its element's area; a view has those of them its record lists.
 struct Display {
     bool ok, hud;                                  // hud: a 3xxx view (its circles 1 px wider, controller 0x850aacb)
+    int view;
     Model m;
-    int arrow; P arrowAt;                          // the compass image's group, its origin (the record's hotspot)
+    int arrow; P arrowAt;                          // the compass image's group (-1: none), its origin (the record's hotspot)
     P symbolAt;                                    // the symbol's origin: the middle of the record's rectangle
     std::vector<int> program, steps;               // per symbol type: its program, its N (outDir steps per turn)
     std::vector<std::vector<int> > programs;       // by number
     std::vector<int> lane; int laneX0, laneX1, laneY0;   // the lane record (289 i32) and its element's x0, x1, y0
-    Display() : ok(false), hud(false), arrow(0), laneX0(0), laneX1(0), laneY0(0) {}
+    int graphic; P graphicAt;                      // the Graphic2D's image (0: none), its origin: the element's p1 (inferred)
+    Display() : ok(false), hud(false), view(0), arrow(-1), arrowAt(), symbolAt(), laneX0(0), laneX1(0), laneY0(0), graphic(0), graphicAt() {}
 };
 // the models a view's images may come from, with their counts in BMW's build of the 2026-12-12 capture
 struct Expect { int model; size_t styles, paths, groups; };
@@ -224,23 +228,35 @@ const Expect kModels[] = { { 220002, 21, 334, 207 }, { 220001, 17, 353, 205 } };
 inline P pt(int v) { return carrow::mk((int16_t)(v & 0xFFFF), (int16_t)((unsigned)v >> 16)); }
 inline bool isImage(int ref, int model, const Model& m) { return (ref & 0xFFFFFF) == model && (unsigned)ref >> 24 < m.first.size(); }
 // a symbol program (FUN_081c604c): [opcode][condition mask][one operand per mask bit][operands]. 2202, 1202, 2111 and
-// 1111 use opcodes 0 (draw an image) and 5 (mirror) and the conditions 0x1, 0x4, 0x8 only: anything else is refused.
-inline bool program(const std::vector<int>& p, int model, const Model& m) {
-    size_t i = 0;
+// 1111 use opcodes 0 (draw an image) and 5 (mirror) and the conditions 0x1, 0x4, 0x8 only, and test d3 before any
+// mirror (symbol() does not mirror d3): anything else is refused. A program whose images are all in another model is
+// emptied, so it draws nothing: 2111 / 1111's 17 and 18 (types 28, 29, from a roundabout: BMW's FROMROUNDABOUT models),
+// which no phone's manoeuvre maps to (fromAa).
+inline bool program(std::vector<int>& p, int model, const Model& m) {
+    size_t i = 0, own = 0, other = 0;
+    bool mirror = false;
     while (i + 2 <= p.size()) {
         const int op = p[i]; const unsigned mask = (unsigned)p[i + 1];
-        if ((op != 0 && op != 5) || (mask & ~13u)) return false;
+        if ((op != 0 && op != 5) || (mask & ~13u) || (mirror && mask & 8)) return false;
+        mirror |= op == 5;
         i += 2 + (mask & 1) + (mask >> 2 & 1) + (mask >> 3 & 1);
-        if (op == 0 && (i >= p.size() || !isImage(p[i++], model, m))) return false;
+        if (op != 0) continue;
+        if (i >= p.size()) return false;
+        if ((p[i] & 0xFFFFFF) != model) ++other;
+        else if (isImage(p[i], model, m)) ++own;
+        else return false;
+        ++i;
     }
-    return !p.empty() && i == p.size();
+    if (p.empty() || i != p.size() || (own && other)) return false;
+    if (other) p.clear();
+    return true;
 }
 // The view V of GVDefault_GuidingDay.xar in the navigation folder bin (".../bin", BMW's viewer's directory), with the
 // model its images are in (GVDefault_ImageProperty.xar: model.filename.<number>, relative to bin). It must have a
-// compass, a symbol and a lane element, and all their images one model. Returns 0, or what is wrong.
+// compass, a symbol or a picture, and all their images and its lane row's one model. Returns 0, or what is wrong.
 inline const char* load(const std::string& bin, int view, Display& o) {
     o = Display();
-    o.hud = view / 1000 == 3;
+    o.hud = view / 1000 == 3; o.view = view;
     const std::string db = bin + "/gvStyleDB/";
     Xar man, day, ip;
     if (!readFile(db + "manifest.xar", man.d) || !man.ok()) return "manifest.xar";
@@ -256,18 +272,28 @@ inline const char* load(const std::string& bin, int view, Display& o) {
         if (v[i + 2] == 18) { cs = v[i + 4]; cp = pt(v[i]); }
         if (v[i + 2] == 20) { ss = v[i + 4]; sp = pt(v[i]); }
         if (v[i + 2] == 28) { ls = v[i + 4]; o.laneX0 = (int)pt(v[i]).x; o.laneY0 = (int)pt(v[i]).y; o.laneX1 = (int)pt(v[i + 1]).x; }
+        if (v[i + 2] == 4) { o.graphic = v[i + 4]; o.graphicAt = pt(v[i]); }   // Graphic2D: the style is the image
     }
-    if (!cs || !ss || !ls) return "view";
-    // compass (FUN_08207772): int 3 the hotspot; 24 entries of 6 ints from int 4: +3 image, +4 angle range (min in the
-    // high, max in the low signed 16 bits)
-    snprintf(key, sizeof(key), "guiding.styleRef%d.compass", cs);
-    const std::vector<int> c = day.ints(key);
-    int ref = -1;
-    for (size_t k = 0; k < 24 && c.size() >= 4 + 6 * 24 && ref == -1; ++k)
-        if ((int16_t)((unsigned)c[8 + 6 * k] >> 16) <= 0 && (int16_t)(c[8 + 6 * k] & 0xFFFF) >= 0) ref = c[7 + 6 * k];
-    if (ref == -1) return "compass";
-    o.arrow = (unsigned)ref >> 24;
-    o.arrowAt = carrow::mk(cp.x + pt(c[3]).x, cp.y + pt(c[3]).y);
+    if (!cs && !ss && !o.graphic) return "view";
+    // the image the model is known by: the compass's for 0 degrees, else the picture's, else the lane row's first
+    int ref = o.graphic;
+    std::vector<int> c;
+    if (cs) {   // compass (FUN_08207772): int 3 the hotspot; 24 entries of 6 ints from int 4: +3 image, +4 angle range (min
+                // in the high, max in the low signed 16 bits)
+        snprintf(key, sizeof(key), "guiding.styleRef%d.compass", cs);
+        c = day.ints(key);
+        for (size_t k = 0; k < 24 && c.size() >= 4 + 6 * 24 && !ref; ++k)
+            if ((int16_t)((unsigned)c[8 + 6 * k] >> 16) <= 0 && (int16_t)(c[8 + 6 * k] & 0xFFFF) >= 0) ref = c[7 + 6 * k];
+        if (!ref) return "compass";
+        o.arrow = (unsigned)ref >> 24;
+        o.arrowAt = carrow::mk(cp.x + pt(c[3]).x, cp.y + pt(c[3]).y);
+    }
+    if (ls) {
+        snprintf(key, sizeof(key), "guiding.styleRef%d.laneRecommendation", ls);
+        o.lane = day.ints(key);   // aligned left (0) or right (2) is BMW's rule too, used by none of its records: refused
+        if (o.lane.size() != 289 || (o.lane[8] & 0xF) == 0 || (o.lane[8] & 0xF) == 2) return "lane record";
+        for (int n = 2; n < 72 && !ref; ++n) if ((o.lane[1 + 4 * n] & 0xFFFF) == 2) ref = o.lane[2 + 4 * n];
+    }
     const int model = ref & 0xFFFFFF;
     size_t e = 0;
     while (e < sizeof(kModels) / sizeof(kModels[0]) && kModels[e].model != model) ++e;
@@ -277,14 +303,17 @@ inline const char* load(const std::string& bin, int view, Display& o) {
     const std::string rel = ip.str(key);
     if (rel.empty() || !readFile(bin + "/" + rel, x)) return "model file";
     if (const char* why = readXvp(x, kModels[e].styles, kModels[e].paths, kModels[e].groups, o.m)) return why;
-    if (!isImage(ref, model, o.m)) return "compass image";
+    if (!isImage(ref, model, o.m)) return "image";
+    if (o.graphic && !isImage(o.graphic, model, o.m)) return "picture";
     // symbols: ints 3, 4 the rectangle; 6.. typeToProgram (52, low 16 bits); 58.. stepsByType (low byte)
     snprintf(key, sizeof(key), "guiding.styleRef%d.symbols", ss);
     const std::vector<int> s = day.ints(key);
-    if (s.size() < 110) return "symbols";
-    const P r0 = pt(s[3]), r1 = pt(s[4]);
-    o.symbolAt = carrow::mk(r0.x + sp.x + ((int)(r1.x - r0.x) >> 1), r0.y + sp.y + ((int)(r1.y - r0.y) >> 1));
-    for (int t = 0; t < 52; ++t) {
+    if (ss && s.size() < 110) return "symbols";
+    if (ss) {
+        const P r0 = pt(s[3]), r1 = pt(s[4]);
+        o.symbolAt = carrow::mk(r0.x + sp.x + ((int)(r1.x - r0.x) >> 1), r0.y + sp.y + ((int)(r1.y - r0.y) >> 1));
+    }
+    for (int t = 0; t < 52 && ss; ++t) {
         const int p = s[6 + t] & 0xFFFF, n = s[58 + t] & 0xFF;
         if (n < 1 || n > 32) return "symbol steps";
         o.program.push_back(p); o.steps.push_back(n);
@@ -294,10 +323,7 @@ inline const char* load(const std::string& bin, int view, Display& o) {
         o.programs[p] = day.ints(key);
         if (!program(o.programs[p], model, o.m)) return "symbol program";
     }
-    snprintf(key, sizeof(key), "guiding.styleRef%d.laneRecommendation", ls);
-    o.lane = day.ints(key);   // aligned left (0) or right (2) is BMW's rule too, used by none of its records: refused
-    if (o.lane.size() != 289 || (o.lane[8] & 0xF) == 0 || (o.lane[8] & 0xF) == 2) return "lane record";
-    for (int n = 2; n < 72; ++n)                           // its images (kind 2), entries 2 .. 71
+    for (int n = 2; n < 72 && ls; ++n)                     // the lane row's images (kind 2), entries 2 .. 71
         if ((o.lane[1 + 4 * n] & 0xFFFF) == 2 && !isImage(o.lane[2 + 4 * n], model, o.m)) return "lane image";
     o.ok = true;
     return 0;
@@ -313,6 +339,7 @@ struct Item {
     uint8_t line;                    // a circle's 218 on a 6WA: its fill by the line table (0x85147dc)
     int size;                        // a stroke's 219 width, a circle's diameter
     std::vector<carrow::Pt> p;       // the points, a circle's centre
+    uint32_t rgba;                   // its colour in the model (a stroke's line, else its fill): the controller's category
 };
 typedef std::vector<Item> Items;
 // the controller's colour tables, by the style's 0xRRGGBBAA alone: fills to 21B (0x84ff83e), strokes to 218 (0x84ff62a)
@@ -383,7 +410,7 @@ inline void image(const Model& m, int g, P o, bool mirror, bool hud, Items& out)
             if (p.circle) {
                 if (m.fill[p.style] < 0) continue;
                 const carrow::Pt c = { (int)(16 * v[0].x) >> 4, (int)(16 * v[0].y) >> 4 };
-                it.kind = kCircle; it.colour = fillIndex(m.fill[p.style]); it.line = lineIndex(m.fill[p.style]);
+                it.kind = kCircle; it.colour = fillIndex(m.fill[p.style]); it.line = lineIndex(m.fill[p.style]); it.rgba = m.fill[p.style];
                 it.size = (((int)(16 * p.r) + 4) >> 3) + hud;
                 it.p.push_back(c); out.push_back(it);
                 continue;
@@ -391,16 +418,28 @@ inline void image(const Model& m, int g, P o, bool mirror, bool hud, Items& out)
             if (m.fill[p.style] >= 0) {
                 std::vector<P> f(1, v[0]);
                 if (v.size() > 1) filter(v, 0, v.size() - 1, f);
-                it.kind = kFill; it.colour = fillIndex(m.fill[p.style]); it.size = 0; it.p = pixels(f); out.push_back(it);
+                it.kind = kFill; it.colour = fillIndex(m.fill[p.style]); it.size = 0; it.p = pixels(f); it.rgba = m.fill[p.style];
+                out.push_back(it);
             }
             if (m.line[p.style] >= 0) {   // round half up (viewer 0x827752d)
                 it.kind = kStroke; it.colour = lineIndex(m.line[p.style]); it.size = (m.width[p.style] + 8) >> 4;
-                it.p = pixels(v); out.push_back(it);
+                it.p = pixels(v); it.rgba = m.line[p.style]; out.push_back(it);
             }
         }
     }
 }
-inline Items compass(const Display& s) { Items f; image(s.m, s.arrow, s.arrowAt, false, s.hud, f); return f; }
+inline Items compass(const Display& s) { Items f; if (s.arrow >= 0) image(s.m, s.arrow, s.arrowAt, false, s.hud, f); return f; }
+inline Items graphic(const Display& s) { Items f; if (s.graphic) image(s.m, (unsigned)s.graphic >> 24, s.graphicAt, false, s.hud, f); return f; }
+// BMW's controller's area for an item that is not the small symbol's (0x881ac24, 0x881ae5e, 0x881b17a; open points B):
+// the guiding arrow (true; 6WB / HUD 0x21 / 0x22, 6WA TF1_3 its "DecreasingArrow" pair) for white and 0x202020 fills,
+// 0x323232, white and 0x202020 circles, white and 0xC0C0C0 strokes, and 0xC0C0C0 fills and circles in the views x401 /
+// x402; else the guiding icon (0x1F / 0x20). Its lane colours (0xBCBCBC ...: the lane pair) are in no symbol or picture.
+inline bool guidingArrow(const Item& it, int view) {
+    const uint32_t c = it.rgba;
+    if (c == 0xC0C0C0FF) return it.kind == kStroke || view % 1000 == 401 || view % 1000 == 402;
+    if (it.kind == kStroke) return c == 0xFFFFFFFF;
+    return c == 0xFFFFFFFF || c == 0x202020FF || (it.kind == kCircle && c == 0x323232FF);
+}
 
 // ---- the manoeuvre symbol -------------------------------------------------------------------------------------------
 // Android Auto's manoeuvre (nav.state's type; CarPlay's are mapped onto it) -> BMW's symbol type and outDir: bit k = k
@@ -433,6 +472,21 @@ inline void fromAa(int aa, bool hasAngle, long long angle, int& type, unsigned& 
         default: type = 11; outDir = 0x01;                            // straight, depart, name change, ferry: FOLLOW
     }
 }
+// a roundabout's other exits (nav.state's exits, as CarPlay sends them: "90,180,270", each an angle like nav.state's)
+// as BMW's side streets d3: the bits outDir's rule gives each (spec 4.2: d3 uses outDir's bit positions); 0 for any
+// other manoeuvre, whose side streets no phone sends
+inline unsigned sideStreets(int aa, const std::string& exits) {
+    unsigned d3 = 0, bit;
+    int type;
+    for (size_t i = 0; i < exits.size(); ) {
+        fromAa(aa, true, atoll(exits.c_str() + i), type, bit);
+        if (type == 21 || type == 22) d3 |= bit;
+        const size_t e = exits.find(',', i);
+        if (e == std::string::npos) break;
+        i = e + 1;
+    }
+    return d3;
+}
 // a mirror turns outDir's bit k into bit N - k (FUN_08265994): 1 (straight on) stays, 0 becomes bit N - 1
 inline unsigned mirrored(unsigned v, int n) {
     if (v == 1) return 1;
@@ -440,9 +494,10 @@ inline unsigned mirrored(unsigned v, int n) {
     for (unsigned s = v >> 2; s; s >>= 1) r >>= 1;
     return r;
 }
-// the symbol's program run for the descriptor (FUN_081c604c, conditions FUN_081c98c4: all of one mask must hold). Side
-// streets (d3, d5) are unknown to Android Auto: 0, so their conditions never hold.
-inline Items symbol(const Display& s, int type, unsigned outDir) {
+// the symbol's program run for the descriptor (FUN_081c604c, conditions FUN_081c98c4: all of one mask must hold, its
+// operands low bit first: 0x1 outDir, 0x4 d5, 0x8 d3). Passed side streets (d5) are unknown to a phone: 0, so their
+// conditions never hold; side streets d3 come from a roundabout's exit list (sideStreets), else 0.
+inline Items symbol(const Display& s, int type, unsigned outDir, unsigned d3 = 0) {
     Items out;
     if (type < 0 || type >= (int)s.program.size()) return out;
     const std::vector<int>& p = s.programs[s.program[type]];
@@ -452,13 +507,40 @@ inline Items symbol(const Display& s, int type, unsigned outDir) {
         bool hold = true;
         i += 2;
         for (unsigned b = 1; b <= 8; b <<= 1)
-            if (mask & b && (b != 1 || !(outDir & (unsigned)p[i]))) hold = false;
-        i += (mask & 1) + (mask >> 2 & 1) + (mask >> 3 & 1);
+            if (mask & b && !((b == 1 ? outDir : b == 8 ? d3 : 0) & (unsigned)p[i++])) hold = false;
         if (hold && op == 5) { mirror = !mirror; outDir = mirrored(outDir, s.steps[type]); }
         if (hold && op == 0) image(s.m, (unsigned)p[i] >> 24, s.symbolAt, mirror, s.hud, out);
         if (op == 0) ++i;
     }
     return out;
+}
+
+// ---- when BMW shows which view ---------------------------------------------------------------------------------------
+// BMW's phase of a manoeuvre dist m ahead (NavigationEngine's MANPHASE_, names at file 0x57f117: 0 unknown, 1 follow,
+// 2 prepare, 3 main, 4 now). Its driving recommendation points (builder 0x8575628) start PREPARE at refPos - d1, MAIN
+// at refPos - d3 and NOW at refPos - d7, each d a cell of BMW's distance table picked by the road's country, speed,
+// class and a map attribute (0x856bafc, 0x856f718), none of which a phone gives; nor does this process know the car's
+// speed. So the cells are table 0x872ca20's (not US / CA, road speed up to 75 km/h), rows 1 to 3 x columns 1 to 3,
+// most of a city's roads (the choice is inferred: docs, near views section 4). All of BMW's distances the plug-in uses:
+const int kPrepareM = 700;     // d1: 7000 dm in all nine cells
+const int kMainM = 320;        // d3: 3200 dm in all nine: the near view, the bar's range, the HUD's step 3
+const int kNowM = 60;          // d7: 600 dm in five of the nine (500 in three, 400 in one)
+const int kArrivedM = 25;      // a destination's d7: 250 dm (0x85766e2, the value at 0x872cf54)
+const int kArrivedMs = 7000;   // how long BMW's controller shows the destination reached (DRA): its timer (0x849e824)
+inline int phase(long long dist, bool destination) {
+    if (dist < 0) return 0;
+    return dist <= (destination ? kArrivedM : kNowM) ? 4 : dist <= kMainM ? 3 : dist <= kPrepareM ? 2 : 1;
+}
+// BMW's view for a manoeuvre of symbol type (fromAa) in a phase (controller 0x849ccdc): the far view (RDA 2201, 3201,
+// 1201) before MAIN; from MAIN the big symbol (LG 2401, 3401, 1401) for roundabouts, forks and motorway exits (engine
+// actions 5, 6, 0xA, 0x10), the U-turn view (UTA 2204, 3204, 1204) for U-turns (3, 4). A destination keeps the far view
+// (0x12: RDA only) until reached (DRA, nbt_cluster). A plain turn keeps the far view too: BMW draws its map's
+// intersection there (HG 2402), which no phone sends; the owner may choose LG's turn picture (program 5) here instead.
+enum { kFar, kLg, kUta, kDra };
+inline int viewOf(int type, int phase) {
+    if (phase < 3) return kFar;
+    if (type == 21 || type == 22 || type == 19 || type == 15 || type == 16) return kLg;
+    return type == 25 ? kUta : kFar;
 }
 
 // ---- the lane row (createLanes FUN_081c1912, window FUN_081be742, pitch FUN_081bdf72) ---------------------------------
@@ -475,7 +557,7 @@ inline Items lanes(const Display& s, const std::vector<bool>& take) {
     Items out;
     const std::vector<int>& L = s.lane;
     const size_t n0 = take.size();
-    if (!n0) return out;
+    if (!n0 || L.empty()) return out;
     const unsigned h3 = L[3], h4 = L[4], h8 = L[8];
     const int left = h4 & 0xFFFF, right = h4 >> 16, flags22 = h8 >> 16 & 0xFF;
     // items: divider, lane, divider, ..., divider; per lane: recommended, its flags (0x40 cut right, 0x80 cut left)
@@ -502,7 +584,7 @@ inline Items lanes(const Display& s, const std::vector<bool>& take) {
         std::vector<P> r;
         r.push_back(carrow::mk(x, y - top)); r.push_back(carrow::mk(x + w, y - top));
         r.push_back(carrow::mk(x + w, y + bottom)); r.push_back(carrow::mk(x, y + bottom));
-        Item it; it.kind = kFill; it.colour = fillIndex(L[7]); it.size = 0; it.p = pixels(r);
+        Item it; it.kind = kFill; it.colour = fillIndex(L[7]); it.size = 0; it.p = pixels(r); it.rgba = L[7];
         out.push_back(it);
     }
     for (size_t i = 0; i < n; ++i) {   // the lanes: the dots of a cut one, the triangle of a recommended one

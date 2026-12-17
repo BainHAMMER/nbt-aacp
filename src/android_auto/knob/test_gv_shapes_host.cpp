@@ -156,7 +156,13 @@ int main() {
     s.programs.resize(2);
     const int prog[] = { 0, 1, 0x80, 1 << 24 | 9, 5, 0, 0, 1, 0x80, 2 << 24 | 9 };
     s.programs[1].assign(prog, prog + 10);
-    check("program accepted for its model", gv::program(s.programs[1], 9, s.m) && !gv::program(s.programs[1], 8, s.m));
+    std::vector<int> other(s.programs[1]), mix(s.programs[1]);
+    mix[9] = 2 << 24 | 8;
+    check("program accepted for its model; all its images in another model: emptied (draws nothing); a mix refused",
+          gv::program(s.programs[1], 9, s.m) && gv::program(other, 8, s.m) && other.empty() && !gv::program(mix, 9, s.m));
+    const int late[] = { 5, 0, 0, 8, 1, 1 << 24 | 9 };   // a side-street test after a mirror
+    std::vector<int> lateD3(late, late + 6);
+    check("program testing d3 after a mirror refused", !gv::program(lateD3, 9, s.m));
     gv::Items f = gv::symbol(s, 5, 0x80);
     check("program: right draws group 1 at the origin, a fill in 04",
           f.size() == 1 && f[0].kind == gv::kFill && f[0].colour == 4 && pts(f[0].p) == "11,21 13,21 13,23 11,23 11,21");
@@ -166,6 +172,17 @@ int main() {
     s.hud = true; f = gv::symbol(s, 5, 0x02); s.hud = false;
     check("circle on the HUD: 1 px wider", f.size() == 1 && f[0].size == 7);
     check("program: straight draws nothing", gv::symbol(s, 5, 0x01).empty() && gv::symbol(s, 99, 0x80).empty());
+    // type 6 runs program 2: if outDir & 0x01 and d3 & 0x02 draw group 1 (BMW's operands low mask bit first)
+    const int side[] = { 0, 9, 0x01, 0x02, 1 << 24 | 9 };
+    s.program[6] = 2; s.programs.resize(3); s.programs[2].assign(side, side + 5);
+    check("program: a side street (d3) drawn only when its bit is set",
+          gv::program(s.programs[2], 9, s.m) && gv::symbol(s, 6, 0x01, 0x02).size() == 1 && gv::symbol(s, 6, 0x01, 0x04).empty() &&
+          gv::symbol(s, 6, 0x01).empty() && gv::symbol(s, 6, 0x02, 0x02).empty());
+    s.graphic = 2 << 24 | 9; s.graphicAt = carrow::mk(4, 5);
+    f = gv::graphic(s);
+    check("picture (Graphic2D): its image at the element's p1", f.size() == 1 && f[0].kind == gv::kCircle && first(f, 0, 4, 5));
+    s.graphic = 0;
+    check("no picture, no compass: nothing", gv::graphic(s).empty() && gv::compass(s).empty());
     f.clear(); gv::image(s.m, 2, carrow::mk(10.9, -3.9), false, false, f);
     check("circle centre floored, not rounded (10.9 -> 10, -3.9 -> -4)", f.size() == 1 && first(f, 0, 10, -4));
     f.clear(); gv::image(s.m, 0, carrow::mk(0, 0), false, false, f);
@@ -200,6 +217,31 @@ int main() {
     gv::fromAa(34, true, 90, t, o); check("AA roundabout counter-clockwise, exit at 90", t == 21 && o == 1u << 9);
     gv::fromAa(32, true, 90, t, o); check("AA roundabout clockwise, exit at 90", t == 22 && o == 1u << 3);
     gv::fromAa(34, false, 0, t, o); check("AA roundabout without an angle: straight on", t == 21 && o == 1);
+    check("side streets: a roundabout's exits by the angle rule, none for other manoeuvres",
+          gv::sideStreets(34, "90,180,270") == (1u << 9 | 1u << 0 | 1u << 3) && gv::sideStreets(32, "90") == 1u << 3 &&
+          gv::sideStreets(34, "") == 0 && gv::sideStreets(7, "90,180") == 0);
+
+    // ---- BMW's phase and view (NavigationEngine's cells, the controller's view mask)
+    check("phase: prepare from 700 m, main from 320 m, now from 60 m, unknown without a distance",
+          gv::phase(701, false) == 1 && gv::phase(700, false) == 2 && gv::phase(321, false) == 2 && gv::phase(320, false) == 3 &&
+          gv::phase(61, false) == 3 && gv::phase(60, false) == 4 && gv::phase(0, false) == 4 && gv::phase(-1, false) == 0);
+    check("phase of a destination: now from 25 m", gv::phase(26, true) == 3 && gv::phase(25, true) == 4);
+    check("view: far before main; big symbol for roundabouts, forks, exits; U-turn view; turns, straight and the "
+          "destination stay far", gv::viewOf(21, 2) == gv::kFar && gv::viewOf(21, 3) == gv::kLg && gv::viewOf(22, 4) == gv::kLg &&
+          gv::viewOf(19, 3) == gv::kLg && gv::viewOf(15, 3) == gv::kLg && gv::viewOf(16, 3) == gv::kLg && gv::viewOf(25, 3) == gv::kUta &&
+          gv::viewOf(13, 4) == gv::kFar && gv::viewOf(11, 3) == gv::kFar && gv::viewOf(3, 4) == gv::kFar);
+    gv::Item it; it.kind = gv::kFill; it.rgba = 0xC0C0C0FF;
+    bool lg = gv::guidingArrow(it, 2401), far = gv::guidingArrow(it, 2204);
+    it.kind = gv::kStroke;
+    const bool stroke = gv::guidingArrow(it, 2204);
+    it.kind = gv::kCircle; it.rgba = 0x323232FF;
+    const bool disc = gv::guidingArrow(it, 2201);
+    it.kind = gv::kFill;
+    const bool fill32 = gv::guidingArrow(it, 2401);
+    it.rgba = 0x202020FF; lg = lg && gv::guidingArrow(it, 2204);
+    it.rgba = 0xE12237FF; far = far || gv::guidingArrow(it, 2401);
+    check("category: 0xC0C0C0 fills in x401 and its strokes anywhere, white / 0x202020 fills, 0x323232 circles are the "
+          "guiding arrow; the rest the icon", lg && !far && stroke && disc && !fill32);
 
     // ---- the lane row in an element 0..200: pitch 20..40, margins 2 / 3, centred, borders, window of 8
     s.lane.assign(289, 0);
