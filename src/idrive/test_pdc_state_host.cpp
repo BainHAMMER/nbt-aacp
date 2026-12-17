@@ -1,7 +1,7 @@
 // Host test of pdc_state.hpp with the event order of the car log of 2026-12-13 (F10, two reverses in one drive):
 //   g++ -Wall -Wextra -Isrc/idrive src/idrive/test_pdc_state_host.cpp && ./a.out
 // The model below is the plugin's use of it: the picture hidden by the park display's opening, PDCStatus 1 / 2, the
-// decoder's own rule (gear R hides at once), and our page getting the focus.
+// decoder's own rule (gear R hides at once), our page getting the focus, and the hold page's lines.
 #include <stdio.h>
 #include "pdc_state.hpp"
 
@@ -24,13 +24,25 @@ struct Car {
     int gear;
     bool hidden;           // picture hidden / keys not forwarded
     long long hiddenAt;
+    bool linesFix;         // the hold page's lines go while the camera may come (2026-12-17)
+    bool session;          // a CarPlay / Android Auto session runs
+    bool linesOff;         // the hold page's lines are off
     explicit Car(bool fixed)
         : early(fixed), focusEnds(fixed), pollEnds(fixed), focused(false), on(false), onMs(0), gear(-1), hidden(false),
-          hiddenAt(-1) {}
+          hiddenAt(-1), linesFix(fixed), session(true), linesOff(false) {}
     void hide(long long t) { if (!hidden) { hidden = true; hiddenAt = t; } }
     void pdcOn(long long t) { if (!on) onMs = t; on = true; hide(t); }
-    void gearIs(long long t, int g) { if (g >= 0) gear = g; if (g == kGearReverse) hide(t); }   // nbt_decoder: R hides at once
-    void display(long long t, int app, bool open) { if (early && parkDisplayOpening(app, open)) pdcOn(t); }
+    void lines() { if (linesFix) linesOff = holdLinesOff(linesOff, session, focused, on, gear); }   // Entry::holdLines
+    void gearIs(long long t, int g)   // nbt_decoder: R hides at once; onGear posts the lines' change
+    {
+        if (g >= 0) gear = g;
+        if (g == kGearReverse) { hide(t); lines(); }
+    }
+    void display(long long t, int app, bool open)   // the hook: the lines after iDrive's own call
+    {
+        if (early && parkDisplayOpening(app, open)) pdcOn(t);
+        lines();
+    }
     void pdc(long long t, int st) { if (st == 1) pdcOn(t); else if (st == 2) on = false; }
     void focus(long long t)
     {
@@ -45,6 +57,7 @@ struct Car {
     {
         if (pollEnds && pdcOverInFront(on, focused, gear, t - onMs))
             on = hidden = false;
+        lines();
     }
 };
 
@@ -156,6 +169,75 @@ int main()
         c.gearIs(100, 5);
         c.focus(200);
         check(!c.on && !c.hidden, "no parking assistant: focus shows the picture");
+    }
+
+    // The hold page's lines (2026-12-17). Car 2026-12-16, plugin log 422.085 ff.: our page in front with the picture, P,
+    // N, R without the park display; nbt_decoder hid the picture 424.534 to 425.537 and the system log has no camera
+    // window then: "Device connected" was what showed for that second (the flash at R)
+    long long hiddenAt[2];
+    for (int fixed = 0; fixed <= 1; ++fixed) {
+        Car c(true);
+        c.linesFix = fixed != 0;
+        c.gearIs(412030, 3);
+        c.focus(422085);
+        c.gearIs(424030, 1);
+        c.gearIs(424531, kGearReverse);
+        hiddenAt[fixed] = c.hiddenAt;
+        if (!fixed) {
+            check(!c.linesOff, "R, our page in front, code before: its lines over the second without the picture");
+            continue;
+        }
+        const bool atR = c.linesOff;
+        c.poll(424781);
+        const bool inR = c.linesOff;
+        c.gearIs(428881, 1);
+        c.poll(429131);
+        check(atR && inR && !c.linesOff, "R, our page in front: its lines go with R, stay while R, back at the poll after");
+    }
+    check(hiddenAt[0] == 424531 && hiddenAt[1] == 424531, "the picture goes at R as before: the lines change nothing in it");
+    {   // first reverse, plugin log 401.789 ff.: the park display opens with our page in front (picture off 401.953, BMW's
+        // camera window visible only at 00:06:43 in the system log), R, BACK in R (405.966), N (411.175)
+        Car c(true);
+        c.focus(400000);
+        c.gearIs(401789, 1);
+        c.display(401934, 10, true);
+        const bool atDisplay = c.linesOff && c.hiddenAt == 401934;
+        c.blur();
+        c.pdc(402022, 1);
+        c.gearIs(402283, kGearReverse);
+        c.focus(405966);
+        c.poll(406216);
+        const bool backInR = c.linesOff;
+        c.gearIs(411175, 1);
+        c.poll(411216);
+        check(atDisplay && backInR && !c.linesOff && !c.hidden,
+              "park display opening: the lines go with the picture, stay with BACK in R, back with the picture at N");
+    }
+    {   // later reverse from D (plugin log of 2026-12-15, 2938.183 ff.): R first, the display 37 ms later
+        Car c(true);
+        c.focus(2900000);
+        c.gearIs(2937000, 5);
+        c.gearIs(2938183, kGearReverse);
+        const bool atR = c.linesOff;
+        c.display(2938220, 10, true);
+        c.blur();
+        check(atR && c.linesOff, "R from D: the lines go with R, the display changes nothing more");
+    }
+    {   // no session: no picture to lose, the page ("Connect phone via USB") stays as it is
+        Car c(true);
+        c.session = false;
+        c.focus(100);
+        c.gearIs(200, kGearReverse);
+        c.display(230, 10, true);
+        c.poll(450);
+        check(!c.linesOff, "no session: R and the park display leave the hold page's lines");
+    }
+    {   // another page in front at R: ours is not what shows, its lines are left
+        Car c(true);
+        c.gearIs(100, 5);
+        c.gearIs(200, kGearReverse);
+        c.poll(450);
+        check(!c.linesOff, "our page not in front at R: its lines are left");
     }
 
     printf("%d checks, %d failed\n", g_checks, g_fail);

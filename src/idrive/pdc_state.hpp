@@ -1,5 +1,5 @@
-// The parking assistant over CarPlay / Android Auto: when its display is coming and when it is over
-// (aa_entry_plugin.cpp; host test test_pdc_state_host.cpp).
+// The parking assistant over CarPlay / Android Auto: when its display is coming, when it is over, and the hold page's
+// lines meanwhile (aa_entry_plugin.cpp; host test test_pdc_state_host.cpp).
 //
 // Car 2026-12-13 (F10, 6WB, two reverses in one drive, plugin log):
 // - first reverse: iDrive opened the park display (activateMacroApplication(app=10, open=1)) 0.37 s BEFORE CDS
@@ -55,6 +55,16 @@ inline bool pdcOverOnOurFocus(bool pdcOn, int gear, long long msSinceOn)
 inline bool pdcOverInFront(bool pdcOn, bool ourPageFocused, int gear, long long msSinceOn)
 {
     return ourPageFocused && pdcOverOnOurFocus(pdcOn, gear, msSinceOn);
+}
+
+// The hold page's lines (user 2026-12-17: at R "Device connected" flashed for a second before the camera or CarPlay).
+// nbt_decoder takes the picture off at R for 1 s and while the parking assistant is on, well before BMW's camera is up
+// (docs/DECODER.md), and what is left on the screen is the hold page. Car 2026-12-16: R at 424.531 without the camera,
+// picture off 424.534 to 425.537 over the hold page. So with a session its lines go while R or the parking assistant
+// lasts: taken off only with our page in front (the page has been opened, it is what shows), back when neither.
+inline bool holdLinesOff(bool linesOff, bool session, bool ourPageFocused, bool pdcOn, int gear)
+{
+    return session && (pdcOn || gear == kGearReverse) && (linesOff || ourPageFocused);
 }
 
 #endif

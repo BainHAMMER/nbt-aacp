@@ -736,11 +736,17 @@ void vehicleFile(){
     const int fd=open("/fs/ram3/nbt-aa-vehicle.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd>=0){write(fd,b,n);close(fd);rename("/fs/ram3/nbt-aa-vehicle.new","/fs/ram3/nbt-aa-vehicle");}
 }
+// R: the hold page's lines go at once (Entry::holdLines; TargetPoll's 250 ms would leave them up to a quarter of the
+// second nbt_decoder hides the picture for), posted from here as OeStart is from the load thread
+class HoldLines : public bmw::Runnable { public: bmw::PluginApp* app; void run(); };
+HoldLines g_holdLines;
 bool onGear(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("driving.gear","/fs/ram3/nbt-aa-gear",v);
     char text[160];cdsText(v,text,sizeof(text));
+    const int was=g_gear;
     const int g=carNumber(text);
     if(g>=0)g_gear=g;
+    if(g==kGearReverse&&was!=kGearReverse&&g_holdLines.app)g_holdLines.app->post(&g_holdLines,0);
     if(g_gpsOn){vfeed::gear(g_vehicle,g,now_ms());vehicleFile();}
     return true;
 }
@@ -1252,6 +1258,19 @@ public:
         if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
+    // the hold page's lines while the picture is off for BMW's camera (pdc_state.hpp, holdLinesOff): the status line, "Press
+    // OPTION for Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
+    void holdLines(bool session) {
+        static bool off=false;
+        if(!app||stopping||holdLinesOff(off,session,holdFocused(),g_pdcActive,g_gear)==off)return;
+        off=!off;
+        static bmw::Parcel* yes=new bmw::Parcel(true);
+        static bmw::Parcel* no=new bmw::Parcel(false);
+        static const unsigned lines[]={kStatusLabel,848,849,987,989};
+        for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
+            app->setProperty(lines[i],kPropVisible,off||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
+        plog(off?"hold page: its lines off while the camera may come, gear":"hold page: its lines back, gear",g_gear);
+    }
     // HMI thread, every 500 ms while one of our pages has the focus: status text, the settings' models. Those only while
     // a menu page has the focus (its focus refreshes them all, menuFocusBit): none is on the hold state, and with the
     // picture on screen they cost about 30 file look-ups every 500 ms on this thread (emulator 2026-12-12)
@@ -1756,6 +1775,7 @@ void TargetPoll::run() {
     oeProcessLeaveBack(e);
     bool running=false;
     readStatus(&running);
+    e->holdLines(running);
     oeSyncRowLabel(g_phoneKind);
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
@@ -2088,6 +2108,7 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
 }
 
 Entry entry;
+void HoldLines::run() { entry.holdLines(entry.running); }
 bool created=false;
 
 // --- Online Entertainment (OE) service takeover -----------------------------------------------------------------------
@@ -2835,6 +2856,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         }
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
+        entry.holdLines(entry.running);   // after iDrive's own call, so the camera's way is not held up by it
         return;
     }
     const bool returnToHold=(g_oeMacroSavedHold!=0);
@@ -3427,7 +3449,7 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     plog("app start at create",app->start()?1:0);
     app->post(&g_oeStart,200);   // run OE takeover off the plugin-load thread so HmiMain3D & boot.sh start without delay
     entry.target.active=true;app->post(&entry.target,5000);   // show requests (Start at boot) before the page is opened
-    g_cds.registered=false;g_cds.app=app;app->post(&g_cds,3000);
+    g_cds.registered=false;g_cds.app=app;g_holdLines.app=app;app->post(&g_cds,3000);
     {
         pthread_attr_t at; pthread_t th;
         pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
@@ -3448,7 +3470,7 @@ void destroy(bmw::IPluginApp* p) {
     touch(kHidden);
     touch(kHmiDown);
     g_cds.unsubscribe();
-    g_cds.app=0;
+    g_cds.app=0;g_holdLines.app=0;
     entry.checker.e=0;entry.verifier.e=0;entry.redirectCheck.e=0;entry.keyWatch.e=0;
     entry.backAdvanced.app=0;entry.backAbout.app=0;entry.backDr.app=0;entry.target.active=false;entry.target.app=0;g_sysApp=0;
     bmw::PluginApp* app=reinterpret_cast<bmw::PluginApp*>(p);
