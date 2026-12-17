@@ -367,6 +367,8 @@ static int g_stick_present; /* find_phone saw the stick */
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
  * no phone, no board, no stick. WIFI_ONBOARD_OFF: not used */
 #define WIFI_ONBOARD_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off"
+/* seconds without anything usable on USB at the start before it is used (0 to 60; without the file 0) */
+#define WIFI_ONBOARD_WAIT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.wait"
 static int g_onboard;       /* it is the local wireless mode's access point now (else the stick) */
 static int g_local_wifi;    /* nbt_wifi and nbt_iapgate are there and CarPlay mode is on */
 
@@ -963,7 +965,7 @@ static void local_wifi_down(Child* wifi, Child* gate, const char* why)
     unlink(WIFI_SOCKET);
 }
 
-/* the head unit has a Wi-Fi module of its own: nbt_wifi looks (uaputl, uap0). Not found: again every 30 s in the first 5
+/* the head unit has a Wi-Fi module of its own: nbt_wifi looks (uaputl, uap0). Not found: again every 2 s in the first 5
  * minutes (its driver may come up later than we do), then no more */
 static int onboard_there(void)
 {
@@ -982,19 +984,38 @@ static int onboard_there(void)
         end(&c);
         if (there || !next)
             printf("[native] local wireless: the head unit's own Wi-Fi module: %s\n", there ? "found" : "not there (yet)");
-        next = ms() + 30000;
+        next = ms() + 2000;
     }
     return there;
 }
 
+static long long onboard_wait(void)
+{
+    static long long w = -1;
+    if (w < 0) {
+        int s = 0;
+        FILE* f = fopen(WIFI_ONBOARD_WAIT, "r");
+        if (f) {
+            if (fscanf(f, "%d", &s) != 1 || s < 0 || s > 60)
+                s = 0;
+            fclose(f);
+        }
+        printf("[native] local wireless: the own Wi-Fi module after %d s without a phone, board or stick\n", s);
+        w = s * 1000LL;
+    }
+    return w;
+}
+
 /* after find_phone: 1 = there is an access point for the local wireless mode, g_onboard says which. The own module only when
- * nothing usable has been plugged in for 10 s (a phone is away for a moment after our USB reset; at the start of the car
- * the USB devices come one after the other) */
+ * nothing usable has been plugged in for 10 s (a phone is away for a moment after our USB reset); at the start, as long as
+ * nothing was on USB yet, at once (WIFI_ONBOARD_WAIT: later) */
 static int local_source(int type)
 {
     static long long quiet;
+    static int seen;   /* something was on USB: always 10 s from then on (it may only be away for a moment) */
     if (type || g_phone_present || g_stick_present) {
         quiet = 0;
+        seen = 1;
         if (type || !g_stick_present)
             return 0;
         g_onboard = 0;
@@ -1002,7 +1023,7 @@ static int local_source(int type)
     }
     if (!quiet)
         quiet = ms();
-    if (ms() - quiet < 10000 || access(WIFI_ONBOARD_OFF, F_OK) == 0 || !onboard_there())
+    if (ms() - quiet < (seen ? 10000 : onboard_wait()) || access(WIFI_ONBOARD_OFF, F_OK) == 0 || !onboard_there())
         return 0;
     g_onboard = 1;
     return 1;

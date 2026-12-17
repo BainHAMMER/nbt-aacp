@@ -6,7 +6,7 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
-- **Wireless CarPlay over the head unit's own Wi-Fi module, no stick:** with no phone, board or stick on USB for 10 s, the
+- **Wireless CarPlay over the head unit's own Wi-Fi module, no stick:** with no phone, board or stick on USB, the
   module makes the access point (`nbt_wifi --onboard`, BMW's `uaputl`); everything after it is as with the stick. Works in
   the car. Off with `wifi-onboard.off` ([docs](docs/WIRELESS-LOCAL-WIFI.md)). The commands that bring the module's access
   point up are from Nunovaz9117.
