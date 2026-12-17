@@ -2662,8 +2662,27 @@ void setTrip(int& v, int x) { if (v != x) { v = x; g_tripDirty = true; } }
 // the cluster's "no value" as -1 ("--" on the box): JayJay3071/nbt-android-auto#146 showed 65533 km and 409.3 L/100km,
 // each 3 below its field's top (km 16 bit, hours and averages 12 bit: nbt_key.cpp); nbt_decoder only refused 4095
 int kombiVal(unsigned v, unsigned noValue) { return v >= noValue ? -1 : (int)v; }
+// Check control (car 2026-12-17: a parking notice at the first reverse after a start, its ID and time in no log): iDrive
+// gets the cluster's check-control messages on this FBlock too (HmiMain3D's CPxyKombiInterface: CNewCCMessage,
+// CActiveCCMessage, ...; their fkt not traced). Every E0/00 message other than the trip computer's goes to knob.log when
+// its op and bytes differ from the last of its fkt (the copies per receiver and the repeats do not), 300 lines a boot.
+uint32_t g_kombiLast[0x1000];
+unsigned g_kombiLines = 0;
 
 void onTripStatus(const nbt::most::View& m, void*) {
+    if ((m.fkt < 0x509 || m.fkt > 0x511) && g_kombiLines < 300) {
+        uint32_t h = 2166136261u ^ m.op;
+        for (size_t i = 0; i < m.len; ++i) h = (h ^ m.data[i]) * 16777619u;
+        if (h != g_kombiLast[m.fkt & 0xFFF]) {
+            g_kombiLast[m.fkt & 0xFFF] = h;
+            ++g_kombiLines;
+            char line[200];
+            int n = snprintf(line, sizeof(line), "[Kombi] %04X->%04X E0/00 fkt=%03X op=%X len=%u:", m.src, m.dst, m.fkt,
+                             m.op, (unsigned)m.len);
+            for (size_t i = 0; i < m.len && i < 40; ++i) n += snprintf(line + n, sizeof(line) - n, " %02x", m.data[i]);
+            printf("%s\n", line);
+        }
+    }
     if (m.src != 0x0101 || m.op != 0xC) return;
     pthread_mutex_lock(&g_tripMx);
     if (m.fkt == 0x509 && m.len >= 10) {
@@ -4043,7 +4062,7 @@ int main(int argc, char** argv) {
     g_auxOpensAa = wheelKey("NBT_AUX_OPENS_AA", 1) != 0 && !trace;
     g_pushLongMs = wheelKey("NBT_PUSH_LONG_MS", 700);
     g_trip = wheelKey("NBT_TRIP", 1) != 0 && !trace;
-    if (g_trip && !most.addRoute(0xE0, 0x00, nbt::most::kAny, 0xC, &onTripStatus, NULL))
+    if (g_trip && !most.addRoute(0xE0, 0x00, nbt::most::kAny, nbt::most::kAny, &onTripStatus, NULL))
         printf("[Knob] no room for the trip computer route\n");
     g_callPause = wheelKey("NBT_CALL_PAUSE", 1) != 0 && !trace;
     if (!most.addRoute(0xE5, 0x0F, 0xC06, 0xC, &onE5Periodic, NULL)) printf("[Knob] no room for the HMI address route\n");

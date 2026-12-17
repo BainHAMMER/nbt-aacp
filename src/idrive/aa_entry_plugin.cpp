@@ -1629,6 +1629,8 @@ public:
         HoldSlot* s=static_cast<HoldSlot*>(self); Entry* e=s->e;
         bool visible=false;p.readBool(visible);
         if(visible)e->visibleMask|=1u<<s->idx; else e->visibleMask&=~(1u<<s->idx);
+        // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
+        plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         return true;
     }
 };
