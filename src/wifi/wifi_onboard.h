@@ -16,7 +16,7 @@
 #define ONBOARD_ADDRESS "172.16.222.1"   /* the car's own stack on uap0; the phones are on nbt_carplay's 192.168.105.x */
 #define ONBOARD_CHANNEL 6                /* told to the iPhone when uaputl does not say which channel is used */
 
-int onboard_present(void);   /* 1: uaputl and uap0 are there */
+int onboard_present(void);   /* 1: uap0 has an address and the module answers (uaputl sys_cfg_channel names a channel) */
 /* the access point up (0, or -1 with a line in the log): its MAC address and channel */
 int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* channel);
 void onboard_stop(void);

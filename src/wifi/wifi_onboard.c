@@ -152,9 +152,9 @@ static int address(unsigned char mac[6])
 
 int onboard_present(void)
 {
-    char path[64];
+    char out[512];
     unsigned char mac[6];
-    return program("uaputl", path, sizeof(path)) && address(mac) == 0;
+    return address(mac) == 0 && RUN(0, "uaputl", "sys_cfg_channel") == 0 && onboard_channel(out);
 }
 
 static int bpf_open(void)
