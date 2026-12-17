@@ -4,10 +4,10 @@
  *   gcc -std=gnu99 -Wall -Wextra -Isrc/carplay src/carplay/test_iap2_nav_host.c -o test_nav
  *   mkdir -p /tmp/nbt-tests && ./test_nav        (exit 0 = every check passed)
  *
- * The off-ramps 8 / 22 / 23 become Android Auto's off-ramps (21 left, 22 right), not on-ramps; a U-turn turns to its
- * exit angle's side, else the driving side's (5202's 8: 1 = left-hand traffic); a ring in left-hand traffic is clockwise
+ * The off-ramps 8 / 22 / 23 become Android Auto's off-ramps (21 left, 22 right), not on-ramps; a U-turn turns to the
+ * driving side's (5202's 8: 1 = left-hand traffic), whatever its angle's sign; a ring in left-hand traffic is clockwise
  * (32) with nav.state's angle 180 + the iPhone's, and keeps its other roads. Right-hand traffic without the driving side
- * stays as it was.
+ * stays as it was. A slot used again by a later manoeuvre forgets the old one's angle and side.
  */
 #define NAV_STATE "/tmp/nbt-tests/iap2_nav.state"
 #include "cp_iap2.c"
@@ -48,6 +48,7 @@ long long wifi_link_lease_ms(void) { return 0; }
 static int g_failed, g_checks;
 static unsigned char g_msg[256];
 static unsigned g_len;
+static int g_fresh = 1;   /* 0: the next manoeuvre goes into the slot as the last one left it */
 
 static void add(unsigned id, const unsigned char* d, unsigned n) { g_len = prm(g_msg, g_len, id, d, n); }
 static void add16(unsigned id, int v) { unsigned char b[2]; put16(b, (unsigned)v & 0xffff); add(id, b, 2); }
@@ -59,7 +60,9 @@ static void check(const char* what, int type, int angle, int side, const char* k
     unsigned char b[4] = {1, 0, 0, 0};
     char got[512] = "", line[128];
     FILE* f;
-    memset(&g_man, 0, sizeof(g_man));   /* a fresh route */
+    if (g_fresh)
+        memset(&g_man, 0, sizeof(g_man));   /* a fresh route */
+    g_fresh = 1;
     g_len = 0;
     add16(1, 0);
     b[0] = (unsigned char)type;
@@ -113,11 +116,17 @@ int main(void)
     /* left-hand traffic: U-turn right, rings clockwise (180 + angle, cluster_arrows.hpp), other roads kept */
     check("U-turn, left-hand traffic", 4, 180, 1, "type", "12");
     check("U-turn, left-hand traffic, no angle", 4, NONE, 1, "type", "12");
-    check("U-turn when possible, angle to the right", 26, 170, NONE, "type", "12");
+    check("U-turn when possible, right-hand traffic, an angle to the right", 26, 170, NONE, "type", "11");
     check("ring exit 1 to the left, left-hand traffic", 28, -90, 1, "type", "32");
     check("ring exit 1 to the left, left-hand traffic: angle", 28, -90, 1, "angle", "90");
     check("ring exit 1 to the left, left-hand traffic: has_angle", 28, -90, 1, "has_angle", "1");
     check("ring exit 1 to the left, left-hand traffic: other roads", 28, -90, 1, "exits", "270,90");
+    /* the slot of a ring to the right in left-hand traffic, then a U-turn and an off-ramp that name neither */
+    g_fresh = 0;
+    check("U-turn in a used slot", 4, NONE, NONE, "type", "11");
+    check("ring exit to the left", 28, -90, 1, "type", "32");
+    g_fresh = 0;
+    check("off-ramp (8) in a used slot", 8, NONE, NONE, "type", "22");
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

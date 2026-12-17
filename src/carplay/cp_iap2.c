@@ -894,10 +894,10 @@ static char g_lanes[16][40];   /* per lane picture: "4h,1o,1o" as nbt_cluster re
  * 2026-11-25) */
 #define GUIDING (g_rg.state == 1 || g_rg.state == 6)
 
-/* iAP2 manoeuvre type -> Android Auto's (as nbt_cluster draws it). A U-turn or an off-ramp (8) turns to the side of its
- * exit angle, without one to the driving side's (iOS signs a U-turn's angle by it: luka-dev's MANEUVER_MAPPING.md); 22 /
- * 23 are the motorway off-ramps left / right (Apple's CarPlay guide: highwayOffRampLeft "Exit highway on left"); a ring
- * in left-hand traffic goes clockwise */
+/* iAP2 manoeuvre type -> Android Auto's (as nbt_cluster draws it). An off-ramp (8) turns to the side of its exit angle,
+ * without one to the driving side's; a U-turn to the driving side's (its angle is about +-180, the sign tells no side);
+ * 22 / 23 are the motorway off-ramps left / right (Apple's CarPlay guide: highwayOffRampLeft "Exit highway on left"); a
+ * ring in left-hand traffic goes clockwise */
 static int nav_type(unsigned t, int angle, int lht)
 {
     const int right = angle > 0 && angle <= 180 ? 1 : angle < 0 && angle >= -180 ? 0 : -1;
@@ -910,7 +910,7 @@ static int nav_type(unsigned t, int angle, int lht)
     case 50: return 6;                         /* slight right */
     case 13: return 3;                         /* keep left */
     case 14: return 4;                         /* keep right */
-    case 4: case 18: case 26: return (right < 0 ? lht : right) ? 12 : 11;   /* U-turn */
+    case 4: case 18: case 26: return lht ? 12 : 11;   /* U-turn */
     case 52: return 13;                        /* change of motorway to the left */
     case 53: return 14;                        /* ... to the right */
     case 22: return 21;                        /* off-ramp left */
@@ -965,6 +965,7 @@ static void manoeuvre(const unsigned char* p, unsigned n)
     const unsigned char* v = prm_find(p, n, 1, &l);
     if (!v || l < 2 || (i = get16(v)) >= 64)
         return;
+    g_man[i].angle = g_man[i].lht = 0;   /* the slot's last manoeuvre may have had them, this one may not */
     while (at + 4 <= n) {   /* every parameter 10 is another road of the junction; the one we came from is left out */
         const unsigned pl = get16(p + at);
         if (pl < 4 || at + pl > n)
