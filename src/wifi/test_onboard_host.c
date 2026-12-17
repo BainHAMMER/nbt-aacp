@@ -6,7 +6,8 @@
  *   gcc -std=gnu99 -Wall -Wextra -Isrc/wifi -I/tmp/qnx src/wifi/test_onboard_host.c -o test_onboard && ./test_onboard
  *
  * - "there" only when the module answers: a driver that ends every command in EIO (slog: mv8688uap_arm_command_func()
- *   /1705: END(EIO)) is not, though uaputl and uap0 exist.
+ *   /1705: END(EIO)) is not, though uaputl and uap0 exist;
+ * - no access point when its name or WPA2 could not be set (it would come up with the module's earlier security).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -163,9 +164,34 @@ static void test_present(void)
     check("not there: uaputl prints an error and ends with 0", onboard_present() == 0);
 }
 
+static void test_security(void)
+{
+    static const char* const SECURITY[] = {"sys_cfg_ssid", "sys_cfg_protocol", "sys_cfg_pwk_cipher", "sys_cfg_gwk_cipher",
+                                           "sys_cfg_wpa_passphrase"};
+    struct wifi_conf conf;
+    unsigned char mac[6];
+    unsigned channel, i;
+    char what[100];
+    memset(&conf, 0, sizeof(conf));
+    snprintf(conf.ssid, sizeof(conf.ssid), "test");
+    snprintf(conf.passphrase, sizeof(conf.passphrase), "test-passphrase");
+    for (i = 0; i < sizeof(SECURITY) / sizeof(SECURITY[0]); ++i) {
+        module(SECURITY[i], 1, GOOD);
+        snprintf(what, sizeof(what), "no access point: %s failed", SECURITY[i]);
+        check(what, onboard_start(&conf, mac, &channel) && !strstr(g_ran, "uaputl bss_start;"));
+    }
+    module("sys_cfg_rates_ext", 1, GOOD);
+    onboard_start(&conf, mac, &channel);
+    check("the access point all the same: only the rates failed", strstr(g_ran, "uaputl bss_start;") != 0);
+    module(0, 0, GOOD);
+    onboard_start(&conf, mac, &channel);   /* then no /dev/bpf here */
+    check("the access point: all set", strstr(g_ran, "uaputl bss_start;") != 0);
+}
+
 int main(void)
 {
     test_present();
+    test_security();
     printf("%d checks: %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

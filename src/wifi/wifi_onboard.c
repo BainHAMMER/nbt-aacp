@@ -206,11 +206,14 @@ int onboard_start(const struct wifi_conf* conf, unsigned char mac[6], unsigned* 
     onboard_stop();
     g_started = 1;
     RUN(0, "uaputl", "bss_stop");   /* fails when none runs */
-    bad += RUN(0, "uaputl", "sys_cfg_ssid", (char*)conf->ssid) != 0;
-    bad += RUN(0, "uaputl", "sys_cfg_protocol", "32") != 0;                 /* WPA2 */
-    bad += RUN(0, "uaputl", "sys_cfg_pwk_cipher", "32", "8") != 0;          /* CCMP */
-    bad += RUN(0, "uaputl", "sys_cfg_gwk_cipher", "8") != 0;
-    bad += RUN(1, "uaputl", "sys_cfg_wpa_passphrase", (char*)conf->passphrase) != 0;
+    if (RUN(0, "uaputl", "sys_cfg_ssid", (char*)conf->ssid) ||
+        RUN(0, "uaputl", "sys_cfg_protocol", "32") ||                       /* WPA2 */
+        RUN(0, "uaputl", "sys_cfg_pwk_cipher", "32", "8") ||                /* CCMP */
+        RUN(0, "uaputl", "sys_cfg_gwk_cipher", "8") ||
+        RUN(1, "uaputl", "sys_cfg_wpa_passphrase", (char*)conf->passphrase)) {
+        say("onboard: the name or WPA2 not set: no access point (it would have the module's earlier security)");
+        goto fail;
+    }
     bad += RUN(0, "uaputl", "sys_cfg_eapol_pwk_hsk", "1000", "3") != 0;
     bad += RUN(0, "uaputl", "sys_cfg_rates_ext", "rates", "0x82", "0x84", "0x0b", "0x16", "0x8c", "0x12", "0x98", "0x24",
                "0xb0", "0x48", "0x60", "0x6c") != 0;
