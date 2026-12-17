@@ -310,6 +310,7 @@ enum { kCircle = 0, kStroke = 2, kFill = 3 };
 struct Item {
     int kind;
     uint8_t colour;                  // a fill's or circle's 21B, a stroke's 218
+    uint8_t line;                    // a circle's 218 on a 6WA: its fill by the line table (0x85147dc)
     int size;                        // a stroke's 219 width, a circle's diameter
     std::vector<carrow::Pt> p;       // the points, a circle's centre
 };
@@ -382,7 +383,8 @@ inline void image(const Model& m, int g, P o, bool mirror, bool hud, Items& out)
             if (p.circle) {
                 if (m.fill[p.style] < 0) continue;
                 const carrow::Pt c = { (int)(16 * v[0].x) >> 4, (int)(16 * v[0].y) >> 4 };
-                it.kind = kCircle; it.colour = fillIndex(m.fill[p.style]); it.size = (((int)(16 * p.r) + 4) >> 3) + hud;
+                it.kind = kCircle; it.colour = fillIndex(m.fill[p.style]); it.line = lineIndex(m.fill[p.style]);
+                it.size = (((int)(16 * p.r) + 4) >> 3) + hud;
                 it.p.push_back(c); out.push_back(it);
                 continue;
             }
