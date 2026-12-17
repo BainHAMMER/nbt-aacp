@@ -4,7 +4,10 @@
 //     a section running past the file, other counts, an unknown command, a gradient;
 //   - a property archive: a key found by its hashed parts, an array and a string read, a missing key is empty;
 //   - the symbol program (draw, mirror, conditions on outDir), the mirror of outDir, Android Auto's manoeuvres;
-//   - the lane row: pitch, centring, dividers and borders, the window of 8 lanes with its cut edge.
+//   - the lane row: pitch, centring, dividers and borders, the window of 8 lanes with its cut edge, its background;
+//   - what goes out as BMW's controller sends it: circles as centre and diameter (+1 on the HUD), strokes with their
+//     width and line colour, fills filtered (Douglas-Peucker 0.5), points rounded up from 5/16 and repeats dropped,
+//     the colour tables.
 //   g++ -std=gnu++0x -Wall -Wextra -Isrc/android_auto/knob src/android_auto/knob/test_gv_shapes_host.cpp -o /tmp/tgv && /tmp/tgv
 #include "gv_shapes.hpp"
 
@@ -55,7 +58,7 @@ static W& cu(W& w, int c, int a, int b, int x, int y, int e, int f) {
     if (c == 4) w.put(a, 10).put(b, 10);
     return w.put(x, 10).put(y, 10).put(e, 10).put(f, 10);
 }
-// the model: styles light fill, stroke; paths square, cubic, circle; groups all, the square, the circle
+// the model: styles light fill, dark stroke 2 px; paths square, cubic (stroked), circle; groups all, the square, the circle
 static gv::Bytes model(int paint, int cmd) {
     std::vector<gv::Bytes> st, pa, gr;
     st.push_back(style(1, 0xC0C0C0, false)); st.push_back(style(paint, 0x101010, true));
@@ -63,7 +66,7 @@ static gv::Bytes model(int paint, int cmd) {
     W cv = pen(); mv(cv, 1, 0, 0); cu(cv, 4, 160, 0, 160, 0, 160, 0); cu(cv, 4, 160, 0, 160, 0, 160, 0); cv.put(0, 3);
     W ci = pen(); mv(ci, 1, 0, -48); cu(ci, 4, 26, 0, 22, 22, 0, 26); cu(ci, 4, 0, 26, -22, 22, -26, 0);
     cu(ci, 6, 0, 0, -48, -22, 0, -26); cu(ci, 6, 0, 0, 22, -48, 26, 0); ci.put(0, 3);
-    pa.push_back(path(0, 0, sq)); pa.push_back(path(0, 0, cv)); pa.push_back(path(0, 0x80, ci));
+    pa.push_back(path(0, 0, sq)); pa.push_back(path(1, 0, cv)); pa.push_back(path(0, 0x80, ci));
     gv::Bytes d((const uint8_t*)"4PVX", (const uint8_t*)"4PVX" + 4), s = section("LYTS", st), p = section("HTAP", pa), g((const uint8_t*)"UORG", (const uint8_t*)"UORG" + 4);
     u32(g, 3 + 9); u32(g, 3);
     const uint32_t rows[9] = { 0, 0, 3, 1000, 0, 1, 1001, 2, 1 };
@@ -74,7 +77,28 @@ static gv::Bytes model(int paint, int cmd) {
     return d;
 }
 static bool at(const std::vector<gv::P>& v, size_t i, double x, double y) { return i < v.size() && v[i].x == x && v[i].y == y; }
-static bool first(const gv::Fills& f, size_t i, int x, int y) { return i < f.size() && !f[i].p.empty() && f[i].p[0].x == x && f[i].p[0].y == y; }
+static bool first(const gv::Items& f, size_t i, int x, int y) { return i < f.size() && !f[i].p.empty() && f[i].p[0].x == x && f[i].p[0].y == y; }
+static std::string pts(const std::vector<carrow::Pt>& v) {
+    std::string s; char b[24];
+    for (size_t i = 0; i < v.size(); ++i) { snprintf(b, sizeof(b), "%s%d,%d", i ? " " : "", v[i].x, v[i].y); s += b; }
+    return s;
+}
+static std::string pts(const std::vector<gv::P>& v) {
+    std::string s; char b[40];
+    for (size_t i = 0; i < v.size(); ++i) { snprintf(b, sizeof(b), "%s%g,%g", i ? " " : "", v[i].x, v[i].y); s += b; }
+    return s;
+}
+static std::vector<gv::P> line(const double* xy, int n) {
+    std::vector<gv::P> v;
+    for (int i = 0; i < n; ++i) v.push_back(carrow::mk(xy[2 * i], xy[2 * i + 1]));
+    return v;
+}
+static std::string filtered(const double* xy, int n) {   // what BMW's fill filter keeps of the points
+    const std::vector<gv::P> v = line(xy, n);
+    std::vector<gv::P> o(1, v[0]);
+    gv::filter(v, 0, v.size() - 1, o);
+    return pts(o);
+}
 static std::string why(const gv::Bytes& d, size_t paths, size_t groups) { gv::Model m; const char* e = gv::readXvp(d, 2, paths, groups, m); return e ? e : ""; }
 
 int main() {
@@ -84,7 +108,8 @@ int main() {
     const char* e = gv::readXvp(d, 2, 3, 3, m);
     check("a valid model is read", e == 0);
     if (e) { printf("  %s\n", e); return 1; }
-    check("styles: the fill's colour, none for the stroke", m.fill[0] == 0xC0C0C0 && m.fill[1] == -1);
+    check("styles: the fill's colour; the stroke's colour and width", m.fill[0] == 0xC0C0C0FF && m.line[0] == -1 &&
+          m.fill[1] == -1 && m.line[1] == 0x101010FF && m.width[1] == 32);
     const std::vector<gv::P>& sq = m.paths[0].parts[0];
     check("square: 5 points, the zero-length line dropped", sq.size() == 5 && at(sq, 0, 1, 1) && at(sq, 1, 3, 1) && at(sq, 2, 3, 3) && at(sq, 3, 1, 3) && at(sq, 4, 1, 1));
     const std::vector<gv::P>& cv = m.paths[1].parts[0];
@@ -132,13 +157,37 @@ int main() {
     const int prog[] = { 0, 1, 0x80, 1 << 24 | 9, 5, 0, 0, 1, 0x80, 2 << 24 | 9 };
     s.programs[1].assign(prog, prog + 10);
     check("program accepted for its model", gv::program(s.programs[1], 9, s.m) && !gv::program(s.programs[1], 8, s.m));
-    gv::Fills f = gv::symbol(s, 5, 0x80);
-    check("program: right draws group 1 at the origin", f.size() == 1 && first(f, 0, 11, 21) && f[0].light && f[0].p.size() == 5);
+    gv::Items f = gv::symbol(s, 5, 0x80);
+    check("program: right draws group 1 at the origin, a fill in 04",
+          f.size() == 1 && f[0].kind == gv::kFill && f[0].colour == 4 && pts(f[0].p) == "11,21 13,21 13,23 11,23 11,21");
     f = gv::symbol(s, 5, 0x02);
-    bool round = f.size() == 1 && f[0].p.size() > 8 && first(f, 0, 7, 20);   // mirrored: its point at 0 degrees on the left
-    for (size_t i = 0; round && i < f[0].p.size(); ++i) round = fabs(hypot(f[0].p[i].x - 10, f[0].p[i].y - 20) - 3) < 0.71;
-    check("program: left draws group 2 mirrored, a circle of r 3 round the origin", round);
+    check("program: left draws group 2 mirrored: a circle, centre (10, 20), diameter 2 r = 6, in 04",
+          f.size() == 1 && f[0].kind == gv::kCircle && f[0].colour == 4 && first(f, 0, 10, 20) && f[0].size == 6);
+    s.hud = true; f = gv::symbol(s, 5, 0x02); s.hud = false;
+    check("circle on the HUD: 1 px wider", f.size() == 1 && f[0].size == 7);
     check("program: straight draws nothing", gv::symbol(s, 5, 0x01).empty() && gv::symbol(s, 99, 0x80).empty());
+    f.clear(); gv::image(s.m, 2, carrow::mk(10.9, -3.9), false, false, f);
+    check("circle centre floored, not rounded (10.9 -> 10, -3.9 -> -4)", f.size() == 1 && first(f, 0, 10, -4));
+    f.clear(); gv::image(s.m, 0, carrow::mk(0, 0), false, false, f);
+    check("group of all three: the square a fill, the cubic a stroke (218 0A, 219 2, unfiltered, its (0, 0) dropped), "
+          "then the circle", f.size() == 3 && f[0].kind == gv::kFill && pts(f[0].p) == "1,1 3,1 3,3 1,3 1,1" &&
+          f[1].kind == gv::kStroke && f[1].colour == 0x0A && f[1].size == 2 && pts(f[1].p) == "15,0 30,0 45,0 60,0" &&
+          f[2].kind == gv::kCircle);
+
+    // ---- points as the controller rounds them, the viewer's fill filter, the colour tables
+    check("rounding: trunc(16 v), floor, up from 5/16", gv::px(10.30) == 10 && gv::px(10.32) == 11 && gv::px(2.3125) == 3 &&
+          gv::px(2.3124) == 2 && gv::px(-0.4) == 0 && gv::px(-0.7) == 0 && gv::px(-0.75) == -1);
+    const double rep[] = { 0.1, 0.2, 3, 3, 3.2, 3.1, 5, 5 };
+    check("points: a repeat after rounding dropped, a first (0, 0) too", pts(gv::pixels(line(rep, 4))) == "3,3 5,5");
+    const double slim[] = { 0, 0, 5, 0.4, 10, 0 }, off[] = { 0, 0, 5, 0.5, 10, 0 }, ring[] = { 0, 0, 4, 0.3, 8, 0, 8, 8, 0, 8, 0, 0 };
+    check("filter: a point 0.4 px off the chord dropped, 0.5 kept", filtered(slim, 3) == "0,0 10,0" && filtered(off, 3) == "0,0 5,0.5 10,0");
+    check("filter: a closed ring split at its middle point", filtered(ring, 6) == "0,0 8,0 8,8 0,8 0,0");
+    check("fill colours", gv::fillIndex(0xC0C0C0FF) == 4 && gv::fillIndex(0xC2C2C2FF) == 4 && gv::fillIndex(0x101010FF) == 0x0A &&
+          gv::fillIndex(0x121212FF) == 0x0A && gv::fillIndex(0xB5B5B5FF) == 5 && gv::fillIndex(0xB7B7B7FF) == 7 &&
+          gv::fillIndex(0xE12237FF) == 2 && gv::fillIndex(0x5C1417FF) == 3 && gv::fillIndex(0x800000FF) == 8 &&
+          gv::fillIndex(0x0C0C0C00) == 8 && gv::fillIndex(0x123456FF) == 4);
+    check("line colours", gv::lineIndex(0xC0C0C0FF) == 4 && gv::lineIndex(0xC2C2C2FF) == 2 && gv::lineIndex(0x101010FF) == 0x0A &&
+          gv::lineIndex(0xE12237FF) == 2 && gv::lineIndex(0x5C1417FF) == 3 && gv::lineIndex(0) == 2);
     check("mirror of outDir, 8 steps", gv::mirrored(1, 8) == 1 && gv::mirrored(2, 8) == 0x80 && gv::mirrored(4, 8) == 0x40 &&
           gv::mirrored(8, 8) == 0x20 && gv::mirrored(0x80, 8) == 2 && gv::mirrored(0x40, 8) == 4);
     check("mirror of outDir, 12 steps", gv::mirrored(1 << 3, 12) == 1u << 9 && gv::mirrored(1 << 11, 12) == 2);
@@ -168,6 +217,11 @@ int main() {
     check("10 lanes: a window of 8, the right edge cut (dots, no border)",
           f.size() == 10 && first(f, 0, 16, 1) && first(f, 1, 176, 1) && first(f, 2, 2, 1) && first(f, 3, 28, 1) && first(f, 9, 172, 1));
     check("no lanes, nothing", gv::lanes(s, std::vector<bool>()).empty());
+    s.lane[5] = 40 << 16; s.lane[7] = (int)0x800000FF;
+    take.assign(3, false); take[1] = true;
+    f = gv::lanes(s, take);
+    check("the row's background first, in 08, as wide as the lanes, 0 to 40 high", f.size() == 6 && f[0].kind == gv::kFill &&
+          f[0].colour == 8 && pts(f[0].p) == "39,0 159,0 159,40 39,40" && first(f, 1, 100, 1));
 
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;

@@ -3,8 +3,9 @@
 // BMW's is in this repository: the reader, BMW's flattening and placement rules and the lane row's arithmetic are, and
 // a file that fails one of the checks is refused, so that nbt_cluster draws its own shapes instead.
 //
-// The FUN_ names are the functions of BMW's guidance viewer (NavigationGuidanceViewer_NV) each rule was read from; what
-// was only inferred says so where it is used.
+// The FUN_ names are the functions of BMW's guidance viewer (NavigationGuidanceViewer_NV) each rule was read from, the
+// 0x85.. / 0x88.. addresses those of its controller (NavNBTHighController, the same software as the car's), which turns
+// the viewer's shapes into the cluster's commands; what was only inferred says so where it is used.
 // No MOST, no globals: parsing and geometry only, so a PC can test it (test_gv_shapes_host.cpp).
 #pragma once
 #include "cluster_arrows.hpp"
@@ -49,7 +50,8 @@ struct Bits {
 // a path, flattened, in model pixels: polygons (one per move), or a circle (centre parts[0][0], radius r)
 struct Path { int style; bool circle; double r; std::vector<std::vector<P> > parts; };
 struct Model {
-    std::vector<long> fill;              // per style: its solid fill 0xRRGGBB, -1 = none (a stroke)
+    std::vector<long long> fill, line;   // per style: its fill's and its stroke's colour 0xRRGGBBAA, -1 = none
+    std::vector<int> width;              // per style: its stroke's width in 1/16 px
     std::vector<Path> paths;
     std::vector<int> first, count;       // per group (the index BMW's records use): its paths
 };
@@ -110,17 +112,20 @@ inline bool readPath(const Bytes& d, size_t at, size_t end, size_t styles, Path&
 // one style entry (FUN_082886d2): u1 fill, u1 stroke, u1 has id, u5, [u16 id], fill: paint + u1, stroke: paint + u16
 // width + u2 cap + u2 join + u16; paint (FUN_08288546): u4 type, u8 alpha, type 1 = solid u8 r g b. Gradients (3, 4)
 // occur in no model of BMW's: refused.
-inline bool readStyle(const Bytes& d, size_t at, size_t end, long& fill) {
+inline bool readStyle(const Bytes& d, size_t at, size_t end, long long& fill, long long& line, int& width) {
     Bits b(d, at, end);
     const bool hasFill = b.u(1) != 0, hasStroke = b.u(1) != 0;
     if (b.u(1)) b.u(16 + 5); else b.u(5);
-    fill = -1;
+    fill = line = -1; width = 0;
     for (int k = 0; k < 2; ++k) {
         if (!(k ? hasStroke : hasFill)) continue;
-        const unsigned type = b.u(4); b.u(8);
+        const unsigned type = b.u(4), alpha = b.u(8);
         if (type != 1) return false;
-        const long rgb = b.u(24);
-        if (k) b.u(16 + 2 + 2 + 16); else { fill = rgb; b.u(1); }
+        const long long rgba = (long long)b.u(24) << 8 | alpha;
+        if (!k) { fill = rgba; b.u(1); continue; }
+        line = rgba; width = b.u(16);
+        if (b.u(2) || b.u(2)) return false;   // cap, join: anything but 0 (none in BMW's models) adds cap items (0x8506296)
+        b.u(16);
     }
     return !b.bad;
 }
@@ -144,12 +149,12 @@ inline const char* readXvp(const Bytes& d, size_t styles, size_t paths, size_t g
     }
     if (sec[3] != d.size()) return "sections do not fill the file";
     if (n[0] != styles || n[1] != paths || n[2] != groups) return "counts (another build)";
-    m.fill.resize(n[0]); m.paths.resize(n[1]);
+    m.fill.resize(n[0]); m.line.resize(n[0]); m.width.resize(n[0]); m.paths.resize(n[1]);
     for (int k = 0; k < 2; ++k)
         for (size_t i = 0; i < n[k]; ++i) {
             const size_t at = sec[k] + (size_t)le32(d, sec[k] + 12 + 4 * i) * 4;
             if (at < sec[k] + 12 + 4 * n[k] || at >= sec[k + 1]) return "entry outside its section";
-            if (k ? !readPath(d, at, sec[k + 1], n[0], m.paths[i]) : !readStyle(d, at, sec[k + 1], m.fill[i]))
+            if (k ? !readPath(d, at, sec[k + 1], n[0], m.paths[i]) : !readStyle(d, at, sec[k + 1], m.fill[i], m.line[i], m.width[i]))
                 return k ? "path" : "style";
         }
     for (size_t i = 0; i < n[2]; ++i) {
@@ -204,14 +209,14 @@ struct Xar {
 // The view's direction arrow (its compass record's image for 0 degrees: Android Auto gives no heading), its manoeuvre
 // symbol (symbol type -> program, read from the record) and its lane row, each with its origin in its element's area.
 struct Display {
-    bool ok;
+    bool ok, hud;                                  // hud: a 3xxx view (its circles 1 px wider, controller 0x850aacb)
     Model m;
     int arrow; P arrowAt;                          // the compass image's group, its origin (the record's hotspot)
     P symbolAt;                                    // the symbol's origin: the middle of the record's rectangle
     std::vector<int> program, steps;               // per symbol type: its program, its N (outDir steps per turn)
     std::vector<std::vector<int> > programs;       // by number
     std::vector<int> lane; int laneX0, laneX1, laneY0;   // the lane record (289 i32) and its element's x0, x1, y0
-    Display() : ok(false), arrow(0), laneX0(0), laneX1(0), laneY0(0) {}
+    Display() : ok(false), hud(false), arrow(0), laneX0(0), laneX1(0), laneY0(0) {}
 };
 // the models a view's images may come from, with their counts in BMW's build of the 2026-12-12 capture
 struct Expect { int model; size_t styles, paths, groups; };
@@ -235,6 +240,7 @@ inline bool program(const std::vector<int>& p, int model, const Model& m) {
 // compass, a symbol and a lane element, and all their images one model. Returns 0, or what is wrong.
 inline const char* load(const std::string& bin, int view, Display& o) {
     o = Display();
+    o.hud = view / 1000 == 3;
     const std::string db = bin + "/gvStyleDB/";
     Xar man, day, ip;
     if (!readFile(db + "manifest.xar", man.d) || !man.ok()) return "manifest.xar";
@@ -297,53 +303,102 @@ inline const char* load(const std::string& bin, int view, Display& o) {
     return 0;
 }
 
-// ---- what is drawn: filled polygons, light or dark ------------------------------------------------------------------
-struct Fill { bool light; std::vector<carrow::Pt> p; };
-typedef std::vector<Fill> Fills;
-// BMW's models carry grey codes: light (>= 128: 192, 194, 181, 183) and dark (16, 18, 64, 32); BMW sends them as two
-// palette indices (the caller's)
-inline bool light(long rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255) >= 3 * 128; }
-// rounding of a placed coordinate into 21D's i16: not established (BMW's traced shapes had integer coordinates)
-inline int px(double v) { return (int)floor(v + 0.5); }
-// CGVPolylineFilter, tolerance 0.5 (FUN_08453a0e), before a fill is sent. What it removes is not established; taken: a
-// point closer than 0.5 px to the line from the last point kept to the next one (both ends stay)
-inline void polylineFilter(std::vector<P>& v) {
-    std::vector<P> o;
-    for (size_t i = 0; i < v.size(); ++i) {
-        if (!o.empty() && i + 1 < v.size()) {
-            const P a = o.back(), b = v[i + 1];
-            const double l = hypot(b.x - a.x, b.y - a.y);
-            if (l > 0 && fabs((b.x - a.x) * (v[i].y - a.y) - (b.y - a.y) * (v[i].x - a.x)) / l < 0.5) continue;
-        }
-        o.push_back(v[i]);
+// ---- what is sent, as BMW's controller sends it ----------------------------------------------------------------------
+// an item of an area, in drawing order: a fill (21D type 3, after 219 0 and its 21B), a stroke (21D type 2 after its 218
+// and its 219 width), a circle (C09 after 218 and 21B; polygon 0x85091d0, polyline 0x8509266, circle 0x850910e)
+enum { kCircle = 0, kStroke = 2, kFill = 3 };
+struct Item {
+    int kind;
+    uint8_t colour;                  // a fill's or circle's 21B, a stroke's 218
+    int size;                        // a stroke's 219 width, a circle's diameter
+    std::vector<carrow::Pt> p;       // the points, a circle's centre
+};
+typedef std::vector<Item> Items;
+// the controller's colour tables, by the style's 0xRRGGBBAA alone: fills to 21B (0x84ff83e), strokes to 218 (0x84ff62a)
+inline uint8_t fillIndex(uint32_t c) {
+    switch (c) {
+        case 0x101010FF: case 0x121212FF: case 0x202020FF: case 0x404040FF: case 0x0A0A0AFF: case 0x808080FF: return 0x0A;
+        case 0xB5B5B5FF: case 0xBCBCBCFF: case 0xBABABAFF: case 0x343434FF: return 0x05;
+        case 0xB7B7B7FF: case 0xBBBBBBFF: case 0xC6C6C6FF: return 0x07;
+        case 0xE12237FF: case 0x4C5A51FF: return 0x02;
+        case 0x5C1417FF: case 0x323232FF: case 0x98D9AEFF: return 0x03;
+        case 0x787878FF: return 0x06;
+        case 0x800000FF: case 0x0C0C0C00: case 0x444444FF: case 0xF1F1F1FF: return 0x08;
+        case 0xFBFBFBFF: return 0x0B;
+        default: return 0x04;        // 0xC0C0C0FF, 0xC2C2C2FF, 0xFFFFFFFF and any other
     }
-    v.swap(o);
 }
-// BMW sends a circle as one point and a line width (6WA) or as ImageAddCircle (6WB, not established which); here a
-// filled polygon of this many sides from its centre and radius (16 left the largest, r 19.5, visibly edged at 4x)
-const int kCircleSides = 32;
-// one image (a group of the model) with its origin at o, x mirrored about it when mirror: each path a fill in BMW's
-// order, in its style's colour; a path that only strokes is not drawn (none in the images of the views used here)
-inline void image(const Model& m, int g, P o, bool mirror, Fills& out) {
+inline uint8_t lineIndex(uint32_t c) {
+    switch (c) {
+        case 0xC0C0C0FF: case 0xFFFFFFFF: return 0x04;
+        case 0x101010FF: case 0x202020FF: case 0x0A0A0AFF: case 0x404040FF: return 0x0A;
+        case 0xB5B5B5FF: case 0x343434FF: return 0x05;
+        case 0x787878FF: return 0x06;
+        case 0xE12237FF: case 0x4C5A51FF: return 0x02;
+        case 0x5C1417FF: case 0x323232FF: return 0x03;
+        case 0xFBFBFBFF: return 0x0B;
+        default: return 0x02;
+    }
+}
+// a placed coordinate: the viewer keeps trunc(16 v) (0x8274cf0), the controller takes its floor and goes up from a
+// fraction of 5/16 (0x881afc1)
+inline int px(double v) { const int t = (int)(16 * v); return (t >> 4) + ((t & 15) > 4); }
+// the points sent: each rounded, one equal to the point before it dropped, the first compared with (0, 0) (0x881b03a)
+inline std::vector<carrow::Pt> pixels(const std::vector<P>& v) {
+    std::vector<carrow::Pt> o;
+    carrow::Pt last = { 0, 0 };
+    for (size_t i = 0; i < v.size(); ++i) {
+        const carrow::Pt q = { px(v[i].x), px(v[i].y) };
+        if (q.x != last.x || q.y != last.y) o.push_back(q);
+        last = q;
+    }
+    return o;
+}
+// CGVPolylineFilter (viewer 0x8453834, tolerance 0.5) on a fill's placed points, Douglas-Peucker: appends the points of
+// v(a, b] it keeps. The point farthest from the chord a-b (the first of equals) stays if it lies 0.5 px or more from
+// it, and both halves are filtered again; a chord of length 0 (a closed ring) is split at its middle point.
+inline void filter(const std::vector<P>& v, size_t a, size_t b, std::vector<P>& out) {
+    const double dx = v[b].x - v[a].x, dy = v[b].y - v[a].y, l = hypot(dx, dy);
+    size_t k = (a + b) / 2;
+    double most = l > 0 ? -1 : 1;
+    for (size_t i = a + 1; l > 0 && i < b; ++i) {
+        const double e = fabs(dx * (v[i].y - v[a].y) - dy * (v[i].x - v[a].x)) / l;
+        if (e > most) { most = e; k = i; }
+    }
+    if (b < a + 2 || most < 0.5) { out.push_back(v[b]); return; }
+    filter(v, a, k, out); filter(v, k, b, out);
+}
+// one image (a group of the model) with its origin at o, x mirrored about it when mirror: its paths in BMW's order, each
+// a fill and / or a stroke by its style; a circle as its centre (floored, 0x881ac5b) and 2 r rounded half up, + 1 px on
+// the HUD (0x881ac71, 0x85091a1)
+inline void image(const Model& m, int g, P o, bool mirror, bool hud, Items& out) {
     for (int i = m.first[g]; i < m.first[g] + m.count[g]; ++i) {
         const Path& p = m.paths[i];
-        if (m.fill[p.style] < 0) continue;
         for (size_t k = 0; k < p.parts.size(); ++k) {
-            std::vector<P> v = p.parts[k];
-            if (p.circle)
-                for (int a = 0; a < kCircleSides; ++a)
-                    v.push_back(carrow::mk(v[0].x + p.r * cos(a * 2 * carrow::kPi / kCircleSides), v[0].y + p.r * sin(a * 2 * carrow::kPi / kCircleSides)));
-            else polylineFilter(v);
-            Fill f; f.light = light(m.fill[p.style]);
-            for (size_t j = p.circle ? 1 : 0; j < v.size(); ++j) {
-                carrow::Pt q = { px(o.x + (mirror ? -v[j].x : v[j].x)), px(o.y + v[j].y) };
-                if (f.p.empty() || q.x != f.p.back().x || q.y != f.p.back().y) f.p.push_back(q);
+            std::vector<P> v;
+            for (size_t j = 0; j < p.parts[k].size(); ++j)
+                v.push_back(carrow::mk(o.x + (mirror ? -p.parts[k][j].x : p.parts[k][j].x), o.y + p.parts[k][j].y));
+            Item it;
+            if (p.circle) {
+                if (m.fill[p.style] < 0) continue;
+                const carrow::Pt c = { (int)(16 * v[0].x) >> 4, (int)(16 * v[0].y) >> 4 };
+                it.kind = kCircle; it.colour = fillIndex(m.fill[p.style]); it.size = (((int)(16 * p.r) + 4) >> 3) + hud;
+                it.p.push_back(c); out.push_back(it);
+                continue;
             }
-            out.push_back(f);
+            if (m.fill[p.style] >= 0) {
+                std::vector<P> f(1, v[0]);
+                if (v.size() > 1) filter(v, 0, v.size() - 1, f);
+                it.kind = kFill; it.colour = fillIndex(m.fill[p.style]); it.size = 0; it.p = pixels(f); out.push_back(it);
+            }
+            if (m.line[p.style] >= 0) {   // round half up (viewer 0x827752d)
+                it.kind = kStroke; it.colour = lineIndex(m.line[p.style]); it.size = (m.width[p.style] + 8) >> 4;
+                it.p = pixels(v); out.push_back(it);
+            }
         }
     }
 }
-inline Fills compass(const Display& s) { Fills f; image(s.m, s.arrow, s.arrowAt, false, f); return f; }
+inline Items compass(const Display& s) { Items f; image(s.m, s.arrow, s.arrowAt, false, s.hud, f); return f; }
 
 // ---- the manoeuvre symbol -------------------------------------------------------------------------------------------
 // Android Auto's manoeuvre (nav.state's type; CarPlay's are mapped onto it) -> BMW's symbol type and outDir: bit k = k
@@ -385,8 +440,8 @@ inline unsigned mirrored(unsigned v, int n) {
 }
 // the symbol's program run for the descriptor (FUN_081c604c, conditions FUN_081c98c4: all of one mask must hold). Side
 // streets (d3, d5) are unknown to Android Auto: 0, so their conditions never hold.
-inline Fills symbol(const Display& s, int type, unsigned outDir) {
-    Fills out;
+inline Items symbol(const Display& s, int type, unsigned outDir) {
+    Items out;
     if (type < 0 || type >= (int)s.program.size()) return out;
     const std::vector<int>& p = s.programs[s.program[type]];
     bool mirror = false;
@@ -398,7 +453,7 @@ inline Fills symbol(const Display& s, int type, unsigned outDir) {
             if (mask & b && (b != 1 || !(outDir & (unsigned)p[i]))) hold = false;
         i += (mask & 1) + (mask >> 2 & 1) + (mask >> 3 & 1);
         if (hold && op == 5) { mirror = !mirror; outDir = mirrored(outDir, s.steps[type]); }
-        if (hold && op == 0) image(s.m, (unsigned)p[i] >> 24, s.symbolAt, mirror, out);
+        if (hold && op == 0) image(s.m, (unsigned)p[i] >> 24, s.symbolAt, mirror, s.hud, out);
         if (op == 0) ++i;
     }
     return out;
@@ -407,16 +462,15 @@ inline Fills symbol(const Display& s, int type, unsigned outDir) {
 // ---- the lane row (createLanes FUN_081c1912, window FUN_081be742, pitch FUN_081bdf72) ---------------------------------
 // take: per lane, left to right, whether it is recommended (Android Auto's highlighted direction); the others are BMW's
 // "not recommended" (its record draws nothing for them). Android Auto knows no alternative or additional lanes and no
-// divider types: every inner divider is BMW's type 4 (dashed), the outer ones its border. BMW's background polygon is
-// not drawn: its colour (0x800000FF) is neither of the two indices BMW's 6WB shapes use.
+// divider types: every inner divider is BMW's type 4 (dashed), the outer ones its border.
 const int kLaneRecommended = 2, kLaneNot = 0x20, kLaneDivider = 0x2F, kLaneUsage = 0x3E;   // the record's layers
 const int kDashed = 2, kBorder = 14, kDots = 6;   // divider type 4 -> entry 2, the border, the usage "cut by the window"
 inline int xw(const Display& s, int e) { return (unsigned)s.lane[1 + 4 * e] >> 24; }   // an entry's x offset
-inline void entry(const Display& s, int e, double x, double y, Fills& out) {   // kind 2: an image, origin at (x, y)
-    if ((s.lane[1 + 4 * e] & 0xFFFF) == 2) image(s.m, (unsigned)s.lane[2 + 4 * e] >> 24, carrow::mk(x, y), false, out);
+inline void entry(const Display& s, int e, double x, double y, Items& out) {   // kind 2: an image, origin at (x, y)
+    if ((s.lane[1 + 4 * e] & 0xFFFF) == 2) image(s.m, (unsigned)s.lane[2 + 4 * e] >> 24, carrow::mk(x, y), false, s.hud, out);
 }
-inline Fills lanes(const Display& s, const std::vector<bool>& take) {
-    Fills out;
+inline Items lanes(const Display& s, const std::vector<bool>& take) {
+    Items out;
     const std::vector<int>& L = s.lane;
     const size_t n0 = take.size();
     if (!n0) return out;
@@ -441,6 +495,14 @@ inline Fills lanes(const Display& s, const std::vector<bool>& take) {
     if (pitch > (int)(h3 >> 16)) pitch = h3 >> 16;
     const int x = s.laneX0 + left + ((s.laneX1 - s.laneX0 - left - right - pitch * (int)n) >> 1);   // centred (load)
     const double y = s.laneY0 + (int16_t)((unsigned)L[6] >> 16);
+    if (L[7]) {   // the background first (FUN_081c1280): the lanes' width, from y - top to y + bottom (record int 5)
+        const int w = (pitch * (int)n >> 1) * 2, top = (int16_t)(L[5] & 0xFFFF), bottom = (int16_t)((unsigned)L[5] >> 16);
+        std::vector<P> r;
+        r.push_back(carrow::mk(x, y - top)); r.push_back(carrow::mk(x + w, y - top));
+        r.push_back(carrow::mk(x + w, y + bottom)); r.push_back(carrow::mk(x, y + bottom));
+        Item it; it.kind = kFill; it.colour = fillIndex(L[7]); it.size = 0; it.p = pixels(r);
+        out.push_back(it);
+    }
     for (size_t i = 0; i < n; ++i) {   // the lanes: the dots of a cut one, the triangle of a recommended one
         const double cx = x + (int)i * pitch + (pitch >> 1);
         if (flags[at + i]) entry(s, kLaneUsage + kDots, cx + (flags[at + i] & 0x40 ? -1 : 1) * xw(s, kLaneUsage + kDots), y, out);

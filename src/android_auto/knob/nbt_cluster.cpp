@@ -112,10 +112,13 @@ const uint8_t kLine = 0x06;                          // outline width (219): 0x1
 const char* const kGvRoot = "/fs/sda0/opt/nav";
 const int kGvView = 2201;                            // the direction arrow as an outline in 0x1F, the small manoeuvre
                                                      // symbol in kSymbol, the lanes in 0x23 (BMW's 2401: big symbol, bar)
-const uint8_t kGvLight = 0x04, kGvDark = 0x0A;      // BMW's light and dark shapes: the indices BMW sends (its 6WA trace,
-                                                     // its 6WB drive's acknowledgements)
 gv::Display g_gv[2];                                 // the cluster's, the HUD's (ok: loaded)
 bool g_gvRaw = false;                                // forHud(): BMW's HUD shapes come at the HUD's own size
+// per terminal (cluster, HUD) and area, the 21B, 218 and 219 last sent with BMW's shapes, + 1 (0: not known): like
+// BMW's controller (0x8509149 ...) they go out only when they change. Forgotten when anything else sets them (colour(),
+// lineWidth()) and at each show (the iDrive navigation draws into the same areas).
+int g_gvSet[2][0x40][3];
+void gvForget(unsigned inst) { for (int t = 0; inst < 0x40 && t < 2; ++t) memset(g_gvSet[t][inst], 0, sizeof(g_gvSet[t][inst])); }
 const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
@@ -540,8 +543,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
 void visible(unsigned inst, bool on) { std::vector<uint8_t> b; put16(b, inst); b.push_back(on ? 1 : 0); send(0x204, b); }
 void swapInst(unsigned oldInst, unsigned newInst) { std::vector<uint8_t> b; put16(b, oldInst); put16(b, newInst); send(0x20E, b); }
 void clearInst(unsigned inst) { std::vector<uint8_t> b; put16(b, inst); send(0x220, b); }
-void colour(unsigned inst, uint8_t c) { std::vector<uint8_t> b; put16(b, inst); b.push_back(c); send(0x21B, b); }
-void lineWidth(unsigned inst, uint8_t w) { std::vector<uint8_t> b; put16(b, inst); b.push_back(w); send(0x219, b); }
+void colour(unsigned inst, uint8_t c) { std::vector<uint8_t> b; put16(b, inst); b.push_back(c); send(0x21B, b); gvForget(inst); }
+void lineWidth(unsigned inst, uint8_t w) { std::vector<uint8_t> b; put16(b, inst); b.push_back(w); send(0x219, b); gvForget(inst); }
 void bar(int value, unsigned inst = kBar) {
     std::vector<uint8_t> b; put16(b, inst);
     b.push_back(0); b.push_back(0); b.push_back((uint8_t)(value >> 8)); b.push_back((uint8_t)value);   // i32 value
@@ -763,16 +766,25 @@ void gvLoad() {
     }
     if (d) closedir(d);
 }
-// one element's shapes into its area, emptied first: BMW's light ones in kGvLight, its dark ones in kGvDark, the colour
-// sent when it changes (as BMW does)
-void gvFill(unsigned inst, const gv::Fills& f) {
+// a style setter (k: 0 21B, 1 218, 2 219) of the terminal OneTerminal picked, sent when the value changes
+void gvSet(unsigned inst, int k, uint16_t fkt, int v) {
+    int& c = g_gvSet[g_outHud][inst][k];
+    if (c == v + 1) return;
+    c = v + 1;
+    std::vector<uint8_t> b; put16(b, inst); b.push_back((uint8_t)v); send(fkt, b);
+}
+// one element's items into its area, emptied first, each after its setters in BMW's order (gv_shapes.hpp)
+void gvDraw(unsigned inst, const gv::Items& v) {
     clearInst(inst);
     g_inst = inst; g_item = 0x80; g_gvRaw = true;
-    int ink = -1;
-    for (size_t i = 0; i < f.size(); ++i) {
-        const uint8_t c = f[i].light ? kGvLight : kGvDark;
-        if (c != ink) colour(inst, (uint8_t)(ink = c));
-        polyline(f[i].p, 3);
+    for (size_t i = 0; i < v.size(); ++i) {
+        const gv::Item& it = v[i];
+        if (it.kind == gv::kFill) { gvSet(inst, 2, 0x219, 0); gvSet(inst, 0, 0x21B, it.colour); polyline(it.p, 3); continue; }
+        if (it.kind == gv::kStroke) { gvSet(inst, 1, 0x218, it.colour); gvSet(inst, 2, 0x219, it.size); polyline(it.p, 2); continue; }
+        gvSet(inst, 1, 0x218, gv::lineIndex(0)); gvSet(inst, 0, 0x21B, it.colour);   // the viewer gives a circle line colour 0
+        std::vector<uint8_t> b; put16(b, inst); put16(b, g_item++); b.push_back(2);
+        put16(b, it.p[0].x); put16(b, it.p[0].y); put16(b, it.size); b.resize(b.size() + 8);   // C09, angles 0 and 0
+        send(0xC09, b);
     }
     g_inst = kDraw; g_gvRaw = false;
 }
@@ -780,12 +792,12 @@ void gvFill(unsigned inst, const gv::Fills& f) {
 void gvSymbol(const gv::Display& d, int aa, bool hasAngle, long long angle) {
     int type; unsigned out;
     gv::fromAa(aa, hasAngle, angle, type, out);
-    visible(kSymbol, false); gvFill(kSymbol, gv::symbol(d, type, out)); visible(kSymbol, true);
+    visible(kSymbol, false); gvDraw(kSymbol, gv::symbol(d, type, out)); visible(kSymbol, true);
 }
 void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) {   // a lane to take is BMW's recommended lane
     std::vector<bool> take;
     for (size_t i = 0; i < lanes.size(); ++i) take.push_back(lanes[i].take);
-    gvFill(kLanes, gv::lanes(d, take));
+    gvDraw(kLanes, gv::lanes(d, take));
 }
 // A 6WA's lane row (hud-lanes), Rainer Tok's (discussion 56, 2026-12-14): under the arrow in the same buffer, filled
 // polygons only; a lane to take long and wide, the others shorter and slimmer. His rows: the 6WA's (not car-tested by
@@ -1597,8 +1609,10 @@ int main(int argc, char** argv) {
                 visible(kLanesAlt, false); clearInst(kLanes);
                 visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
-                // BMW's shapes: the symbol strip's other buffer hidden; the cluster's direction arrow is drawn once
-                if (g_gv[0].ok) { OneTerminal cluster(false); visible(kSymbolAlt, false); gvFill(kDraw, gv::compass(g_gv[0])); }
+                // BMW's shapes: their setters forgotten, the symbol strip's other buffer hidden; the cluster's direction
+                // arrow is drawn once
+                memset(g_gvSet, 0, sizeof(g_gvSet));
+                if (g_gv[0].ok) { OneTerminal cluster(false); visible(kSymbolAlt, false); gvDraw(kDraw, gv::compass(g_gv[0])); }
                 if (g_gv[1].ok) { OneTerminal hud(true); visible(kSymbolAlt, false); }
                 // the HUD (PCichowczyc, discussion 47, F11 6WB + HUD): its road sign areas hidden (see send()), then the
                 // iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the bar, about 26 characters
@@ -1728,7 +1742,7 @@ int main(int argc, char** argv) {
                     if (g_hudDev) {
                         OneTerminal hud(true);
                         visible(kDraw, false);
-                        if (g_gv[1].ok) gvFill(kDraw, gv::compass(g_gv[1]));   // BMW's arrow at the HUD's size
+                        if (g_gv[1].ok) gvDraw(kDraw, gv::compass(g_gv[1]));   // BMW's arrow at the HUD's size
                         else {
                             carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
                             clearInst(kDraw); colour(kDraw, kHudArrow);
