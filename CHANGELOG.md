@@ -6,6 +6,8 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay, a still screen:** the picture is asked for again sooner, so one late answer no longer hides CarPlay
+  for a moment ("Device connected").
 - **Wireless CarPlay, music with short drops:** a sound packet lost on the Wi-Fi is asked for again (AirPlay's own request);
   one that does not come is covered instead of skipped, so the music no longer jumps 23 ms each time and its buffer does not
   run empty after a while.
