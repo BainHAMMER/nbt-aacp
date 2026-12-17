@@ -31,6 +31,8 @@ switched on.
 - Sound: a packet lost on the Wi-Fi is asked for again (car: 4 of 4 came back in 90 s of music) and one that does
   not come is covered instead of skipped (host). The AAC decoder needs about half the CPU: 14 % to 8 % of one core,
   measured in a car.
+- Wireless music is rounded right to 16 bits: the fixed-point decoder took 1 LSB off every negative sample; now
+  within 1 LSB of floating point (host).
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
@@ -111,6 +113,12 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Wireless CarPlay music rounded right (host-tested, not in a car):** FAAD2's fixed-point 16-bit output rounds
+  every negative sample 1 LSB too low (an arithmetic shift where it means to round). The decoder now gives 32 bits
+  and `cp_codec.c` rounds them to 16 itself. Against the floating-point build, on 86 test files (two encoders,
+  128-256 kbit/s, 44.1 / 48 kHz): before -90.4 .. -91.3 dBFS, up to 2 LSB, a DC of -0.4 LSB and odd harmonics at
+  -104 dBFS; after -100 dBFS or lower, at most 1 LSB, no DC, the harmonics gone (81 files; the 5 others differ
+  between all decoders). Same CPU on the PC. Test: `test_codec_host.c`.
 - **Wireless switches in the menu (host-tested, not in a car):** three rows in Settings > Features after the car's
   GPS. Wireless on / off (on by default, after a reboot, file `wifi.off`), the head unit's own Wi-Fi (on,
   `wifi-onboard.off`), Android Auto instead of CarPlay (off, `wifi-aa`); the last two are greyed out while wireless is

@@ -79,7 +79,8 @@ struct decoder* decoder_open(int codec, int rate, int channels)
         if (!d->aac)
             goto fail;
         c = NeAACDecGetCurrentConfiguration(d->aac);
-        c->outputFormat = FAAD_FMT_16BIT;
+        c->outputFormat = FAAD_FMT_32BIT;   /* to 16 bits in decoder_run: FAAD2's fixed-point 16-bit output takes 1 LSB
+                                             * off every negative sample (host test test_codec_host.c) */
         c->downMatrix = 0;
         NeAACDecSetConfiguration(d->aac, c);
         if (NeAACDecInit2(d->aac, asc, 2, &r, &ch) < 0)
@@ -115,17 +116,20 @@ int decoder_run(struct decoder* d, const unsigned char* in, unsigned n, short* o
 {
     if (d->codec == CODEC_AAC_LC) {
         NeAACDecFrameInfo info;
-        void* pcm;
-        unsigned frames;
+        const int* pcm;
+        unsigned frames, i;
         memset(&info, 0, sizeof(info));
-        pcm = NeAACDecDecode(d->aac, &info, (unsigned char*)in, n);
+        pcm = (const int*)NeAACDecDecode(d->aac, &info, (unsigned char*)in, n);
         if (info.error || !pcm || !info.channels)
             return info.error ? -1 : 0;
         frames = (unsigned)(info.samples / info.channels);
         if (frames > max_frames)
             frames = max_frames;
         d->channels = info.channels;
-        memcpy(out, pcm, frames * info.channels * sizeof(short));
+        for (i = 0; i < frames * info.channels; ++i) {   /* 16 bits more than ours: to the nearest, clamped */
+            const int v = (int)(((long long)pcm[i] + 0x8000) >> 16);
+            out[i] = (short)(v > 32767 ? 32767 : v);
+        }
         return (int)frames;
     }
     if (d->codec == CODEC_OPUS)
