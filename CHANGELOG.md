@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay without board, the first connection:** the start request (`CarPlayStartSession`) now waits until the
+  iPhone is on our Wi-Fi. Sent before that, the iPhone joined the Wi-Fi but never opened CarPlay, and only the next session
+  worked, about a minute later ("iPhone joining the Wi-Fi").
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`

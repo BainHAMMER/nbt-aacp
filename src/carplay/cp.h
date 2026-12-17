@@ -159,6 +159,9 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode);
 /* Bluetooth CarPlayStartSession retry / timeout decision (pure, tested on host): 0 = wait, 1 = send again, -1 = give up */
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
                         int airplay_up);
+/* local wireless: CarPlayStartSession held back since held_at (the iPhone's 4300) until the iPhone is on our Wi-Fi: 1 = send
+ * it now. heard_at: when its address was first heard after held_at (0: not yet) */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at);
 int usb_gone(void);                                              /* cp_usb.c: the iPhone was unplugged */
 
 /* ---- cp_airplay.c ---- */
@@ -246,6 +249,8 @@ unsigned wifi_link_downs(void);                          /* times the access poi
 const char* wifi_link_address(void);                     /* our IPv4 address, "192.168.105.1" */
 int wifi_link_station(unsigned char mac[6]);             /* 1: the iPhone is on our Wi-Fi (WPA2 done) */
 long long wifi_link_lease_ms(void);                      /* ms_now() of the latest DHCP ACK for the iPhone (0: none) */
+long long wifi_link_heard_ms(void);                      /* ms_now() of the latest packet from the iPhone's address */
+void wifi_link_ask(void);                                /* an ARP request for that address: it answers if it is there */
 void wifi_link_beacons(unsigned seconds);                /* nbt_wifi: beacons off that long (0: on) */
 /* cp_bt.c: iAP2 over the car's own Bluetooth (/dev/IAP1) */
 int bt_open(void);                                       /* 0 = open (a reader thread runs), -2 = EBUSY, -1 = other */

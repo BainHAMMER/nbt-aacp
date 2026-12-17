@@ -62,6 +62,7 @@ struct link {
     unsigned queue_n[QUEUE], queued;
     int identified, authenticated, failed, started, carplay_sent, wifi_sent, wifi_after;
     long long carplay_first_at, carplay_last_at;
+    long long start_held_at, start_heard_at, start_asked_at;   /* iap2_bt_start_now() */
     int start_timed_out;
     int basic;   /* the identification without the cluster's messages (PHONE_MSGS), after the iPhone rejected them */
     long long lists_at;   /* StartListUpdates once more then (0: done) */
@@ -505,6 +506,14 @@ static void carplay_start(struct link* l)
     l->carplay_sent++;
     cp_reached(STOP_IAP2);
     cp_step(STEP_WIFI, cp->wireless ? "Wireless: iPhone joining the Wi-Fi" : "CarPlay: waiting for the iPhone to connect");
+}
+
+/* Car 2026-12-17, 4 of 4 sessions: an iPhone that joined our Wi-Fi only after CarPlayStartSession never opened port 7000, also
+ * not when it was sent again in the same iAP2 session; one that was on the Wi-Fi already connected. So: 2 s after it is heard
+ * there, and without that after 15 s all the same */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at)
+{
+    return held_at && ((heard_at && now - heard_at >= 2000) || now - held_at >= 15000);
 }
 
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
@@ -1205,6 +1214,14 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
             say("%s: CarPlay available over USB: %s", l->name, a[0] ? "yes" : "no");
         if ((v = prm_find(p, n, 1, &len)) != 0 && (a = prm_find(v, len, 0, &l2)) != 0 && l2)
             say("%s: CarPlay available over Wi-Fi: %s", l->name, a[0] ? "yes" : "no");
+        if (l->mode == IAP2_BLUETOOTH && g_opt.wireless_local && !l->carplay_sent) {
+            if (!l->start_held_at) {
+                l->start_held_at = ms_now();
+                say("%s: CarPlayStartSession waits for the iPhone to be on our Wi-Fi", l->name);
+                cp_step(STEP_WIFI, "Wireless: iPhone joining the Wi-Fi");
+            }
+            break;
+        }
         carplay_start(l);
         break;
     }
@@ -1439,6 +1456,22 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         if (!l->identified && now - t0 > 60000) {
             say("%s: no identification within 60 s", l->name);
             break;
+        }
+        if (l->start_held_at && !l->carplay_sent) {
+            if (!l->start_heard_at && wifi_link_heard_ms() >= l->start_held_at) {
+                l->start_heard_at = now;
+                say("%s: the iPhone is on our Wi-Fi (%lld ms after it asked)", l->name, now - l->start_held_at);
+            }
+            if (!l->start_heard_at && now - l->start_asked_at >= 500) {
+                l->start_asked_at = now;
+                wifi_link_ask();
+            }
+            if (iap2_bt_start_now(now, l->start_held_at, l->start_heard_at)) {
+                if (!l->start_heard_at)
+                    say("%s: the iPhone is not on our Wi-Fi after 15 s: CarPlayStartSession all the same", l->name);
+                mdns_reannounce();
+                carplay_start(l);
+            }
         }
         /* wireless Bluetooth link: if DHCP finished after CarPlayStartSession (car 2026-12-16: iPhone got an IP
          * right after 4301 and never opened port 7000 while /dev/IAP1 stayed open), re-send CarPlayStartSession and

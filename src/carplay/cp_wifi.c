@@ -42,6 +42,7 @@ static volatile unsigned g_downs;      /* LINK_DOWN / socket lost after an up */
 static volatile int g_station;         /* a station is through WPA2 */
 static unsigned char g_station_mac[6], g_station_ip[4];
 static volatile long long g_lease_ms;  /* ms_now() of the latest DHCP ACK */
+static volatile long long g_heard_ms;  /* ms_now() of the latest packet from the iPhone's own address (g_station_ip) */
 static volatile int g_run;
 static char g_address[20];
 static unsigned long long g_in, g_out, g_out_dropped;
@@ -151,6 +152,10 @@ static void frame_in(const unsigned char* f, unsigned n)
     struct pbuf* p;
     if (!g_added || !g_up_now || n < 14 || n > 1600)
         return;
+    /* ARP (sender address) or IPv4 (source address) from the address it has from us */
+    if (g_lease_ms && n >= 34 && f[12] == 8 && ((f[13] == 6 && !memcmp(f + 28, g_station_ip, 4)) ||
+                                                 (f[13] == 0 && !memcmp(f + 26, g_station_ip, 4))))
+        g_heard_ms = ms_now();
     p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);
     if (!p)
         return;
@@ -310,6 +315,23 @@ int wifi_link_station(unsigned char mac[6])
 long long wifi_link_lease_ms(void)
 {
     return g_lease_ms;
+}
+
+long long wifi_link_heard_ms(void)
+{
+    return g_heard_ms;
+}
+
+void wifi_link_ask(void)
+{
+    ip4_addr_t ip;
+    if (!g_lease_ms || !g_up_now)
+        return;
+    IP4_ADDR(&ip, g_station_ip[0], g_station_ip[1], g_station_ip[2], g_station_ip[3]);
+    LOCK_TCPIP_CORE();
+    if (g_added)
+        etharp_request(&g_netif, &ip);
+    UNLOCK_TCPIP_CORE();
 }
 
 void wifi_link_beacons(unsigned seconds)
