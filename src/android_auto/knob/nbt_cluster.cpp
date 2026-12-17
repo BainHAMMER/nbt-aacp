@@ -1886,6 +1886,9 @@ int main(int argc, char** argv) {
                 // with BMW's shapes, the HUD's guiding step as BMW's controller sends it (behaviour doc 4: 0x850822a,
                 // 0x85020dc): 1 before PREPARE, 2 in PREPARE, 3 from MAIN, at each new manoeuvre or change of step
                 const int step = ph < 2 ? 1 : ph < 3 ? 2 : 3;
+                // the HUD has a distance and a unit field for step 1 and one for 2 / 3, each keeps its own text (its
+                // firmware, 0x80175668): both are sent again at a change of step
+                const bool stepped = g_hudDev && g_gv[1].ok && step != hudStep;
                 if (g_hudDev && g_gv[1].ok && (arrow || step != hudStep)) {
                     OneTerminal hud(true);
                     std::vector<uint8_t> b; put16(b, kArea); put16(b, kArea); b.push_back((uint8_t)step); send(0xC07, b);
@@ -1931,8 +1934,8 @@ int main(int argc, char** argv) {
                     // BMW's HUD keeps its street in guiding step 1 (0x850a63d)
                     if (hs != shownHudStreet && !(g_gv[1].ok && hudStep == 1)) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
                 }
-                if (dist != shownDist) { distText(kDist, dist, shownDist, false); shownDist = dist; }
-                if (d.unit != shownUnit) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
+                if (dist != shownDist || stepped) { distText(kDist, dist, shownDist, false); shownDist = dist; }
+                if (d.unit != shownUnit || stepped) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
                 // distance bar: with BMW's shapes BMW's (gvBar) from MAIN, sent at each change of its value, hidden only
                 // at a new manoeuvre not yet in MAIN; not for a destination (its view, RDA, has no bar); else a countdown
                 // over the last 300 m (carrow::barValue), no bar further out
