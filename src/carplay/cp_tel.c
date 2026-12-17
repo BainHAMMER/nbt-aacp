@@ -17,7 +17,7 @@
  * path, nowhere while a path comes up, or the media mix as before this mode. One worker thread carries out what the
  * plan returns, downs before ups, and is the only one that waits (on nbt_knob, on the audio manager).
  * With nbt_knob (it holds the audio manager's DSI client): TEL_WANT "<ring | scenario | call> <counter>" (rewritten
- * every second while wanted: nbt_knob drops it when the counter stops), TEL_HAVE "<what> <waiting | ok | failed>
+ * every second while wanted: nbt_knob drops it when the counter stops) or "none <counter>", TEL_HAVE "<what> <waiting | ok | failed>
  * <counter>" (the counter of the want it answers: an older answer is never taken) or "none <counter>" back.
  *
  * Ring path (connection 093; the knowledge base's section 3): /input_stereo_4 (44100 Hz, 2 channels) opened FIRST (the
@@ -170,7 +170,7 @@ static unsigned long g_want_n;
 static unsigned long g_want_first;   /* the counter this want began with: older answers are not for it */
 static long long g_want_at;
 
-static void want(const char* what)   /* worker thread; "" = nothing */
+static void want(const char* what)   /* worker thread; "" = nothing ("none": nbt_knob lets go at once) */
 {
     char b[48];
     if (!strcmp(what, g_want) && ms_now() - g_want_at < 1000)
@@ -179,11 +179,7 @@ static void want(const char* what)   /* worker thread; "" = nothing */
         g_want_first = g_want_n + 1;
     snprintf(g_want, sizeof(g_want), "%s", what);
     g_want_at = ms_now();
-    if (!what[0]) {
-        flag_clear(TEL_WANT);
-        return;
-    }
-    snprintf(b, sizeof(b), "%s %lu\n", what, ++g_want_n);
+    snprintf(b, sizeof(b), "%s %lu\n", what[0] ? what : "none", ++g_want_n);
     flag_set(TEL_WANT, b);
 }
 

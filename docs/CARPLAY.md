@@ -202,7 +202,8 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
   stream's opening and end; the ringtone (`alert`) and the voice (`telephony`) go to their paths while those are up,
   nowhere while they come up, and to the media mix as before otherwise. One worker thread carries the plan's actions
   out, downs before ups. With nbt_knob, which holds the audio manager's DSI client: `/fs/ram3/nbt-cp-tel-want`
-  (`ring` / `scenario` / `call` and a counter, rewritten every second; nbt_knob lets go when it stops) and
+  (`ring` / `scenario` / `call` and a counter, rewritten every second; nbt_knob lets go when it stops, or at once on
+  `none`) and
   `/fs/ram3/nbt-cp-tel-have` (`<what> waiting / ok / failed`, or `none`, with the counter of the want it answers, so an
   answer left from an earlier call is never taken). Log lines `tel:` in the CarPlay log, `[Tel]` in
   knob.log.

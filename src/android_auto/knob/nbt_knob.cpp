@@ -1697,7 +1697,8 @@ void siriMicIfNeeded() {
 // pair instead, NBT_AM_REG=none leaves it out (plain setNotification, pair only). Every answer is logged (the client
 // is not quiet).
 // nbt_carplay -> us: kTelWant, one line "<ring | scenario | call> <counter>", rewritten every second while it wants it
-// (the counter not moving for 3 s = nbt_carplay is gone: released as for no line). Us -> nbt_carplay: kTelHave, one
+// (the counter not moving for 3 s = nbt_carplay is gone: released as for no line), or "none <counter>" once it wants
+// nothing. Us -> nbt_carplay: kTelHave, one
 // line "<what> <waiting | ok | failed> <the want's counter>" or "none <counter>". After a failure nothing is asked
 // again until the line changes.
 // Our own 093 / 090 (from our focus request until the connection leaves the table after our release) are no call of
@@ -1925,12 +1926,15 @@ std::string telWant() {
         fclose(f);
     }
     if (sscanf(b, "%15s %lu", what, &n) != 2) what[0] = 0;
+    const bool none = !strcmp(what, "none");
+    if (none) what[0] = 0;
     const long long now = nowMs();
     // "nothing" only once it lasts 500 ms (car 2026-12-12): an nbt_carplay that rewrites the file in place could be
     // read between its truncate and its write, and that empty read took the call connection down mid-call (the far
     // end unheard; once the connection did not come back). nbt_carplay now renames a whole file over it; this guards
-    // older ones and anything else that reads empty for a moment.
-    if (!what[0] && !last.empty()) {
+    // older ones and anything else that reads empty for a moment. Its own "none" is no such read: at once (car
+    // 2026-12-17: the 500 ms made the music after a call that much later).
+    if (!what[0] && !last.empty() && !none) {
         if (!emptyMs) emptyMs = now;
         if (now - emptyMs < 500) { snprintf(what, sizeof(what), "%s", last.c_str()); n = counter; }
         else if (!emptySaid) { emptySaid = true; printf("[Tel] %s: the want file reads as nothing for 500 ms: as none\n", last.c_str()); }
