@@ -2008,7 +2008,7 @@ static void layout_poll(void)
  * again. A reading counts once two in a row agree (or the second counts the distance down: sn_same), and is written on
  * a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google
  * Maps): what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/
- * (in the logs' ZIP), every 30 s and on a change, at most 16; none while another source guides.
+ * (in the logs' ZIP), every 30 s, on a new arrow and on a lost card, at most 16; none while another source guides.
  * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
  * the same thread reads them off the same pictures, with their chroma (copied/de-interleaved only while the sign is
  * on), into /fs/ram3/nbt-aa-speedlimit for nbt_cluster. Only for Waze: with the reader on (CarPlay, decoder.screennav)
@@ -2579,6 +2579,7 @@ static void* sn_thread(void* arg)
         same = ok ? (same && sn_same(&last, &r, 1) ? same + 1 : 1) : 0;
         first = same == 1 ? now : first;
         const int changed = same >= 2 && (!g_sn.showing || !sn_same(&shown, &r, 0));
+        int rec = changed && (!g_sn.showing || shown.type != r.type);   /* screennavrec: a new arrow, a lost card */
         if (ok) {
             last = r;
             seen = now;
@@ -2596,6 +2597,7 @@ static void* sn_thread(void* arg)
                 sn_write(0);
             say("screen-nav: %s", other ? "another source guides" : "no card for 4 s");
             g_sn.showing = 0;
+            rec = 1;
         }
         /* no write for 6 s while still reading: nbt_cluster drops the arrow at 15 s (car 2026-12-15, f10test18: three
          * times cards were read but no two in a row agreed); each such reading, to see why */
@@ -2606,7 +2608,7 @@ static void* sn_thread(void* arg)
             else
                 say("screen-nav: %lld s without a write, no card read", (now - written) / 1000);
         }
-        if (card && !other && !full && (now - saved >= 30000 || (changed && now - saved >= 4000))) {
+        if (card && !other && !full && (now - saved >= 30000 || (rec && now - saved >= 4000))) {
             saved = now;
             if (access(RT_DIR "/decoder.screennavrec", F_OK) == 0) {
                 char what[48];
