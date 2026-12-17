@@ -1648,11 +1648,11 @@ int main(int argc, char** argv) {
                        (unsigned)g_hudErrStreak);
                 if (shown && !useCluster) {           // clear the cluster, the HUD keeps its picture
                     g_outCluster = true; g_outHud = false;
-                    clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
+                    visible(kArea, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     if (g_gv[0].ok) { clearInst(kSymbol); visible(kSymbol, false); }
                     if (drawnKind != gv::kFar) { clearInst(kGvArrow); visible(kGvArrow, false); }
-                    visible(kBar, false); visible(kArea, false);
+                    visible(kBar, false);
                 }
                 if (shown && useCluster) shown = false;   // draw everything again, now into the cluster as well
                 clusterUsed = useCluster;
@@ -1664,6 +1664,7 @@ int main(int argc, char** argv) {
                 lastReport = t; lastAcks = g_hudAcks; lastErrs = g_hudErrs;
             }
         }
+        const bool first = want && !shown;
         if (want && !shown) {
             printf("%9.3f [cluster] show (%s navigation active)\n", nowMs() / 1000.0, g_6wa ? "6WA" : "6WB");
             memset(g_gvSet, 0, sizeof(g_gvSet));   // BMW's shapes: their setters forgotten
@@ -1686,7 +1687,7 @@ int main(int argc, char** argv) {
             } else {
                 visible(kOther, false); clearInst(kDraw);
                 visible(kLanesAlt, false); clearInst(kLanes);
-                visible(kArea, true); visible(kDraw, true); visible(kLanes, true);
+                visible(kDraw, true); visible(kLanes, true);
                 visible(kStreet, true); visible(kDist, true); visible(kUnit, true);
                 // BMW's shapes: the symbol strip's other buffer hidden; the cluster's direction arrow is drawn once
                 if (g_gv[0].ok) { OneTerminal cluster(false); visible(kSymbolAlt, false); gvDraw(kDraw, gv::compass(g_gv[0])); }
@@ -1945,6 +1946,7 @@ int main(int argc, char** argv) {
                     if (lastBar < 0 || abs(v - lastBar) >= 4) { bar(v); lastBar = v; }
                     if (!barShown) { visible(kBar, true); barShown = true; }
                 } else if (barShown) { visible(kBar, false); barShown = false; lastBar = -1; }
+                if (first) visible(kArea, true);   // as BMW's controller (0x850803a): the TopFrame shown once its first frame is in
             }
         }
         if (!want && shown) {
@@ -1957,12 +1959,12 @@ int main(int argc, char** argv) {
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
                     visible(layout.area, false);
                     if (g_guidanceSent) guidanceActive(false);
-                } else {
-                    clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
+                } else {   // as BMW's controller (0x8509544): the TopFrame off first, then the fields emptied
+                    visible(kArea, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     if (g_gv[0].ok || g_gv[1].ok) { clearInst(kSymbol); visible(kSymbol, false); }
                     if (drawnKind != gv::kFar) { clearInst(kGvArrow); visible(kGvArrow, false); }
-                    visible(kBar, false); visible(kArea, false);
+                    visible(kBar, false);
                 }
             } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
             shown = false;
@@ -1976,11 +1978,11 @@ int main(int argc, char** argv) {
             visible(layout.area, false);
             if (g_guidanceSent) guidanceActive(false);
         } else {
-            clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);
-            clearInst(kLanes); visible(kLanes, false);
+            visible(kArea, false); clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
+            visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
             if (g_gv[0].ok || g_gv[1].ok) { clearInst(kSymbol); visible(kSymbol, false); }
             if (drawnKind != gv::kFar) { clearInst(kGvArrow); visible(kGvArrow, false); }
-            visible(kBar, false); visible(kArea, false);
+            visible(kBar, false);
         }
         usleep(300000);
     }
