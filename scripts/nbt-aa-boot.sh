@@ -224,6 +224,13 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   echo 'cluster guidance started'
 fi
 
+# iDrive in the browser (Advanced > "Enable web server", web-server in the package, off by default; docs/REMOTE.md): without
+# the file nothing of it runs
+if test -e $P/web-server -a -f $S/web-server.sh; then
+  sh $S/web-server.sh boot </dev/null >/dev/null 2>&1 &
+  echo 'web server: on'
+fi
+
 # optional passive MOST trace of the cluster graphics terminal (FBlock 0x82) right after the start, when the NBT creates
 # its drawing instances (touch $P/trace-most; writes $L/most-boot-82.txt, 4 minutes, observe only)
 if test -e $P/trace-most -a -x $R/nbt_knob; then

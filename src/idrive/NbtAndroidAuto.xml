@@ -140,6 +140,9 @@
            ticked; the plugin subscribes to the car's GPS (CDS) and the Android Auto session declares and sends the
            LOCATION sensor, Rainer Tok's (discussion 56); CarPlay offers the iPhone the position over iAP2; after a reboot -->
       <raAction id="3001"/>
+      <!-- "Enable web server" (Advanced, user 2026-12-16): off by default, flag web-server when ticked; the plugin runs the
+           slot's web-server.sh, which starts nbt_remote (iDrive in the browser) or ends it; live, and boot.sh -->
+      <raAction id="3201"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
            has native_service connect the phone again -->
@@ -301,6 +304,7 @@
       <raBoolModel id="2008"/>
       <raBoolModel id="2014"/>
       <raBoolModel id="3002"/>
+      <raBoolModel id="3202"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
@@ -402,6 +406,8 @@
           <button id="1088" action="1089" model="1090" text="Logging"/>
           <!-- Dead reckoning (user 2026-12-15): opens page 61; greyed out while "Use the car's GPS ..." is off -->
           <button id="3100" action="3101" model="3102" text="Dead reckoning"/>
+          <!-- iDrive in the browser (nbt_remote), off by default; unticked nothing of it runs -->
+          <checkbox id="3200" action="3201" model="3202" text="Enable web server"/>
           <checkbox id="833" action="723" model="798" text="Show frame rate overlay"/>
           <!-- the picture stays hidden (nbt_decoder), to watch what iDrive does on our pages -->
           <checkbox id="835" action="725" model="789" text="Hide CarPlay / Android Auto picture (debug)"/>

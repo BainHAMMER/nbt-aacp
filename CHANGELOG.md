@@ -6,6 +6,17 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **iDrive in the browser (Advanced > Enable web server, off by default):** a web server on the car (`nbt_remote`) that shows
+  iDrive's screen and takes the controller's keys, turns and tilts from the page, long presses included. The pictures come
+  from the GPU without stopping iDrive's screen (car 2026-12-16: 30 to 60 ms each). While nobody is connected it only waits: no
+  CPU, nothing of the car open; unticked it does not run at all. Login, port and the rest in `remote.conf`. Further pages:
+  Statistics (CPU, memory, partitions, every program, each second), Terminal (a real one, xterm.js), Files (the head unit's
+  folders, uploads and downloads), Settings (the plugin's menu, drawn out of iDrive's own XML), Updates (a new version out of the
+  Windows installer, as that does it, with a choice of the slot).
+  [docs/REMOTE.md](docs/REMOTE.md).
+- **Any controller's keys over CarPlay / Android Auto:** MENU, BACK, the push and the tilts count from every device that has
+  turned a knob, and always from the car's own controller. Until now only the first one counted: with the web page's knob
+  turned first, the car's controller could not leave CarPlay until the next boot. Host-tested.
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`

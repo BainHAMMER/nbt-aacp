@@ -125,6 +125,7 @@
 #include "source_restore.hpp"
 #include "motion_feed.hpp"
 #include "bt_start.hpp"
+#include "ctrl_sources.hpp"
 #include "bt_user.hpp"
 #define printf stamped
 
@@ -172,12 +173,12 @@ const char* g_ownKey = "";   // the key sendHmiKey sent last ("MENU" / "BACK"), 
 //     within 1 s of one of ours). Now our own is a key from our own device, or within 1 s the very key we sent.
 //   - ~1-3 s after NAV over CarPlay, as iDrive opened its navigation, a "MAP" key (TEL on this controller) came that
 //     nobody pressed: CarPlay's Phone app was asked for and the plugin sent BACK. A key counts as the driver's only
-//     from the controller: the source and protocol of its knob turns (C10: the older CCS protocol, keys in C20; C46:
+//     from a controller: the source and protocol of its knob turns (C10: the older CCS protocol, keys in C20; C46:
 //     CCS35up, keys in C47 / C4F). Every hard key's message goes to the log (which one that MAP was is not known yet).
+//     Any controller, not only the first one that turned (2026-12-16, ctrl_sources.hpp).
 struct E5Msg { bool valid; uint16_t src, dst, fkt; uint8_t inst, op, len, d[8]; };
 E5Msg g_e5 = {false, 0, 0, 0, 0, 0, 0, {0}};
-uint16_t g_ctrlSrc = 0;   // the controller's source address, from its knob turns
-int g_ctrlProto = 0;      // 1: C10 turns, C20 keys; 2: C46 turns, C47 / C4F keys
+nbt::CtrlSources g_ctrl;  // the controllers, by their knob turns; protocol 1: C10 turns, C20 keys; 2: C46 turns, C47 / C4F keys
 
 bool sessionRunning();
 // the Android Auto picture is on screen AND a phone session runs (NAV's audio action)
@@ -196,7 +197,8 @@ void onC20(const nbt::most::View& m, void*) {
     }
     const long long tm = nowMs();
     if (m.data[2] != 0xFF && tm >= g_ownC20Until) {
-        g_ccsSrc = m.src; g_ccsDst = m.dst; g_ccsCounter = m.data[2]; g_counterKnown = true;
+        if (!nbt::CtrlSources::program(m.src)) { g_ccsSrc = m.src; g_ccsDst = m.dst; }   // not a web page's (nbt_remote): the car's
+        g_ccsCounter = m.data[2]; g_counterKnown = true;
     }
     pthread_mutex_unlock(&g_backMx);
 }
@@ -209,14 +211,10 @@ void onE5(const nbt::most::View& m, void* user) {
     g_e5.len = (uint8_t)(m.len < 255 ? m.len : 255);
     memset(g_e5.d, 0, sizeof(g_e5.d));
     if (m.data) memcpy(g_e5.d, m.data, m.len < sizeof(g_e5.d) ? m.len : sizeof(g_e5.d));
-    if (!g_ctrlProto && m.op == 0xC && m.data && !(g_selfDev && m.src == g_selfDev)) {
-        if (m.fkt == 0xC10 && m.len >= 7 && m.data[2] != 0xFF && m.data[5] == 0x1E) g_ctrlProto = 1;
-        else if (m.fkt == 0xC46 && m.len >= 5) g_ctrlProto = 2;
-        if (g_ctrlProto) {
-            g_ctrlSrc = m.src;
-            printf("[Knob] controller: knob turns from %04X (%s): only its keys count\n", m.src,
-                   g_ctrlProto == 1 ? "C10, keys in C20" : "C46, keys in C47 / C4F");
-        }
+    if (m.op == 0xC && m.data && !(g_selfDev && m.src == g_selfDev)) {
+        const int proto = m.fkt == 0xC10 && m.len >= 7 && m.data[2] != 0xFF && m.data[5] == 0x1E ? 1 : m.fkt == 0xC46 && m.len >= 5 ? 2 : 0;
+        if (proto && g_ctrl.turned(m.src, proto))
+            printf("[Knob] controller: knob turns from %04X (%s): its keys count\n", m.src, proto == 1 ? "C10, keys in C20" : "C46, keys in C47 / C4F");
     }
     if (m.inst == 0x01 && m.fkt == 0xC20 && m.op == 0xC) onC20(m, user);
 }
@@ -3192,9 +3190,9 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
             printf("\n");
         }
         const int proto = g_e5.fkt == 0xC10 || g_e5.fkt == 0xC20 ? 1 : 2;
-        if (g_ctrlProto && !(g_selfDev && g_e5.src == g_selfDev) && (g_e5.src != g_ctrlSrc || proto != g_ctrlProto)) {
-            printf("[Knob] %s %s ignored: not the controller's (its knob turns: %04X, %s)\n", ev.what,
-                   ev.down ? "down" : "up", g_ctrlSrc, g_ctrlProto == 1 ? "C10" : "C46");
+        if (!(g_selfDev && g_e5.src == g_selfDev) && !g_ctrl.counts(g_e5.src, proto)) {
+            printf("[Knob] %s %s ignored: not a controller's (%04X, %s, no knob turns from there)\n", ev.what,
+                   ev.down ? "down" : "up", g_e5.src, proto == 1 ? "C20" : "C47 / C4F");
             return;
         }
     }

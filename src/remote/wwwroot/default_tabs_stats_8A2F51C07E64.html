@@ -1,0 +1,43 @@
+<div class="tab-pane fade" id="stats" role="tabpanel" aria-labelledby="stats-tab">
+    <div class="row g-3 py-2">
+        <div class="col-12 col-md-6">
+            <div class="d-flex justify-content-between align-items-end"><span>[[Processor]]</span><span class="fs-3" id="statsTotal">-</span></div>
+            <canvas id="statsGraph" height="90" style="width: 100%; height: 90px; background: #181818;"></canvas>
+        </div>
+        <div class="col-12 col-md-6">
+            <div class="d-flex justify-content-between align-items-end"><span>[[Memory in use]]</span><span class="fs-3" id="statsMemory">-</span></div>
+            <canvas id="statsMemoryGraph" height="90" style="width: 100%; height: 90px; background: #181818;"></canvas>
+        </div>
+        <div class="col-12 col-md-8">
+            <input type="search" class="form-control" id="statsFilter" autocomplete="off" placeholder="[[Programs to show, e.g. HmiMain3D,nbt_remote]]">
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="input-group">
+                <label for="statsMs" class="input-group-text">[[Refresh every (seconds)]]</label>
+                <input type="number" class="form-control" id="statsMs" min="0.25" max="60" step="0.25">
+            </div>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm mt-3">
+            <thead><tr><th>[[Partition]]</th><th class="text-end">[[Budget]]</th><th class="text-end">100 ms</th><th class="text-end">1 s</th><th class="text-end">10 s</th></tr></thead>
+            <tbody id="statsGroups"></tbody>
+        </table>
+        <table class="table table-sm table-hover">
+            <thead><tr id="statsHead" style="cursor: pointer;">
+                <th data-col="1">[[Program]]</th><th class="text-end" data-col="0">PID</th><th class="text-end" data-col="2">[[Processor]]</th>
+                <th class="text-end" data-col="3">[[Priority]]</th><th class="text-end" data-col="4">[[Threads]]</th><th class="text-end" data-col="5">[[Private memory]]</th>
+            </tr></thead>
+            <tbody id="statsPrograms"></tbody>
+            <tfoot><tr id="statsSum" class="d-none"></tr></tfoot>
+        </table>
+    </div>
+    <div class="form-text mb-2">[[Bold: this web server. Private memory is an estimate and is looked up a few programs at a time.]]</div>
+    <details class="mb-3">
+        <summary>[[The last pictures of the live view, step by step]]</summary>
+        <div class="table-responsive"><table class="table table-sm">
+            <thead><tr><th class="text-end">[[After the one before]]</th><th class="text-end">[[Waited for a new frame]]</th><th class="text-end">[[GPU]]</th><th class="text-end">[[Queued]]</th><th class="text-end">[[Packing]]</th><th class="text-end">[[Handed over]]</th><th class="text-end">[[Frames since]]</th><th class="text-end">KB</th></tr></thead>
+            <tbody id="statsPictures"></tbody>
+        </table></div>
+    </details>
+</div>

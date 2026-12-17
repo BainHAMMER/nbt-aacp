@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<title>[[_appName]] - [[_vendorName]]</title>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+	<link type="image/png" rel="shortcut icon" href="/static/logo.png">
+    <link rel="stylesheet" href="/static/index.css">
+	<link rel="stylesheet" href="/static/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+    [[_additionalStylesheets]]
+</head>
+<body>
+    <div class="container">
+        <nav class="container navbar navbar-expand-md navbar-dark pt-1 px-1" style="z-index: 1000; pointer-events: none;">
+			<a class="navbar-brand" href="/">
+				<img id="mainLogo" src="/static/logo.png" alt="[[_appName]] - [[_vendorName]]" style="width:40px; pointer-events: auto;" data-path="/"/>
+			</a>
+			<ul class="navbar-nav ms-auto">
+                <li class="nav-item">
+					<button class="tbBtn btn btn-sm btn-dark d-flex align-items-center" onclick="reboot()" style="margin-right:10px; pointer-events: auto;">
+						<i class="fas fa-rotate-right"></i><span class="collapse navbar-collapse">&nbsp;[[&nbsp;Reboot]]</span>
+					</button>
+				</li>
+				<li class="nav-item">
+					<button class="tbBtn btn btn-sm btn-danger d-flex align-items-center" onclick="logOut()" style="margin-right:0px; pointer-events: auto;">
+						<i class="fas fa-arrow-right-from-bracket"></i><span class="collapse navbar-collapse">&nbsp;[[Log&nbsp;out]]</span>
+					</button>
+				</li>
+			</ul>
+		</nav>
+        <ul class="nav nav-tabs">
+            [[_additionalNavs]]
+            <li class="nav-item">
+                <a class="nav-link" id="updates-tab" data-bs-toggle="tab" href="#updates" role="tab" aria-controls="updates" aria-selected="false" onclick="displayDefault()">[[Updates]]</a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" id="password-tab" data-bs-toggle="tab" href="#password" role="tab" aria-controls="password" aria-selected="false" onclick="displayDefault()">[[Password]]</a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" id="language-tab" data-bs-toggle="tab" href="#language" role="tab" aria-controls="language" aria-selected="false" onclick="displayDefault()">[[Language]]</a>
+            </li>
+			<li class="nav-item">
+                <a class="nav-link" id="about-tab" data-bs-toggle="tab" href="#about" role="tab" aria-controls="about" aria-selected="false" onclick="displayDefault()">[[Information]]</a>
+            </li>
+        </ul>
+    </div>
+	<div class="container" id="mainContainer">
+        <div class="tab-content p-1" id="myTabContent">
+            [[_additionalTabs]]
+            <div class="tab-pane fade" id="updates" role="tabpanel" aria-labelledby="updates-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <form id="updateForm">
+                            <div class="mb-3">
+                                <label for="fileInput" class="form-label">[[The Windows installer of NBT Android Auto / CarPlay (.exe):]]</label>
+                                <input type="file" class="form-control" id="fileInput" required>
+                                <div class="form-text" id="updateVersion"></div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="updateSlot" class="form-label">[[Slot:]]</label>
+                                <select class="form-select" id="updateSlot">
+                                    <option value="">[[The one not running (default)]]</option>
+                                    <option value="a">A: [[_slota]]</option>
+                                    <option value="b">B: [[_slotb]]</option>
+                                </select>
+                            </div>
+                            <button type="submit" id="updateButton" class="btn btn-primary" disabled>[[Install]]</button>
+                        </form>
+                        <div id="updateFile" class="mt-3"></div>
+                        <div id="updateLog" class="border rounded p-2 mt-3 d-none" style="overflow-y: auto; max-height: 40vh; font-family: monospace; white-space: pre-wrap; background: #181818; color: #c9d1d9;"></div>
+                        <div id="updateResult" class="d-none"></div>
+                        <button type="button" id="updateReboot" class="btn btn-dark d-none" onclick="reboot()">[[Restart the head unit]]</button>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="password" role="tabpanel" aria-labelledby="password-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <form action="/password" method="POST">
+                            <div class="mb-3">
+                                <label for="currentPassword" class="form-label">[[Current Password]]</label>
+                                <input type="password" class="form-control" id="currentPassword" name="currentPassword" placeholder="" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="newPassword" class="form-label">[[New Password]]</label>
+                                <input type="password" class="form-control" id="newPassword" name="newPassword" placeholder="" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="confirmNewPassword" class="form-label">[[Confirm New Password]]</label>
+                                <input type="password" class="form-control" id="confirmNewPassword" name="confirmNewPassword" placeholder="" required>
+                            </div>
+                            <button type="submit" class="btn btn-success">[[Save]]</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+			<div class="tab-pane fade" id="language" role="tabpanel" aria-labelledby="language-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <form action="/language" method="POST">
+                            <div class="mb-3">
+								<label for="languageSelect" class="form-label">[[Display the user interface in the following language:]]</label>
+                                <select class="form-control" id="languageSelect" name="language" required>
+									[[_languageOptions]]
+								</select>
+                            </div>
+                            <button type="submit" class="btn btn-success">[[Save]]</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="about" role="tabpanel" aria-labelledby="about-tab">
+                <div class="card">
+                    <div class="card-body">
+                        <h4>[[_appName]]</h4>
+                        [[_systemUptime]]<br/>
+                        [[Installed package]]: [[_packageVersion]]<br/>
+                        [[Name]]: [[_proj_name]]<br/>
+                        [[Repo]]: [[_proj_repo]]<br/>
+                        [[Commit]]: [[_proj_commit]]<br/>
+                        [[Date]]: [[_proj_commit_dt]]<br/>
+                        [[Compiled]]: [[_proj_compiledOn]]<br/>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="/static/bootstrap.bundle.min.js"></script>
+    [[_additionalScripts]]
+	<script type="text/javascript" src="/static/default.js"></script>
+</body>
+</html>

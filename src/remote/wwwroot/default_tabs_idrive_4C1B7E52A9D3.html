@@ -1,0 +1,61 @@
+<div class="tab-pane fade" id="idrive" role="tabpanel" aria-labelledby="idrive-tab">
+    <div class="position-relative py-2">
+        <canvas id="imgIdrive" width="1280" height="480" style="display: block; width: 100%; background: #181818; touch-action: none; user-select: none;"></canvas>
+        <div id="idriveMessage" class="position-absolute top-50 start-50 translate-middle text-light text-center">[[Waiting for the picture...]]</div>
+    </div>
+    <div class="row align-items-center g-2" style="touch-action: manipulation; user-select: none;">
+        <div class="col-6 col-md-3 order-2 order-md-1 d-grid gap-2">
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MEDIA]]">MEDIA</button>
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_RADIO]]">RADIO</button>
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_TEL]]">TEL</button>
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_NAV]]">NAV</button>
+        </div>
+        <div class="col-12 col-md-6 order-1 order-md-2 d-flex justify-content-center align-items-center">
+            <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_LEFT]]" title="[[Turn left]]"><i class="fa-solid fa-rotate-left"></i></button>
+            <div class="position-relative mx-3" style="width: 200px; height: 200px;">
+                <nav class="d-pad">
+                    <a class="up" data-idrive-key="[[IDRIVE_KEY_TILT_UP]]" title="[[Tilt up]]"></a>
+                    <a class="right" data-idrive-key="[[IDRIVE_KEY_TILT_RIGHT]]" title="[[Tilt right]]"></a>
+                    <a class="down" data-idrive-key="[[IDRIVE_KEY_TILT_DOWN]]" title="[[Tilt down]]"></a>
+                    <a class="left" data-idrive-key="[[IDRIVE_KEY_TILT_LEFT]]" title="[[Tilt left]]"></a>
+                </nav>
+                <button type="button" class="btn btn-dark rounded-circle position-absolute top-50 start-50 translate-middle" style="width: 64px; height: 64px; z-index: 3;" data-idrive-key="[[IDRIVE_KEY_PUSH]]" title="[[Push]]">OK</button>
+            </div>
+            <button type="button" class="btn btn-lg btn-dark" data-idrive-turn="[[IDRIVE_KEY_TURN_RIGHT]]" title="[[Turn right]]"><i class="fa-solid fa-rotate-right"></i></button>
+        </div>
+        <div class="col-6 col-md-3 order-3 d-grid gap-2">
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_MENU]]">MENU</button>
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_BACK]]">BACK</button>
+            <button type="button" class="btn btn-dark" data-idrive-key="[[IDRIVE_KEY_OPTION]]">OPTION</button>
+            <button type="button" class="btn btn-dark" id="pdcButton" title="[[Open or close the parking display]]">PDC</button>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mt-3" style="touch-action: manipulation; user-select: none;">
+        <button type="button" class="btn btn-outline-dark" id="soundButton" title="[[Plays CarPlay / Android Auto in this browser too]]"><i class="fa-solid fa-headphones"></i>&nbsp;[[Listen here]]</button>
+        <button type="button" class="btn btn-outline-dark" id="micButton" title="[[Sends this computer's microphone to CarPlay / Android Auto instead of the car's]]"><i class="fa-solid fa-microphone"></i>&nbsp;[[Microphone]]</button>
+        <button type="button" class="btn btn-outline-dark" id="voiceButton" title="[[Opens Siri in CarPlay, the Google Assistant in Android Auto, as the steering wheel's voice button held]]"><i class="fa-solid fa-comment-dots"></i>&nbsp;[[Siri / Assistant]]</button>
+        <div class="btn-group" role="group" aria-label="[[The car's volume]]">
+            <button type="button" class="btn btn-dark" data-volume="0" title="[[Mute the car]]"><i class="fa-solid fa-volume-xmark"></i></button>
+            <button type="button" class="btn btn-dark" data-volume="-1" title="[[The car's volume down]]"><i class="fa-solid fa-volume-low"></i></button>
+            <button type="button" class="btn btn-dark" data-volume="1" title="[[The car's volume up]]"><i class="fa-solid fa-volume-high"></i></button>
+        </div>
+        <span class="text-secondary" id="volumeLevel" style="min-width: 7em;"></span>
+        <div class="w-100 text-center form-text mt-0" id="soundText"></div>
+    </div>
+    <div class="card mt-3">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-sm-6">
+                    <label for="idriveFps" class="form-label">[[Pictures per second:]]&nbsp;<span id="idriveFpsValue"></span></label>
+                    <input type="range" class="form-range" id="idriveFps" min="0.5" step="0.5">
+                    <div class="form-text">[[More often for a moment after every key.]] <span id="idrivePause" class="d-none">[[The car's screen pauses briefly for each one.]] <span id="idriveShot"></span></span></div>
+                </div>
+                <div class="col-sm-6">
+                    <div class="form-label">[[Keyboard]]</div>
+                    <div class="form-text">[[&uarr; &darr; or the mouse wheel: turn, &larr; &rarr;: tilt, Shift + &uarr; &darr;: tilt up / down, Enter: push, Esc: BACK, M: MENU, O: OPTION, 1 MEDIA, 2 RADIO, 3 TEL, 4 NAV]]</div>
+                    <div class="form-text">[[The picture alone:]] <a href="/stream/[[_streamAddress]]" target="_blank">/stream/[[_streamAddress]]</a></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -84,6 +84,14 @@ def loader_command(qcc, output):
             "-o", output]
 
 
+def remote_command(qcc, output, version=".", tlsinc=(), tlslibs=()):
+    """qcc arguments for src/remote/nbt_remote.cpp (run in src/remote; also scripts/build_remote.py); version: the folder of
+    version_info.h."""
+    ref = "../android_auto/knob/ref"
+    return [qcc, *CXX, "-O2", "-DNBT_VERSION_INFO", *(["-DNBT_TLS"] if tlslibs else []), *tlsinc, "-I" + version, "-I" + ref, "nbt_remote.cpp", ref + "/dsi_client.cpp", ref + "/most/client.cpp", *tlslibs, "-lsocket", "-lz",
+            "-o", output]
+
+
 def check_loader(path):
     """The loader must name no library (no NEEDED entry) and import only LOADER_IMPORTS."""
     dynamic = subprocess.run([tool("ntox86-readelf"), "-d", str(path)], stdout=subprocess.PIPE,
@@ -496,6 +504,9 @@ def compile_all(b, work, out, hmi_libs):
                 (b.cxx("-Iref", "nbt_hwvideo.cpp", *ref, "-o", o("nbt_hwvideo")), knob),
                 (b.cxx("-Iref", "nbt_cluster.cpp", *ref, "-o", o("nbt_cluster"), "-lm"), knob),
                 (b.cxx("-Iref", "nbt_key.cpp", *ref, "-o", o("nbt_key")), knob)])
+
+    b.section("nbt_remote (iDrive in the browser, docs/REMOTE.md; its web files: build_remote.py)")
+    b.must(remote_command(b.qcc, o("nbt_remote"), ".", tlsinc, tlslibs), w / "src/remote")
 
     b.section("nbt_hmi_peek (test: reads values of the running HMI, docs/PARKING-RETURN.md)")
     b.must(b.cc("-O2", "-Wall", "-Wextra", (w / "src/idrive/nbt_hmi_peek.c").as_posix(), "-o", o("nbt_hmi_peek")), w)

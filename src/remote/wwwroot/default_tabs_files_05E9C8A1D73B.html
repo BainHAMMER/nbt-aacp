@@ -1,0 +1,25 @@
+<div class="tab-pane fade" id="files" role="tabpanel" aria-labelledby="files-tab">
+    <form id="filesGo" class="input-group my-2">
+        <button type="button" class="btn btn-outline-secondary" id="filesUp" title="[[Up]]"><i class="fa-solid fa-arrow-up"></i></button>
+        <input type="text" class="form-control" id="filesPath" value="/" autocomplete="off" spellcheck="false" aria-label="[[Folder]]">
+        <button type="submit" class="btn btn-outline-secondary" title="[[Show]]"><i class="fa-solid fa-rotate-right"></i></button>
+        <button type="button" class="btn btn-primary" id="filesUpload"><i class="fa-solid fa-upload"></i>&nbsp;[[Upload]]</button>
+    </form>
+    <input type="file" id="filesInput" class="d-none" multiple>
+    <div class="d-flex flex-wrap justify-content-between">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="filesProgram" checked>
+            <label class="form-check-label" for="filesProgram">[[Make programs and scripts executable]]</label>
+        </div>
+        <div class="text-secondary" id="filesFree"></div>
+    </div>
+    <div id="filesLog"></div>
+    <div id="filesError" class="alert alert-danger mt-2 d-none"></div>
+    <div class="table-responsive" id="filesArea" style="min-height: 40vh;">
+        <table class="table table-sm table-hover mt-2">
+            <thead><tr><th>[[Name]]</th><th class="text-end">[[Size]]</th><th class="text-end d-none d-md-table-cell">[[Changed]]</th><th class="text-end d-none d-md-table-cell">[[Rights]]</th></tr></thead>
+            <tbody id="filesList"></tbody>
+        </table>
+    </div>
+    <div class="form-text mb-2">[[Click a folder to open it, a file to download it. Files can be dropped here. Nothing in /dev and /proc can be downloaded. /fs/ram3 is memory: empty again after a restart.]]</div>
+</div>

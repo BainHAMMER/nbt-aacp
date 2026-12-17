@@ -1,0 +1,24 @@
+# nbt_remote: iDrive's screen and controller in the browser (docs/REMOTE.md).
+# This file is an example; nbt_remote uses the same values when there is no remote.conf.
+# To change them: copy it to remote.conf in NbtAndroidAutoRT and edit that copy; restart nbt_remote.
+# The Password and Language pages write into remote.conf.
+#
+# port      1 to 65535; on the diagnostic (ENET) network the car lets in only 80 and 8000 of the usual web ports
+# bind      the address it listens on (0.0.0.0: all of the car's)
+# user      the login; password  its password
+# language  a folder of lang/ (en-US, ro-RO)
+# stream    the picture's name: http://<car>:<port>/stream/<stream>
+# fps       pictures a second while a page is open (0.1 to 30); max_fps  the most a page may choose, and after a key
+# stats_ms  how often the Statistics page is refreshed (250 to 60000 ms)
+# fast      1: should the pictures not come straight from the window server's memory, it packs its PNG fast
+#           (a change in its memory while this runs, docs/REMOTE.md)
+port=8000
+bind=0.0.0.0
+user=admin
+password=admin
+language=en-US
+stream=idrive
+fps=1
+max_fps=30
+stats_ms=1000
+fast=0
