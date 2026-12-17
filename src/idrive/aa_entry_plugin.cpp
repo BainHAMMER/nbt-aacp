@@ -202,7 +202,7 @@ unsigned holdText(unsigned text) {
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
 //       [ ] Use the car's GPS in CarPlay / Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
-//       Rainer Tok's; 2026-12-14), [x] Wireless CarPlay / Android Auto * (no wifi.off: boot.sh stages nbt_wifi, the
+//       Rainer Tok's; 2026-12-14), [x] Wireless CarPlay / Android Auto (no wifi.off, native_service, live: nbt_wifi, the
 //       USB Wi-Fi stick's or the head unit's own module's access point; owner 2026-12-17), [ ] Wireless: use the head
 //       unit's own Wi-Fi (wifi-onboard.on, native_service, live; it needs the car's Wi-Fi antenna, so off by default,
 //       owner 2026-12-17), [ ] Wireless: Android Auto instead of CarPlay

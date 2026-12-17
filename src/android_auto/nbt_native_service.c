@@ -364,6 +364,9 @@ static void keep_reported(unsigned session)
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
 #define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
+/* "Wireless CarPlay / Android Auto" unticked: no stick, no own module, at once (the bridge board is not meant) */
+#define WIFI_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off"
+static int wireless_off(void) { return access(WIFI_OFF, F_OK) == 0; }
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
  * no phone, no board, no stick. Only with WIFI_ONBOARD_ON (off without it since 2026-12-17: the module needs the car's Wi-Fi
  * antenna; with it a phone saw -43 dBm, without it -80 to -87 at the head unit on one car and no phone ever joined on another) */
@@ -897,6 +900,13 @@ static void interface_dpi(void)
 
 #define WIFI_SOCKET "/fs/ram3/nbt-aa-native/wifi.sock"
 
+/* nbt_wifi's log of the run before stays as wifi.log.1: it says why that one ended */
+static Child wifi_spawn(char* const args[])
+{
+    rename("wifi.log", "wifi.log.1");
+    return spawn(args, 0, "wifi.log");
+}
+
 /* both running while the stick is the mode: the gate first (iDrive's iPod handler must not get /dev/IAP1 before it),
  * nbt_wifi for as long as the stick stays (its access point outlives the sessions). A program that ended is started
  * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by wifi.off: not again). */
@@ -920,7 +930,7 @@ static void local_wifi_up(Child* wifi, Child* gate)
     }
     if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
-        if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3) {
+        if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3 && wireless_off()) {
             if (!said_off++)
                 printf("[native] local wireless: nbt_wifi is switched off (wifi.off)\n");
             return;
@@ -929,7 +939,7 @@ static void local_wifi_up(Child* wifi, Child* gate)
             printf("[native] local wireless: nbt_wifi ended (status %d): again\n", wifi->status);
         unlink(WIFI_SOCKET);   /* a stale one of a run that crashed */
         setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
-        *wifi = spawn(args, 0, "wifi.log");
+        *wifi = wifi_spawn(args);
         setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
         printf("[native] local wireless: nbt_iapgate and nbt_wifi started\n");
         wifi_next = ms() + 10000;
@@ -945,11 +955,11 @@ static void local_wifi_wired(Child* wifi, Child* gate)
         printf("[native] local wireless: nbt_iapgate stopped (a wired iPhone)\n");
         end(gate);
     }
-    if (!alive(wifi) && ms() >= wifi_next && !(WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3 && wifi_next)) {
+    if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", 0};
         unlink(WIFI_SOCKET);
         setenv("LD_LIBRARY_PATH", SYSTEM_LIBRARY_PATH, 1);
-        *wifi = spawn(args, 0, "wifi.log");
+        *wifi = wifi_spawn(args);
         setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
         printf("[native] local wireless: nbt_wifi started for the wired session's offer\n");
         wifi_next = ms() + 10000;
@@ -1017,14 +1027,14 @@ static int local_source(int type)
     if (type || g_phone_present || g_stick_present) {
         quiet = 0;
         seen = 1;
-        if (type || !g_stick_present)
+        if (type || !g_stick_present || wireless_off())
             return 0;
         g_onboard = 0;
         return 1;
     }
     if (!quiet)
         quiet = ms();
-    if (access(WIFI_ONBOARD_ON, F_OK) != 0 || ms() - quiet < (seen ? 10000 : onboard_wait()) || !onboard_there())
+    if (wireless_off() || access(WIFI_ONBOARD_ON, F_OK) != 0 || ms() - quiet < (seen ? 10000 : onboard_wait()) || !onboard_there())
         return 0;
     g_onboard = 1;
     return 1;
@@ -1526,7 +1536,8 @@ int main(int argc, char** argv)
                     next_poll = ms() + 2000;
                     if (!local_source(t2) || g_onboard != onboard) {
                         printf("[native] local wireless: %s: session %u ended\n",
-                               t2 || g_phone_present  ? "a phone or the bridge board was plugged in"
+                               wireless_off()         ? "wireless was switched off"
+                               : t2 || g_phone_present ? "a phone or the bridge board was plugged in"
                                : g_onboard != onboard ? "a Wi-Fi stick was plugged in"
                                : onboard              ? "the own Wi-Fi module was switched off"
                                                       : "the Wi-Fi stick was unplugged",
@@ -1550,7 +1561,7 @@ int main(int argc, char** argv)
         }
         /* any other mode (or none): the local wireless programs go (the stick unplugged, or something that comes
          * first is there) */
-        if (g_local_wifi && g_stick_present && type == PHONE_CARPLAY) {
+        if (g_local_wifi && g_stick_present && type == PHONE_CARPLAY && !wireless_off()) {
             local_wifi_wired(&wifi, &iapgate);
             if (alive(&wifi)) {   /* its access point up before nbt_carplay reads it (it takes about 3 s) */
                 long long until = ms() + 6000;
@@ -1558,8 +1569,9 @@ int main(int argc, char** argv)
                     usleep(200000);
             }
         } else
-            local_wifi_down(&wifi, &iapgate, type || g_phone_present ? "a phone or the bridge board comes first"
-                                                                     : "no Wi-Fi stick");
+            local_wifi_down(&wifi, &iapgate, wireless_off()            ? "switched off"
+                                                 : type || g_phone_present ? "a phone or the bridge board comes first"
+                                                                           : "no Wi-Fi stick");
         if (!type) {
             attempts = 0;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */

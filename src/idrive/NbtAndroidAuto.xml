@@ -141,7 +141,7 @@
            LOCATION sensor, Rainer Tok's (discussion 56); CarPlay offers the iPhone the position over iAP2; after a reboot -->
       <raAction id="3001"/>
       <!-- Wireless (Features, owner 2026-12-17): "Wireless CarPlay / Android Auto" on by default, flag wifi.off when
-           unticked (boot.sh then stages no nbt_wifi: after a reboot); "Wireless: use the head unit's own Wi-Fi" off by
+           unticked (native_service, live); "Wireless: use the head unit's own Wi-Fi" off by
            default (it needs the car's Wi-Fi antenna), flag wifi-onboard.on when ticked; "Wireless: Android Auto instead
            of CarPlay" off by default, flag wifi-aa when ticked (native_service); the first two switched off also remove
            wifi.ap (plugin) -->
@@ -462,7 +462,7 @@
           <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS in CarPlay / Android Auto *"/>
           <!-- local wireless (a USB Wi-Fi stick or the head unit's own module); the other two greyed out while it is off
                (plugin) -->
-          <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto *"/>
+          <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto"/>
           <checkbox id="3203" action="3204" model="3205" text="Wireless: use the head unit's own Wi-Fi"/>
           <checkbox id="3206" action="3207" model="3208" text="Wireless: Android Auto instead of CarPlay"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>

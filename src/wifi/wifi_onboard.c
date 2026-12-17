@@ -41,6 +41,13 @@ static unsigned g_len;
 static unsigned char g_mac[6];
 static int g_started;
 
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
 static const char* program(const char* name, char* path, size_t size)
 {
     int i;
@@ -60,9 +67,10 @@ static int run(char* argv[], char* out, size_t size, int secret)
     char path[64];
     char* env[] = {PATHS, LIBS, 0};
     struct inheritance inh;
-    int p[2], map[3], status = 0, left = 10000, nul;
+    int p[2], map[3], status = 0, nul;
     size_t n = 0;
-    pid_t pid;
+    pid_t pid, ended = 0;
+    const long long until = now_ms() + 10000;   /* whatever it prints, and also when it closes its output and stays */
     out[0] = 0;
     if (!program(argv[0], path, sizeof(path))) {
         say("onboard: %s not found", argv[0]);
@@ -89,17 +97,15 @@ static int run(char* argv[], char* out, size_t size, int secret)
         close(p[0]);
         return -1;
     }
-    while (left > 0) {
+    while (now_ms() < until) {
         struct pollfd q;
         char b[256];
         ssize_t r;
         q.fd = p[0];
         q.events = POLLIN;
         q.revents = 0;
-        if (poll(&q, 1, 200) <= 0) {
-            left -= 200;
+        if (poll(&q, 1, 200) <= 0)
             continue;
-        }
         r = read(p[0], b, sizeof(b));
         if (r <= 0)
             break;
@@ -110,13 +116,15 @@ static int run(char* argv[], char* out, size_t size, int secret)
         out[n] = 0;
     }
     close(p[0]);
-    if (left <= 0) {
+    while ((ended = waitpid(pid, &status, WNOHANG)) != pid && (!ended || errno == EINTR) && now_ms() < until)
+        usleep(5000);
+    if (ended != pid) {
         say("onboard: %s %s does not end: stopped", argv[0], argv[1] ? argv[1] : "");
         kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
     }
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    status = left > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    status = ended == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     {
         char line[200];
         size_t i, k = 0;

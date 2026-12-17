@@ -43,12 +43,14 @@ Wireless Android Auto is **opt-in** so existing Wireless CarPlay behaviour is un
 2. Tick Settings > Features > **Wireless: Android Auto instead of CarPlay** in iDrive (it writes the flag file
    `/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa`; by hand: `echo 1 >` that file), then write the Wi-Fi config on the head unit:
    ```sh
-   printf "ssid=NBT-AA\npassphrase=12345678\nchannel=36\ncountry=EE\n" > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf
+   printf "ssid=NBT-AA\nchannel=36\ncountry=EE\n" > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf
+   cat /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.psk   # the password nbt_wifi made; there once its network was up
    ```
    *(To switch back to Wireless CarPlay, untick it, or remove `wifi-aa`.)*
 3. On your Android phone:
    - Open **Android Auto → Settings → Developer settings → Start head unit server**.
-   - Connect phone Wi-Fi to **`NBT-AA`** (password `12345678`).
+   - Connect phone Wi-Fi to **`NBT-AA`** (the password in `wifi.psk`). Do not set a simple one: the car takes any phone's certificate, so over
+     Wi-Fi the password is what keeps others out.
 4. Open the Android Auto page in iDrive.
 
 ---

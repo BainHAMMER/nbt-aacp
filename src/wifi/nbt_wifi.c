@@ -395,6 +395,7 @@ static int push_beacon(void)
     if (n && (g_rtw88 ? rtw88_nbt_beacon(b, n)
                       : rtwn_r21au_beacon(&g_sc, b, (int)n, g_chan.ic_flags & IEEE80211_CHAN_5GHZ ? 1 : 0))) {
         say("wifi: the beacon could not be put into the chip");
+        g_beacon_dirty = 1;   /* again in 200 ms (run) */
         return -1;
     }
     return 0;
@@ -692,7 +693,7 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
     char m[18];
     unsigned char mac[6];
     int rc, left = 0;
-    long long next_stats = ms_now() + 30000, next_tick = 0;
+    long long next_stats = ms_now() + 30000, next_tick = 0, next_beacon = 0;
     memset(&g_sc, 0, sizeof(g_sc));
     memset(&health, 0, sizeof(health));
     *need_exit = 0;
@@ -800,11 +801,12 @@ static int run(const struct wifi_conf* conf, const unsigned char* fw, unsigned f
             ap_tick(&g_ap);
             pthread_mutex_unlock(&g_ap_m);
         }
-        if (g_beacon_dirty) {
+        if (g_beacon_dirty && t >= next_beacon) {
             if (wifi_health_beacon(&health, push_beacon() == 0)) {
                 say("wifi: beacon push failed %u times in a row: resetting", health.beacon_fails);
                 break;
             }
+            next_beacon = health.beacon_fails ? t + 200 : 0;
         }
         if (g_beacons_off_until && t >= g_beacons_off_until) {
             g_beacons_off_until = 0;

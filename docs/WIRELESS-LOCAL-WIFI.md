@@ -143,7 +143,7 @@ With that and nothing usable on USB (no phone, no bridge board, no stick), at on
 native_service starts `nbt_wifi --onboard`: BMW's `uaputl` (`/opt/conn/bin`) sets up the module's access point on `uap0`
 (WPA2 with CCMP, 2.4 GHz rates), with the same name and passphrase as with a stick. WPA2 is the module's work here.
 
-The Ethernet frames go through the network stack's `/dev/bpf` (built into the car's `io-pkt-v4`), `src/wifi/wifi_onboard.c`.
+The Ethernet frames go through the network stack's `/dev/bpf` (built into the car's `io-pkt-v6-hc`), `src/wifi/wifi_onboard.c`.
 So DHCP, nbt_carplay's own TCP/IP stack and 192.168.105.1 stay as with the stick, and the car's packet filter is not
 touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`, Settings >
 Features > "Wireless: Android Auto instead of CarPlay") is wired up the same way, not tried over the module yet.
@@ -225,9 +225,12 @@ start: `BMW NBT` until the next one. Until 2026-12-17 the name was `NBT-CarPlay`
 by itself. A `wifi.conf` with `ssid=NBT-CarPlay` in it keeps that name.
 
 A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
-Settings > Features > "Wireless CarPlay / Android Auto" unticked, after a reboot; it writes `wifi.off` and removes
+Settings > Features > "Wireless CarPlay / Android Auto" unticked, at once (a running wireless session ends); it writes `wifi.off` and removes
 `wifi.ap`, so wired sessions stop offering the network (by hand: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off`).
-boot.sh then does not stage nbt_wifi; nbt_wifi itself also ends with status 3. Or `NBT_WIFI=0` in nbt_wifi's environment.
+native_service looks at it every second or two and stops nbt_wifi and nbt_iapgate; nbt_wifi itself also ends with status 3. Or `NBT_WIFI=0` in nbt_wifi's environment.
+
+While wireless is on (a stick, or the own module ticked), the iPhone's iAP channel over Bluetooth belongs to nbt_carplay and
+BMW's iPod driver does not get it (nbt_iapgate), also when no iPhone comes. That is meant: wireless off gives it back.
 
 The head unit's own Bluetooth address (iAP2's Bluetooth transport component) comes from BMW's
 `/fs/sda1/opt/conn/bdaddr.txt` (the first run of 12 hex digits in it; its exact format is not known here) or

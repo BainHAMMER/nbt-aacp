@@ -133,6 +133,13 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **"Wireless CarPlay / Android Auto" works at once (not driven):** the switch no longer needs a reboot, as the one for the
+  head unit's own Wi-Fi. Unticked, a running wireless session ends and BMW's iPod driver gets the iPhone's Bluetooth channel
+  back.
+- **Wi-Fi: three small repairs (host-tested, not driven):** a command to the head unit's own module is stopped after 10 s
+  whatever it does; a beacon that did not get into a USB stick's chip is tried again after 200 ms (before: only at its
+  next change, so the reset after 5 failures could never come); the log of the run before stays (`wifi.log.1`, also in
+  Save logs).
 - **iDrive in the browser (Advanced > Enable web server, off by default):** a web server on the car (`nbt_remote`) that shows
   iDrive's screen and takes the controller's keys, turns and tilts from the page, long presses included. The pictures come
   from the GPU without stopping iDrive's screen (car 2026-12-16: 30 to 60 ms each). While nobody is connected it only waits: no
