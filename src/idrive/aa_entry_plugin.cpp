@@ -1048,17 +1048,24 @@ public:
         if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
-    // the hold page's lines, off while a session runs (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
+    static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
+        char b[8]={0};
+        const int fd=open(kStepFile,O_RDONLY);
+        if(fd<0)return false;
+        const int n=read(fd,b,sizeof(b)-1);close(fd);
+        return n>=5&&!strncmp(b,"ready",5);
+    }
+    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
     // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
     void holdLines(bool session) {
-        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0)==linesOff)return;
+        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return;
         linesOff=!linesOff;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
         static const unsigned lines[]={kStatusLabel,848,849,987,989};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
-        plog(linesOff?"hold page: its lines off (a session)":"hold page: its lines back (no session)",0);
+        plog(linesOff?"hold page: its lines off (the picture is up)":"hold page: its lines back (no picture)",0);
     }
     // HMI thread, every 500 ms while one of our pages has the focus: status text, the settings' models. Those only while
     // a menu page has the focus (its focus refreshes them all, menuFocusBit): none is on the hold state, and with the

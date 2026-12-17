@@ -51,7 +51,7 @@ struct Car {
         if (linesRule == 1 && focusAt >= 0)
             linesOff = session && (on || gear == kGearReverse || !focused || t - focusAt < 1000);
         else if (linesRule == 2)
-            linesOff = holdLinesOff(session, focusAt >= 0);
+            linesOff = holdLinesOff(session, focusAt >= 0, true);
     }
     void gearIs(long long t, int g)   // nbt_decoder: R hides at once
     {

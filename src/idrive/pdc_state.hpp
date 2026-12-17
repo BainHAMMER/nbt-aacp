@@ -68,9 +68,11 @@ inline bool pdcOverInFront(bool pdcOn, bool ourPageFocused, int gear, long long 
 // f10test31: the park display opened at 337.960 (CDS said N; R came 0.37 s later), the picture went at 337.972, the
 // lines were taken off at 337.971: the page under the picture still had them. No event comes early enough, so with a
 // session they are off from the page's first frame on (not before it was opened once). No session: as they are.
-inline bool holdLinesOff(bool session, bool pageOpened)
+// While the session still waits for its first picture (pictureUp: its stage is "ready") they stay: without them nothing on
+// the page said how to get to the settings while wireless waited for the iPhone (car 2026-12-17).
+inline bool holdLinesOff(bool session, bool pageOpened, bool pictureUp)
 {
-    return session && pageOpened;
+    return session && pageOpened && pictureUp;
 }
 
 #endif
