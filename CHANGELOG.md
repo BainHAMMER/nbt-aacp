@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay, music with short drops:** a sound packet lost on the Wi-Fi is asked for again (AirPlay's own request);
+  one that does not come is covered instead of skipped, so the music no longer jumps 23 ms each time and its buffer does not
+  run empty after a while.
 - **Automatic Realtek Wi-Fi firmware download in the build (`scripts/local_setup.py`, build-tested):** `build_all.py`
   and `make_payload.py` now download and SHA-256-verify both `rtl8821aufw.bin` (from pinned FreeBSD `rtwn`, decoded
   from `.fw.uu`) and `rtw8822b_fw.bin` (from pinned `linux-firmware`), plus their licence texts, into `local/wifi/`
