@@ -203,6 +203,7 @@ long long screen_last_message(void);   /* ms_now() of the iPhone's last screen m
 
 int audio_start(void);    /* the A2I outputs */
 void audio_stop(void);
+void audio_stream_control(int type, unsigned short port);   /* the iPhone's control port: lost packets are asked for there */
 int audio_stream_open(int type, const char* audio_type, unsigned long long format, unsigned long long connection,
                       const unsigned char key[32], unsigned short* data_port, unsigned short* control_port);
 void audio_stream_close(int type);   /* -1: all */

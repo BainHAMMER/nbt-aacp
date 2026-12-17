@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- **Wireless CarPlay, music with short drops:** a sound packet lost on the Wi-Fi is asked for again (AirPlay's own request);
+  one that does not come is covered instead of skipped, so the music no longer jumps 23 ms each time and its buffer does not
+  run empty after a while.
 - **Wireless CarPlay without board, the first connection:** the start request (`CarPlayStartSession`) now waits until the
   iPhone is on our Wi-Fi. Sent before that, the iPhone joined the Wi-Fi but never opened CarPlay, and only the next session
   worked, about a minute later ("iPhone joining the Wi-Fi").

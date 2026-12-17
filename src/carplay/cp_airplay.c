@@ -1940,6 +1940,7 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             if (!g_opt.audio ||
                 audio_stream_open((int)type, audio_type ? audio_type : "default", fmt, connection, key, &dp, &cport))
                 continue;
+            audio_stream_control((int)type, (unsigned short)bp_num_or(st, "controlPort", 0));
             s->audio[type - 100] = 1;
             {
                 struct bp* e = bp_add(streams, bp_dict());

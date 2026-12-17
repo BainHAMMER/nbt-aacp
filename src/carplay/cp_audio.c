@@ -155,6 +155,9 @@ static int q_take(struct queue* q, int* l, int* r)
 
 /* ---- streams ---- */
 
+#define CONCEAL_N 1024   /* frames of one AAC packet */
+#define BLEND_N 256
+
 struct stream {
     int on, type, queue, rate, channels, codec, call;
     struct decoder* dec;
@@ -171,7 +174,13 @@ struct stream {
     struct hqrs hq;   /* at another rate than the mix (not a call): the converter, see hq_resample.h */
     /* timestamps: the jumps mark a new track (and are logged) */
     unsigned last_ts, last_seq;
-    int last_delta, have_last, jumps_logged, control_logged;
+    int last_delta, have_last, jumps_logged;
+    /* lost packets (wireless media): asked for at the iPhone's control port, else covered (conceal) */
+    volatile unsigned short peer_control;
+    unsigned asked, came, missing;
+    short hist[2 * CONCEAL_N];   /* the last packet's sound, stereo */
+    int hist_have, blend;        /* blend: frames still to go over from the covering sound into the next packet */
+    int cover_l, cover_r;
     /* feedback */
     int started;
     unsigned first_sample;
@@ -420,6 +429,44 @@ static void resample(struct stream* s, struct queue* q, int l, int r)
     s->prev_r = r;
 }
 
+/* Lost packets (wireless media, under g_m): their time is filled, so the sound after them does not come early (a skip) and
+ * the queue does not run down packet by packet to a pause. With the sound just heard, backwards (no step at its start) and
+ * fading, for one packet; silence for more */
+static void conceal(struct stream* s, unsigned lost)
+{
+    unsigned k, i;
+    if (!s->hist_have || lost > 8)
+        return;
+    for (k = 0; k < lost; ++k)
+        for (i = 0; i < CONCEAL_N; ++i) {
+            const int g = k ? 0 : (int)(CONCEAL_N - i);
+            const short* f = s->hist + 2 * (CONCEAL_N - 1 - i);
+            s->cover_l = f[0] * g / CONCEAL_N;
+            s->cover_r = f[1] * g / CONCEAL_N;
+            resample(s, &g_q[s->queue], s->cover_l, s->cover_r);
+        }
+    s->blend = BLEND_N;
+}
+
+/* AirPlay's request for lost packets: type 85 to the iPhone's control port, the first one's sequence number and how many;
+ * each comes back to our control port as type 86, 4 bytes before the packet as it was */
+static void ask_again(struct stream* s, const struct net_addr* iphone, unsigned first, unsigned count)
+{
+    unsigned char b[8] = {0x80, 0xd5, 0, 1, 0, 0, 0, 0};
+    struct net_addr to = *iphone;
+    if (!s->peer_control || !iphone->port)
+        return;
+    to.port = s->peer_control;
+    b[4] = (unsigned char)(first >> 8);
+    b[5] = (unsigned char)first;
+    b[6] = (unsigned char)(count >> 8);
+    b[7] = (unsigned char)count;
+    net_sendto(s->control, b, sizeof(b), &to);
+    if (!s->asked)
+        say("audio %d: a packet is missing: asked for again (port %u)", s->type, to.port);
+    s->asked += count;
+}
+
 static void raise_priority_to(int prio)
 {
     struct sched_param p;
@@ -455,12 +502,14 @@ static int seq_diff(unsigned a, unsigned b)
 static void process_audio_packet(struct stream* s, short* dec, unsigned char* pcm, unsigned m, unsigned ts,
                                  unsigned seq, int marker, unsigned payload_type)
 {
-    unsigned i, frames;
+    unsigned i, frames, lost = 0;
     if (g_opt.wireless) {
         if (s->have_last) {
             const unsigned step = (seq - s->last_seq) & 0xffffu;
             const int d = (int)(ts - s->last_ts);
             if (step > 1 && step < 100 && s->last_delta && d == s->last_delta * (int)step) {
+                lost = step - 1;
+                s->missing += lost;
                 if (s->jumps_logged++ < 200)
                     say("audio %d: %u packet(s) lost", s->type, step - 1);
             } else if ((s->last_delta && d != s->last_delta * (int)step) || marker) {
@@ -544,11 +593,27 @@ static void process_audio_packet(struct stream* s, short* dec, unsigned char* pc
         }
         if (media_quiet())
             frames = 0;   /* sent around and after the pause */
+        if (lost && frames && s->last_delta == CONCEAL_N)
+            conceal(s, lost);
+        if (!frames)
+            s->hist_have = s->blend = 0;
     }
     for (i = 0; i < frames; ++i) {
         const short* f = s->dec ? dec + i * s->channels : (const short*)(pcm + i * 2 * s->channels);
-        resample(s, &g_q[s->queue], f[0], s->channels > 1 ? f[1] : f[0]);
+        int l = f[0], r = s->channels > 1 ? f[1] : f[0];
+        if (s->blend) {
+            l += (s->cover_l - l) * s->blend / BLEND_N;
+            r += (s->cover_r - r) * s->blend / BLEND_N;
+            --s->blend;
+        }
+        if (g_opt.wireless && frames == CONCEAL_N) {
+            s->hist[2 * i] = (short)l;
+            s->hist[2 * i + 1] = (short)r;
+        }
+        resample(s, &g_q[s->queue], l, r);
     }
+    if (frames)
+        s->hist_have = g_opt.wireless && frames == CONCEAL_N;
     if (s->queue == Q_MEDIA)
         q_trim(&g_q[Q_MEDIA]);
     g_q[s->queue].last_in = ms_now();
@@ -571,18 +636,36 @@ static void* stream_thread(void* arg)
     unsigned char p[4096], pcm[4096], nonce[12];
     static short decoded[3][5760 * 2];   /* per stream type: up to 120 ms at 48 kHz, stereo */
     short* dec = decoded[s->type - 100];
-    struct net_addr from;
-    long long last_log = ms_now();
+    struct net_addr from, iphone;
+    long long last_log = ms_now(), asked_at = 0;
+    unsigned asked_seq = 0, asked_n = 0, asked_times = 0;   /* the latest request: the first packet, how many */
     struct reorder_slot* ro = 0;
     int ro_have = 0;
     unsigned ro_next = 0, ro_count = 0, ro_reordered = 0, ro_late = 0, last_pt = 0;
     long long ro_gap_since = 0;
     if (g_opt.wireless && s->queue == Q_MEDIA)
         ro = (struct reorder_slot*)calloc(REORDER_N, sizeof(*ro));
+    memset(&iphone, 0, sizeof(iphone));
     raise_priority_to(18);   /* above normal apps / video bursts, below the 21 SCHED_RR A2I writers */
     while (!s->closing && !g_stop) {
-        const int n = net_recvfrom(s->data, p, sizeof(p), ro && ro_count ? 20 : 500, &from);
+        int n = net_recvfrom(s->data, p, sizeof(p), ro && ro_count ? 5 : 500, &from), again = 0;
         const long long now = ms_now();
+        if (n > 0)
+            iphone = from;
+        else if (n == -2 && ro && ro_count && asked_times) {   /* a packet asked for, at the control port */
+            /* only one that is still waited for: the answer for a packet that came by itself stays unread until the next
+             * request, and was then taken for a new start of the stream (car 2026-12-17: a jerk, sound from 17 s before) */
+            int k, got;
+            for (k = 0; k < 32 && !again && (got = net_recvfrom(s->control, p, sizeof(p), 2, &from)) >= 0; ++k)
+                if (got > 4 + 12 && (p[1] & 0x7f) == 86) {
+                    const int d = seq_diff(get16(p + 4 + 2), ro_next);
+                    if (d >= 0 && d < REORDER_N) {
+                        n = got - 4;
+                        memmove(p, p + 4, (size_t)n);
+                        again = 1;
+                    }
+                }
+        }
         if (n >= 12 + 16 + 8) {
             unsigned m = (unsigned)n - 12 - 8;
             memset(nonce, 0, 4);
@@ -640,6 +723,7 @@ static void* stream_thread(void* arg)
                         }
                         sl = &ro[seq & (REORDER_N - 1)];
                         if (!sl->have) {
+                            s->came += (unsigned)again;
                             sl->have = 1;
                             sl->seq = (unsigned short)seq;
                             sl->ts = ts;
@@ -678,6 +762,19 @@ static void* stream_thread(void* arg)
                 pthread_mutex_unlock(&g_m);
                 if (!ro_gap_since)
                     ro_gap_since = ro_earliest(ro);
+                if (asked_times && ((ro_next - asked_seq) & 0xffffu) >= asked_n)
+                    asked_times = 0;   /* another gap */
+                /* not at once: packets overtake each other by some ms; then again 50 ms later, three times at most */
+                if (asked_times < 3 && now - (asked_times ? asked_at : ro_gap_since) >= (asked_times ? 50 : 10)) {
+                    unsigned k = 1;
+                    while (k < REORDER_N && !ro[(ro_next + k) & (REORDER_N - 1)].have)
+                        ++k;
+                    ask_again(s, &iphone, ro_next, k);
+                    asked_seq = ro_next;
+                    asked_n = k;
+                    asked_at = now;
+                    ++asked_times;
+                }
                 if (now - ro_gap_since >= REORDER_WAIT_MS ||
                     (!q_wait && q_cnt < (unsigned)RATE / 8 && now - ro_gap_since >= 40)) {
                     while (ro_count && !ro[ro_next & (REORDER_N - 1)].have)
@@ -696,8 +793,8 @@ static void* stream_thread(void* arg)
         if (now - last_log > 30000) {
             last_log = now;
             if (ro)
-                say("audio %d: %llu packets, %llu not authentic, %u reordered, %u late", s->type, s->packets, s->bad,
-                    ro_reordered, ro_late);
+                say("audio %d: %llu packets, %llu not authentic, %u reordered, %u late, %u asked for again, %u of them came, "
+                    "%u lost", s->type, s->packets, s->bad, ro_reordered, ro_late, s->asked, s->came, s->missing);
             else
                 say("audio %d: %llu packets, %llu not authentic", s->type, s->packets, s->bad);
         }
@@ -791,6 +888,12 @@ int audio_stream_open(int type, const char* audio_type, unsigned long long forma
     say("audio %d (%s): %s %u Hz, %u channel(s) -> %s, ports %u / %u", type, audio_type, codec_name(s->codec),
         s->rate, s->channels, s->queue == Q_MEDIA ? "media" : "prompts", s->data_port, s->control_port);
     return 0;
+}
+
+void audio_stream_control(int type, unsigned short port)
+{
+    if (type >= 100 && type <= 102 && g_s[type - 100].on)
+        g_s[type - 100].peer_control = port;
 }
 
 /* Music after the iPhone's call (user 2026-12-01): iOS pauses it for the call and resumes it itself, but the YouTube app
