@@ -199,7 +199,13 @@ unsigned holdText(unsigned text) {
 //       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
 //       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
 //       [ ] Use the car's GPS in CarPlay / Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
-//       Rainer Tok's; 2026-12-14), [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
+//       Rainer Tok's; 2026-12-14), [x] Wireless CarPlay / Android Auto * (no wifi.off: boot.sh stages nbt_wifi, the
+//       USB Wi-Fi stick's or the head unit's own module's access point; owner 2026-12-17), [x] Wireless: use the head
+//       unit's own Wi-Fi (no wifi-onboard.off, native_service, live), [ ] Wireless: Android Auto instead of CarPlay
+//       (wifi-aa, native_service: the next local wireless session; these two greyed out while wireless is off); the
+//       first two switched off also remove wifi.ap, nbt_wifi's network that a wired CarPlay session still offers the
+//       iPhone (nbt_carplay's wired_offer; nbt_wifi writes it again with its next access point),
+//       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
 //       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
 //       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
 //       boot.sh drops split800), [ ] Decode picture from device in software * (decoder.sw),
@@ -297,7 +303,7 @@ enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFl
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlags };
+            kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOff, kFlagWifiAa, kFlags };
 const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -305,7 +311,7 @@ const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
                                      "hud-lanes","nav-street-name","carplay.500ma",
-                                     "mini-screen","hud.on","car-gps-on"};
+                                     "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.off","wifi-aa"};
 // the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
 // 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
 // decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
@@ -328,7 +334,7 @@ void flagWrite(Flag f,bool on) {
     if(fd<0)return;
     if(f==kFlagLarge)write(fd,"full\n",5);
     close(fd);
-    if(f==kFlagSplit){char a[128];pkgPath("anamorph",a,sizeof(a));unlink(a);}
+    if(f==kFlagSplit||f==kFlagWifiOff||f==kFlagOnboardOff){char a[128];pkgPath(f==kFlagSplit?"anamorph":"wifi.ap",a,sizeof(a));unlink(a);}
 }
 // a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent)
 struct Box { unsigned action,model; Flag flag; bool tickedWhenSet; };
@@ -344,15 +350,17 @@ const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,79
                     {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
                     {2007,2008,kFlagStreetName,true},
                     {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
-                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true}};
+                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true},{3201,3202,kFlagWifiOff,false},
+                    {3204,3205,kFlagOnboardOff,false},{3207,3208,kFlagWifiAa,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 // checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
 // while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
-// HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15)
+// HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15), the two
+// wireless options while wireless is off
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
 const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
                         {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true},
-                        {3100,kFlagCarGps,false}};
+                        {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
 // page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin

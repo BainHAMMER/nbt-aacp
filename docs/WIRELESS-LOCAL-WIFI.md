@@ -135,10 +135,12 @@ native_service starts `nbt_wifi --onboard`: BMW's `uaputl` (`/opt/conn/bin`) set
 
 The Ethernet frames go through the network stack's `/dev/bpf` (built into the car's `io-pkt-v4`), `src/wifi/wifi_onboard.c`.
 So DHCP, nbt_carplay's own TCP/IP stack and 192.168.105.1 stay as with the stick, and the car's packet filter is not
-touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`) is
-wired up the same way, not tried over the module yet.
+touched. `uap0` itself gets 172.16.222.1, which the phones do not use. Wireless Android Auto (`wifi-aa`, Settings >
+Features > "Wireless: Android Auto instead of CarPlay") is wired up the same way, not tried over the module yet.
 
-- Off: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off` (`wifi.off` switches the sticks off too).
+- Off: Settings > Features > "Wireless: use the head unit's own Wi-Fi" unticked, which writes `wifi-onboard.off` (by hand:
+  `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.off`) and removes `wifi.ap`, so a wired iPhone is not offered
+  the module's network any more. "Wireless CarPlay / Android Auto" (`wifi.off`) switches the sticks off too.
 - While it is on, the module is ours: an access point BMW's software had set up on `uap0` is stopped (`bss_stop`) and does
   not come back before the next restart. `nbt_iapgate` runs as with the stick: iDrive's iPod handler gets no iAP over
   Bluetooth.
@@ -158,7 +160,8 @@ that does wired CarPlay with a car that offers wireless CarPlay keeps the car's 
 itself. So:
 
 - The car has one USB port, so the stick and the iPhone's cable take turns: (1) the stick in once, its access point
-  comes up and nbt_wifi keeps its network on flash (`NbtAndroidAutoRT/wifi.ap`, 0600, rewritten only when it changes);
+  comes up and nbt_wifi keeps its network on flash (`NbtAndroidAutoRT/wifi.ap`, 0600, rewritten only when it changes or
+  is missing; the plug-in removes it when wireless or the head unit's own Wi-Fi is switched off in Settings > Features);
   (2) the iPhone on the cable; (3) the stick back in. With a hub, both at once also work: native_service then keeps
   nbt_wifi running (not the gate) and its network is in `/fs/ram3/nbt-wifi-ap` (RAM).
 - The wired nbt_carplay, with either file, also offers wireless
@@ -211,8 +214,9 @@ start: `BMW-NBT` until the next one. Until 2026-12-17 the name was `NBT-CarPlay`
 by itself. A `wifi.conf` with `ssid=NBT-CarPlay` in it keeps that name.
 
 A wrong value: nbt_wifi logs the line and the reason and ends (native_service tries again every 10 s). Off switch:
-`touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off` (boot.sh then does not stage nbt_wifi; nbt_wifi itself also
-ends with status 3), or `NBT_WIFI=0` in nbt_wifi's environment.
+Settings > Features > "Wireless CarPlay / Android Auto" unticked, after a reboot; it writes `wifi.off` and removes
+`wifi.ap`, so wired sessions stop offering the network (by hand: `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off`).
+boot.sh then does not stage nbt_wifi; nbt_wifi itself also ends with status 3. Or `NBT_WIFI=0` in nbt_wifi's environment.
 
 The head unit's own Bluetooth address (iAP2's Bluetooth transport component) comes from BMW's
 `/fs/sda1/opt/conn/bdaddr.txt` (the first run of 12 hex digits in it; its exact format is not known here) or

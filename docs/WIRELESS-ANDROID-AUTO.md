@@ -1,8 +1,8 @@
 # Native Wireless Android Auto (USB Wi-Fi Stick, No Bridge Board)
 
 > **Status: Experimental / Test Phase (Work in Progress)**
-> This is an early car-tested prototype proving end-to-end Wireless Android Auto over `nbt_wifi` + `lwIP` without a bridge board. In this test phase it still uses an opt-in flag (`wifi-aa`) and Android Auto's *Start head unit server* option.
-> **Planned next:** automatic Bluetooth RFCOMM Wi-Fi trigger (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) so phones connect automatically with zero developer-settings tweaks, plus an iDrive Settings toggle so end users never need SSH.
+> This is an early car-tested prototype proving end-to-end Wireless Android Auto over `nbt_wifi` + `lwIP` without a bridge board. In this test phase it is opt-in (Settings > Features > **Wireless: Android Auto instead of CarPlay**, the flag `wifi-aa`) and uses Android Auto's *Start head unit server* option.
+> **Planned next:** automatic Bluetooth RFCOMM Wi-Fi trigger (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) so phones connect automatically with zero developer-settings tweaks.
 
 This branch adds native **Wireless Android Auto** over `nbt_wifi`'s 5 GHz access point and `lwIP` (`oneplus_native --wireless-local`), along with a critical QNX 6.5 `rtw88` fix and Wi-Fi throughput improvements.
 
@@ -40,12 +40,12 @@ This branch adds native **Wireless Android Auto** over `nbt_wifi`'s 5 GHz access
 Wireless Android Auto is **opt-in** so existing Wireless CarPlay behaviour is untouched when the flag is absent.
 
 1. Plug a supported USB Wi-Fi stick (`2357:011e`, `2357:012d`, or `2c4e:010a`) into the NBT USB port.
-2. Create the flag file and Wi-Fi config on the head unit:
+2. Tick Settings > Features > **Wireless: Android Auto instead of CarPlay** in iDrive (it writes the flag file
+   `/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa`; by hand: `echo 1 >` that file), then write the Wi-Fi config on the head unit:
    ```sh
-   echo 1 > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa
    printf "ssid=NBT-AA\npassphrase=12345678\nchannel=36\ncountry=EE\n" > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf
    ```
-   *(To switch back to Wireless CarPlay, remove `/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa`.)*
+   *(To switch back to Wireless CarPlay, untick it, or remove `wifi-aa`.)*
 3. On your Android phone:
    - Open **Android Auto → Settings → Developer settings → Start head unit server**.
    - Connect phone Wi-Fi to **`NBT-AA`** (password `12345678`).

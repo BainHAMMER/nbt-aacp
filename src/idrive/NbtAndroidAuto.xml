@@ -140,6 +140,13 @@
            ticked; the plugin subscribes to the car's GPS (CDS) and the Android Auto session declares and sends the
            LOCATION sensor, Rainer Tok's (discussion 56); CarPlay offers the iPhone the position over iAP2; after a reboot -->
       <raAction id="3001"/>
+      <!-- Wireless (Features, owner 2026-12-17): "Wireless CarPlay / Android Auto" on by default, flag wifi.off when
+           unticked (boot.sh then stages no nbt_wifi: after a reboot); "Wireless: use the head unit's own Wi-Fi" on by
+           default, flag wifi-onboard.off when unticked; "Wireless: Android Auto instead of CarPlay" off by default, flag
+           wifi-aa when ticked (native_service); the first two switched off also remove wifi.ap (plugin) -->
+      <raAction id="3201"/>
+      <raAction id="3204"/>
+      <raAction id="3207"/>
       <!-- "Android Auto DPI" (Advanced, user 2026-12-08): a gauge as Audio gain's; the plugin writes
            interface-dpi in the package (none for boot.sh's DPI) and the row's text, and during an Android Auto session
            has native_service connect the phone again -->
@@ -301,6 +308,9 @@
       <raBoolModel id="2008"/>
       <raBoolModel id="2014"/>
       <raBoolModel id="3002"/>
+      <raBoolModel id="3202"/>
+      <raBoolModel id="3205"/>
+      <raBoolModel id="3208"/>
       <raBoolModel id="2702"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1020"/>
@@ -443,6 +453,11 @@
           <button id="2009" action="2010" model="2011" text="Phone map speed limit: Off"/>
           <!-- the car's position to Android Auto's maps instead of the phone's GPS -->
           <checkbox id="3000" action="3001" model="3002" text="Use the car's GPS in CarPlay / Android Auto *"/>
+          <!-- local wireless (a USB Wi-Fi stick or the head unit's own module); the other two greyed out while it is off
+               (plugin) -->
+          <checkbox id="3200" action="3201" model="3202" text="Wireless CarPlay / Android Auto *"/>
+          <checkbox id="3203" action="3204" model="3205" text="Wireless: use the head unit's own Wi-Fi"/>
+          <checkbox id="3206" action="3207" model="3208" text="Wireless: Android Auto instead of CarPlay"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when connected"/>
           <checkbox id="905" action="906" model="907" text="Hold voice button for Siri / Android assistant"/>
           <checkbox id="834" action="724" model="799" text="Show volume changes in CarPlay / Android Auto"/>
