@@ -599,6 +599,11 @@ void distText(unsigned inst, const std::string& s, const std::string& was, bool 
     if (was.empty()) visible(inst, true);
 }
 
+// a 6WA layout's drawings emptied: its guiding pair and, with BMW's shapes, its arrow and lane pairs
+void clear6wa(const ClusterLayout& layout) {
+    clearInst(layout.drawA); clearInst(layout.drawB);
+    if (layout.dec && g_gv[0].ok) { clearInst(layout.dec); clearInst(layout.dec + 1); clearInst(layout.lane); clearInst(layout.lane + 1); }
+}
 // everything of ours in a 6WA layout but its area (the caller hides that last, after the HUD mirror)
 void hide6wa(const ClusterLayout& layout) {
     if (layout.street) {
@@ -606,8 +611,7 @@ void hide6wa(const ClusterLayout& layout) {
         visible(layout.street, false); hudSubs(false);
     }
     visible(layout.dist, false); visible(layout.unit, false);
-    clearInst(layout.drawA); clearInst(layout.drawB);
-    if (layout.dec && g_gv[0].ok) { clearInst(layout.dec); clearInst(layout.dec + 1); clearInst(layout.lane); clearInst(layout.lane + 1); }
+    clear6wa(layout);
 }
 // 6WA HUD: empty and hide the three texts (k6waHudStreet), so nothing of ours stays in the HUD after the guidance
 void hideHudTexts() {
@@ -1670,7 +1674,7 @@ int main(int argc, char** argv) {
             memset(g_gvSet, 0, sizeof(g_gvSet));   // BMW's shapes: their setters forgotten
             if (g_6wa) {
                 if (access(kGuidanceFlag, F_OK) == 0) guidanceActive(true);
-                clearInst(layout.drawA); clearInst(layout.drawB);
+                clear6wa(layout);
                 if (g_hud) {
                     clearInst(k6waHudA); clearInst(k6waHudB);
                     visible(k6waHudStreet, true); visible(k6waHudDist, true); visible(k6waHudUnit, true);
@@ -1692,6 +1696,8 @@ int main(int argc, char** argv) {
                 // BMW's shapes: the symbol strip's other buffer hidden; the cluster's direction arrow is drawn once
                 if (g_gv[0].ok) { OneTerminal cluster(false); visible(kSymbolAlt, false); gvDraw(kDraw, gv::compass(g_gv[0])); }
                 if (g_gv[1].ok) { OneTerminal hud(true); visible(kSymbolAlt, false); }
+                // nothing left of a near view the iDrive navigation drew over (the first frame is BMW's far view)
+                if (g_gv[0].ok || g_gv[1].ok) { visible(kGvArrow, false); visible(kGvArrow + 1, false); clearInst(kGvArrow); visible(kBar, false); }
                 // the HUD (PCichowczyc, discussion 47, F11 6WB + HUD): its road sign areas hidden (see send()), then the
                 // iDrive navigation's layout 3, C07 [0x17][0x17][3]: the street beside the bar, about 26 characters.
                 // With BMW's shapes the frames send BMW's guiding step instead (below)
@@ -1936,15 +1942,16 @@ int main(int argc, char** argv) {
                 }
                 if (dist != shownDist || stepped) { distText(kDist, dist, shownDist, false); shownDist = dist; }
                 if (d.unit != shownUnit || stepped) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
-                // distance bar: with BMW's shapes BMW's (gvBar) from MAIN, sent at each change of its value, hidden only
-                // at a new manoeuvre not yet in MAIN; not for a destination (its view, RDA, has no bar); else a countdown
-                // over the last 300 m (carrow::barValue), no bar further out
+                // distance bar: with BMW's shapes BMW's (gvBar) from MAIN, sent at each change of its value, hidden before
+                // MAIN (BMW's controller hides it at a new manoeuvre; nav.state names none, and the same turn twice in a
+                // row is one); not for a destination (its view, RDA, has no bar); else a countdown over the last 300 m
+                // (carrow::barValue), no bar further out
                 const int v = carrow::barValue(n.dist);
                 if (g_gv[0].ok || g_gv[1].ok) {
                     if (ph >= 3 && btype != 3) {
                         if (gvBar(n.dist) != lastBar) { lastBar = gvBar(n.dist); bar(lastBar); }
                         if (!barShown) { visible(kBar, true); barShown = true; }
-                    } else if (arrow && barShown) { visible(kBar, false); barShown = false; lastBar = -1; }
+                    } else if (barShown) { visible(kBar, false); barShown = false; lastBar = -1; }
                 } else if (v >= 0) {
                     if (lastBar < 0 || abs(v - lastBar) >= 4) { bar(v); lastBar = v; }
                     if (!barShown) { visible(kBar, true); barShown = true; }
