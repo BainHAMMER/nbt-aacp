@@ -67,7 +67,7 @@ const ClusterLayout k6wa = { 0x01, 0x03, 0x04, 0x05, 0x06, 0, 0 };
 // answer C04 on 0x15 / 0x16 with 286 x 150; nothing asks it here: --f15-hud (cluster-f15-hud) is the switch, on a 6WA.
 const ClusterLayout kF15Hud = { 0x01, 0x10, 0x0D, 0x04, 0x05, 0x0C, 0x13 };
 const unsigned kHudSubs[] = { 0x09, 0x0A, 0x0B, 0x0F, 0x11, 0x13, 0x14 };
-bool g_6wa = false, g_6waFastTx = false;
+bool g_6wa = false, g_fastTx = false;
 // 6WA + windscreen HUD (F31, discussion 38): the factory navigation draws the HUD arrow into a second double-buffer
 // 0x07/0x08 inside the same 82/00; the iDrive "HUD navigation" setting decides which display renders: ON = HUD shows
 // 0x07/0x08 and the cluster's nav area stays blank, OFF = cluster shows 0x05/0x06. The factory always draws both pairs.
@@ -288,12 +288,14 @@ void guidanceActive(bool on) {
 }
 // track = remember the command so that its answer is not taken for the iDrive navigation drawing (onMsg only looks at
 // answers from the cluster's device, so a HUD copy on another device is not tracked: it would only hide iDrive answers)
-// The HUD terminal and 6WA cluster get tx 0 instead of 4: on 4 the MOST control channel batches answers up to 3.3 s
-// late (seen on 6WB HUD discussion 47 and 6WA C04 probe), on 0 in ~230 ms. The road sign pictures keep their tx 1.
+// The HUD terminal and, after the start-up questions, the cluster (6WA and 6WB) get tx 0 instead of 4: on 4 the MOST
+// control channel batches answers up to 3.3 s late (seen on 6WB HUD discussion 47 and 6WA C04 probe), on 0 in ~230 ms;
+// a 6WB's cluster on 4 ran behind its HUD on 0 (F10 6WB + HUD, car 2026-12-17; its C04 on 4 answered after 2.0-2.8 s).
+// The road sign pictures keep their tx 1.
 void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx, bool track) {
     const bool hud = dst == g_hudDev && inst == g_hudInst;
     nbt::most::Msg m;
-    m.txType = (hud || g_6waFastTx) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
+    m.txType = (hud || g_fastTx) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
     m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     if (track) {
@@ -476,7 +478,7 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
                    m.len > 3 ? m.data[3] : 0, hudErrs);
         }
     }
-    if (g_6waFastTx && m.fblock == kFb && m.src == kKombi && m.op == 0x9) {
+    if (g_6wa && m.fblock == kFb && m.src == kKombi && m.op == 0x9) {
         static long long lastErr = 0;
         const long long te = nowMs();
         if (te - lastErr > 1000) {
@@ -1226,7 +1228,7 @@ int main(int argc, char** argv) {
     if (forceCluster == 1) { g_6wa = true; printf("[cluster] forced 6WA\n"); }
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
     else detectCluster();
-    g_6waFastTx = g_6wa;
+    g_fastTx = true;
     const bool colourHud = f15 && g_6wa;
     const ClusterLayout& layout = colourHud ? kF15Hud : k6wa;
     const carrow::Style style6 = colourHud ? carrow::styleColourHud() : carrow::style6wa();

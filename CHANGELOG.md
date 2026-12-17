@@ -71,6 +71,9 @@ Settings > About shows it for each slot.
 - **Parking assistant over CarPlay (not car-tested):** when BACK in R brought our page back and the gear then left R
   without the car sending "off", CarPlay's picture now comes back (it stayed on the hold page until our page was
   opened again).
+- **6WB cluster in step with the HUD (not car-tested):** the 6WB cluster's navigation now goes on MOST transmission
+  type 0 like the HUD's and the 6WA's. On type 4 its answers come in batches seconds apart, and an F10's cluster showed
+  each arrow and distance later than its HUD.
 - **Save logs takes `wifi.log` and `iapgate.log` (the local wireless logs in RAM).**
 - **make_payload with a GitHub build (host-tested):** a build's output with `nbt_wifi` on a clone without
   `local\wifi\` gives a package without local wireless instead of stopping; a firmware that is there but wrong still
