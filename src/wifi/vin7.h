@@ -1,4 +1,4 @@
-/* vin7.h: the last 7 characters of the car's VIN, for the access point's name "BMW-NBT-<them>" (docs/WIRELESS-LOCAL-WIFI.md).
+/* vin7.h: the last 7 characters of the car's VIN, for the access point's name, "BMW " and the last 5 of them (docs/WIRELESS-LOCAL-WIFI.md).
  * The HMI plugin gets the VIN from iDrive's car data (CDS vehicle.VIN) and leaves only these 7 in VIN7_FILE; nbt_wifi keeps
  * them in VIN7_KEPT, so from the second start on the name is known at once. Host test: test_wifi_host.c.
  * SPDX-License-Identifier: GPL-3.0-only

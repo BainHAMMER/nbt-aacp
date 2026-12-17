@@ -202,11 +202,11 @@ static void test_conf(void)
               !vin7_from("{\"VIN\":\"-----------------\"}", v) && !vin7_from("vehicle VIN unknown", v) &&
               !vin7_from("BA3A5C50CF256985", v) && !strcmp(v, "x"));
         wifi_ssid_auto(&c, "F256985");
-        check("the automatic name", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        check("the automatic name", !strcmp(c.ssid, "BMW 56985"));
         wifi_ssid_auto(&c, "NR12345");
-        check("a name that is set stays", !strcmp(c.ssid, "BMW-NBT-F256985"));
+        check("a name that is set stays", !strcmp(c.ssid, "BMW 56985"));
         check("an empty ssid line: automatic; without the VIN", !wifi_conf_parse("ssid=\n", &c, err, sizeof(err)) &&
-              !c.ssid[0] && (wifi_ssid_auto(&c, ""), !strcmp(c.ssid, "BMW-NBT")));
+              !c.ssid[0] && (wifi_ssid_auto(&c, ""), !strcmp(c.ssid, "BMW NBT")));
         wifi_conf_defaults(&c);
     }
     check("a full file", !wifi_conf_parse("# comment\n\nssid = My Car \npassphrase=abcdefgh1\ncountry=GB\n"

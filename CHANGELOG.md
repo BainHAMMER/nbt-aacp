@@ -26,7 +26,8 @@ switched on.
 - Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
   "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
-- The network's name is `BMW-NBT-` and the last 7 characters of the VIN (`ssid` in `wifi.conf` sets another): host.
+- The network's name is `BMW ` and the last 5 characters of the VIN, the same as the car's Bluetooth name (`ssid` in
+  `wifi.conf` sets another): host.
 - The first connection works at the first try, CarPlay comes back by itself when the iPhone returns after being out
   of range, and a session no longer ends at the edge of the range while the iPhone is still heard: car, with the
   head unit's own module (the stick runs the same code, not tried with it).
@@ -132,6 +133,9 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The car's Wi-Fi is called as its Bluetooth (host-tested, not driven):** `BMW ` and the last 5 characters of the VIN,
+  e.g. `BMW 56985`, instead of `BMW-NBT-` and the last 7. The iPhone gets the new name over Bluetooth by itself; an Android
+  phone that was joined by hand has to be joined again.
 - **The pairing keys before the first iPhone (timed on the car; the start from the plugin is not driven yet):** CarPlay by
   cable needs two keys of the car's own. They were made with the first iPhone already connected, about a minute in which
   some iPhones dropped off USB before "Trust". Now `nbt_keygen` makes them in the background as iDrive starts, when they
