@@ -1746,10 +1746,11 @@ int main(int argc, char** argv) {
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
-                if (due) {
+                if (due) {   // a distance or unit that is hidden (there is none) stays so, and is shown with its next text
                     lastRefresh = t;
-                    shownDist = shownUnit = shownStreet = "\x01";
-                    visible(k6waHudStreet, true); visible(k6waHudDist, true); visible(k6waHudUnit, true);
+                    shownStreet = "\x01"; visible(k6waHudStreet, true);
+                    if (!shownDist.empty()) { shownDist = "\x01"; visible(k6waHudDist, true); }
+                    if (!shownUnit.empty()) { shownUnit = "\x01"; visible(k6waHudUnit, true); }
                 }
                 if (changed || due) {
                     const unsigned nextBuf = (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
