@@ -138,7 +138,9 @@ void put16(std::vector<uint8_t>& b, int v) { b.push_back((uint8_t)((v >> 8) & 0x
 // Assumption tested here: the HUD terminal uses the same instance numbers as the cluster (0x17 area, 0x1A-0x1C texts,
 // 0x1F drawing plane, 0x35 bar). With the flag file hud.on in the package folder every command goes to 82/<inst> as
 // well, same payload. Optional first line of hud.on: "<device hex> <instance hex> <bitmaps 0|1>", default
-// "0101 02 0" (bitmaps = the road-shield pictures, off: 5 KB each over the asynchronous channel). Without hud.on
+// "0101 02 0" (bitmaps = the top-line picture in the HUD's 0x18 / 0x19 too: road shield, speed sign with BMW's red ring
+// and white disc, alert, made for the HUD's own size, and then no polygon sign; off: 5 KB each over the asynchronous
+// channel, never tried on a HUD before 2026-12-17). Without hud.on
 // nothing changes. Answers of the HUD terminal count as our own (one Pending entry per copy); its errors are logged.
 // Car 2026-11-29 (superfun2k26's F11): confirmed, the HUD shows the guidance with the cluster's instance numbers.
 // Fourth word of hud.on = where the guidance goes (2026-11-29, user: not three times - NBT, cluster and HUD):
@@ -168,6 +170,8 @@ int g_hudPct = -1, g_hudDx = 0, g_hudDy = 0;         // -1 = auto
 volatile int g_hudPlaneW = 0, g_hudPlaneH = 0;       // the HUD's 0x1F size (ImageGetSize), 0 = not known yet
 volatile int g_hudLaneW = 208, g_hudLaneH = 32;     // the HUD's 0x23 size; until it answers the owner's F10's (2026-12-13):
                                                      // a lane row drawn before the answer stuck out of it (simulator)
+volatile int g_hudIconW = 286, g_hudIconH = 42;     // the HUD's 0x18 size (its top-line picture with bitmaps); until it
+                                                     // answers the owner's F10's (2026-12-13)
 // where the arrows lie in the cluster's plane: the 6WB style's box (cluster_arrows.hpp), so the two cannot drift apart
 const double kBoxX0 = carrow::style6wb().x0, kBoxY0 = carrow::style6wb().y0,
              kBoxW = carrow::style6wb().x1 - carrow::style6wb().x0, kBoxH = carrow::style6wb().y1 - carrow::style6wb().y0;
@@ -458,6 +462,7 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
                     printf("[hud] HUD plane 0x1F: %d x %d\n", w, h);
                 }
                 if (area == kLanes) { g_hudLaneW = w; g_hudLaneH = h; }
+                if (area == kIconA) { g_hudIconW = w; g_hudIconH = h; }
             }
         }
     }
@@ -1085,6 +1090,25 @@ void addBitmap(unsigned inst, const std::vector<uint8_t>& rle) {
     b.insert(b.end(), rle.begin(), rle.end());
     send(0xC05, b, 1);                                // tx 1 = asynchronous channel: tx 0 fails above ~6 KB (ErrorAck 0C)
 }
+// the top-line picture (road shield, speed sign, alert) into 0x18 and 0x19 when it changed, w x h = their size: a picture
+// must match it exactly (a 49 x 44 one came out as a striped band, car 2026-11-08). It is drawn 305 x 44, so another size
+// gets its middle rows from the left: in the HUD's 286 x 42 the sign (rows 1-42) and the shield stay whole
+void topPicture(const char* who, std::string& shown, const std::string& sh, int limit, bool alert, int w, int h) {
+    char key[32]; snprintf(key, sizeof(key), "%s|%d%s", sh.c_str(), limit, alert ? "|alert" : "");
+    if (key == shown) return;
+    if (!sh.empty() || limit > 0 || alert) {
+        const std::vector<uint32_t> px = topLine(sh, limit, alert);
+        std::vector<uint32_t> fit(w * h, kClear);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w && x < kIconW; ++x)
+                if (y + (kIconH - h) / 2 >= 0 && y + (kIconH - h) / 2 < kIconH) fit[y * w + x] = px[(y + (kIconH - h) / 2) * kIconW + x];
+        std::vector<uint8_t> rle = rle32(fit);
+        printf("[%s] top-line picture %s (%u bytes)\n", who, key, (unsigned)rle.size());
+        addBitmap(kIconA, rle); addBitmap(kIconB, rle);
+        visible(kIconA, true); visible(kIconB, true);
+    } else { visible(kIconA, false); visible(kIconB, false); }
+    shown = key;
+}
 // "A 66", "A66 Frankfurt", "Richtung B 40" -> "A66" / "B40"; "" if the road carries no motorway/federal road number
 std::string roadShield(const std::string& s) {
     for (size_t i = 0; i < s.size(); ++i) {
@@ -1365,7 +1389,7 @@ int main(int argc, char** argv) {
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
     int drawn = -1000, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
     bool drawnAlert = false, hudAlert = false;
-    std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield;
+    std::string shownStreet = "\x01", shownHudStreet, shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
     int lastBar = -1; unsigned lastBmw = 0;
     // 6WA HUD: a Check Control (seatbelt, coolant, fuel reserve) takes over the HUD, and when it ends the HUD shows "0"
     // in the street and distance slots and a small orange arrow until the next manoeuvre (F10 6WA + HUD, car 2026-12-13,
@@ -1466,7 +1490,7 @@ int main(int argc, char** argv) {
                 }
             }
             shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01";
-            shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear(); lastRefresh = t;
+            shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear(); shownHudShield.clear(); lastRefresh = t;
         }
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
@@ -1566,7 +1590,7 @@ int main(int argc, char** argv) {
                 // after the arrow, as the plane is only cleared as a whole
                 const bool arrow = big != drawn || ang != drawnAngle || n.exits != drawnExits;
                 const int hl = where & kSpeedHud ? n.speedLimit : 0; const bool ha = (where & kSpeedHud) && n.alert;
-                if (arrow || (g_hudDev && (hl != hudLimit || ha != hudAlert))) {
+                if (arrow || (g_hudDev && !g_hudBitmaps && (hl != hudLimit || ha != hudAlert))) {
                     if (arrow) {
                         printf("%9.3f [cluster] big arrow: type %d (%lld m), next: type %d '%s'\n", nowMs() / 1000.0, big, n.dist,
                                n.type2, n.road2.c_str());
@@ -1589,8 +1613,9 @@ int main(int argc, char** argv) {
                         visible(kDraw, true);
                         // the sign above the alert, in the strip left of the arrow's box from its top (hudXf(): the box is
                         // the lower 72 % of the plane, the texts above it), given in the cluster's plane as forHud() maps it;
-                        // in pieces (vectorSign), about 30 polygons, so after the arrow is shown
-                        if (hl || ha) {
+                        // in pieces (vectorSign), about 30 polygons, so after the arrow is shown. With bitmaps (hud.on) the
+                        // sign is in the HUD's own top-line picture instead (topPicture)
+                        if ((hl || ha) && !g_hudBitmaps) {
                             const Xf x = hudXf();
                             const double left = kBoxX0 * x.s + x.dx, top = kBoxY0 * x.s + x.dy;
                             const double r = fmin(18, fmin((left - 7) / 2, (kBoxH * x.s - 4) / 3.5));
@@ -1627,16 +1652,12 @@ int main(int argc, char** argv) {
                 // phone map's (readSpeed) when its word puts them in the cluster
                 const bool cl = !where || (where & kSpeedCluster);   // without the flag only the demo has a limit
                 const int limit = cl ? n.speedLimit : 0; const bool alert = cl && n.alert;
-                char key[32]; snprintf(key, sizeof(key), "%s|%d%s", sh.c_str(), limit, alert ? "|alert" : "");
-                if (key != shownShield) {
-                    if (!sh.empty() || limit > 0 || alert) {
-                        std::vector<uint8_t> rle = rle32(topLine(sh, limit, alert));
-                        printf("[cluster] top-line picture %s (%u bytes)\n", key, (unsigned)rle.size());
-                        addBitmap(kIconA, rle); addBitmap(kIconB, rle);
-                        visible(kIconA, true); visible(kIconB, true);
-                    } else { visible(kIconA, false); visible(kIconB, false); }
-                    shownShield = key;
+                {   // with bitmaps (hud.on) the HUD gets its own picture, at its own size (below)
+                    const bool hud = g_outHud; g_outHud = hud && !g_hudBitmaps;
+                    topPicture("cluster", shownShield, sh, limit, alert, kIconW, kIconH);
+                    g_outHud = hud;
                 }
+                if (g_hudBitmaps) { OneTerminal hud(true); topPicture("hud", shownHudShield, sh, hl, ha, g_hudIconW, g_hudIconH); }
                 if (!sh.empty()) street = ctext::street(withoutShield(road, sh));
                 if (street != shownStreet) { OneTerminal cluster(false); streetText(kStreet, street); shownStreet = street; }
                 if (g_hudDev) {   // the HUD's street in its layout 3: 24 characters, as PCichowczyc drove it; the road's
