@@ -313,16 +313,14 @@ void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>
     g_most.send(m);
     usleep(15000);                                   // a few ms between commands, like the NBT's own bursts
 }
-// the HUD copy of a polygon: arrows (0x1F/0x20) scaled and moved into the part the HUD shows, lanes (0x23/0x24) fitted
-// into the HUD's lane strip when it reported a smaller one
+// the HUD copy of a polygon: arrows (0x1F/0x20) scaled and moved into the part the HUD shows (lanes are drawn for the
+// HUD's strip by drawLanes)
 std::vector<uint8_t> forHud(uint16_t fkt, const std::vector<uint8_t>& data) {
     if (fkt != 0x21D || data.size() < 6) return data;
     const unsigned inst = (data[0] << 8) | data[1];
     double s = 1, sy = 1, dx = 0, dy = 0;
     if (inst == kDraw || inst == kOther) { Xf x = hudXf(); s = sy = x.s; dx = x.dx; dy = x.dy; }
-    else if ((inst == kLanes || inst == kLanesAlt) && g_hudLaneW >= 40 && g_hudLaneW < 283) {
-        s = (g_hudLaneW - 4) / 283.0; sy = g_hudLaneH > 0 && g_hudLaneH < 40 ? g_hudLaneH / 40.0 : 1;
-    } else return data;
+    else return data;
     std::vector<uint8_t> o(data);
     const size_t n = data[5];
     for (size_t i = 0; i < n && 6 + i * 4 + 3 < o.size(); ++i) {
@@ -628,25 +626,36 @@ std::vector<Lane> parseLanes(const std::string& s) {      // "4h,1o,1o"
     return v;
 }
 // lane row in the flat strip 0x23 (283 x 40) right above the cluster's info line, where the iDrive navigation shows its
-// lanes (car 2026-11-08, frame test). One lane: filled = a lane to take, outline only = the others (grey was invisible).
-void smallArrow(double cx, double angDeg, bool uturnLeft, bool uturnRight, bool take) {
-    const double base = 35, knee = 21;
+// lanes (car 2026-11-08, frame test), and in the HUD's own 0x23 (208 x 32 on the owner's F10), each drawn for its strip's
+// size. One lane: filled = a lane to take, outline only = the others (grey was invisible). The outline's line is 4.2 px
+// wide on the cluster (219 = 3; owner's photo 2026-12-17): the old 6 px shaft left no hollow, so a lane not to take
+// looked filled too, and the HUD got the row shrunk to 72 x 80 % (docs/2026-12-17-simulator-fidelity-lanes-sign.md).
+// g: the glyph's scale (1 = 32 px tall, the shaft 10 wide), base: the y it stands on. A sharp turn (135) bends at the top
+// and reaches far enough back down that its head clears the shaft.
+void smallArrow(double cx, double base, double g, double angDeg, bool uturnLeft, bool uturnRight, bool take) {
+    const bool sharp = fabs(angDeg) > 90;
     std::vector<carrow::V> p; p.push_back(carrow::mk(cx, base));
     if (uturnLeft || uturnRight) {
         const double s = uturnLeft ? -1 : 1;
-        p.push_back(carrow::mk(cx, 14)); p.push_back(carrow::mk(cx + s * 10, 14)); p.push_back(carrow::mk(cx + s * 10, 20));
-    } else if (angDeg == 0) p.push_back(carrow::mk(cx, 14));
-    else { const carrow::V k = carrow::mk(cx, knee); p.push_back(k); p.push_back(carrow::at(k, angDeg, 7)); }
-    polyline(carrow::arrow(p, 3, 8, 7, take ? 3 : 2));
+        p.push_back(carrow::mk(cx, base - 24 * g)); p.push_back(carrow::mk(cx + s * 17 * g, base - 24 * g));
+        p.push_back(carrow::mk(cx + s * 17 * g, base - 17 * g));
+    } else if (angDeg == 0) p.push_back(carrow::mk(cx, base - 21 * g));
+    else {
+        const carrow::V k = carrow::mk(cx, base - (sharp ? 24 : 15) * g);
+        p.push_back(k); p.push_back(carrow::at(k, angDeg, (sharp ? 18 : 7) * g));
+    }
+    polyline(carrow::arrow(p, 5 * g, 11 * g, (sharp ? 7 : 10) * g, take ? 3 : 2));
 }
 const double kLaneAng[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };   // a lane's shape 0..9: its turn (8, 9 U-turns)
-void drawLanes(const std::vector<Lane>& lanes) {
-    const double step = 30, x0 = 141 - step * (lanes.size() - 1) / 2.0;
+// w x h: the strip. Lanes 44 apart at full size (a glyph reaches 28 to each side); more than fit get closer and smaller.
+void drawLanes(const std::vector<Lane>& lanes, double w, double h) {
+    const size_t n = lanes.size() < 9 ? lanes.size() : 9;
+    const double step = fmin(44 * h / 40, (w - 4) / (n + 0.27)), g = fmin(h / 40, step / 44), x0 = w / 2 - step * (n - 1) / 2;
     g_inst = kLanes; g_item = 0x80;
     clearInst(kLanes); colour(kLanes, kColour); lineWidth(kLanes, kLaneLine);
-    for (size_t i = 0; i < lanes.size() && i < 9; ++i) {
+    for (size_t i = 0; i < n; ++i) {
         int sh = lanes[i].shape; if (sh < 0 || sh > 9) sh = 1;
-        smallArrow(x0 + i * step, kLaneAng[sh], sh == 8, sh == 9, lanes[i].take);
+        smallArrow(x0 + i * step, h - 4, g, kLaneAng[sh], sh == 8, sh == 9, lanes[i].take);
     }
     g_inst = kDraw;
 }
@@ -1524,7 +1533,11 @@ int main(int argc, char** argv) {
                 }
                 if (n.lanes != drawnLanes) {
                     const std::vector<Lane> lanes = parseLanes(n.lanes);
-                    if (!lanes.empty()) { printf("[cluster] lanes %s\n", n.lanes.c_str()); drawLanes(lanes); }
+                    if (!lanes.empty()) {
+                        printf("[cluster] lanes %s\n", n.lanes.c_str());
+                        { OneTerminal cluster(false); drawLanes(lanes, 283, 40); }
+                        if (g_hudDev) { OneTerminal hud(true); drawLanes(lanes, g_hudLaneW, g_hudLaneH); }
+                    }
                     else clearInst(kLanes);
                     drawnLanes = n.lanes;
                 }
