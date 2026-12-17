@@ -4,7 +4,8 @@
  *
  * Over Wi-Fi the iPhone sends media as AAC-LC (stream 102) and the rest (Siri, navigation, telephony) as Opus, and
  * wants the microphone as Opus (xcertplay's wireless table, AudioQualityProfiles / CarPlayAudioFormats). Each RTP
- * payload is one access unit / one Opus packet. Decoders: FAAD2 2.11.2 (GPL-2.0-or-later) for AAC-LC, with the
+ * payload is one access unit / one Opus packet. Decoders: FAAD2 2.11.2 (GPL-2.0-or-later, built in fixed point:
+ * scripts/build_qnx.py) for AAC-LC, with the
  * AudioSpecificConfig of the format (object type 2, the rate's index, the channels); libopus 1.5.2 (BSD-3-Clause),
  * decoding at 48 kHz (as xcertplay) and encoding the microphone (VoIP, 20 ms, 48 kbit/s up to 24 kHz).
  * Format bits (APAudioFormatIndex): LPCM 2-11 (8-44.1 kHz mono / stereo), 14 / 15 (48 kHz), AAC-LC 22 (44.1 kHz
