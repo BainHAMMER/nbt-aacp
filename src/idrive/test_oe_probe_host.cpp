@@ -126,6 +126,102 @@ int main()
               "rejects incomplete match and preserves default macroApps");
     }
 
+    // 8. Short-trace OE command id decoder (F31 NBT_B13185A: push 4; lea eax,[ebx+0x90]; push eax; call add/remove)
+    {
+        const unsigned long codeAddr = 0x08460000UL;
+        const unsigned long addAddr  = 0x09266242UL;
+        const unsigned long rmAddr   = 0x0926618eUL;
+        // rel = target - (codeAddr + k + 14), with k = 4
+        const unsigned int relAdd = (unsigned int)(addAddr - (codeAddr + 4 + 14));
+        const unsigned int relRm  = (unsigned int)(rmAddr  - (codeAddr + 4 + 14));
+        const unsigned char addSeq[] = {
+            0x83, 0xc4, 0x10, 0x90,
+            0x6a, 0x04,                                     // push 4
+            0x8d, 0x83, 0x90, 0x00, 0x00, 0x00,             // lea eax, [ebx+0x90]
+            0x50,                                           // push eax
+            0xe8, (unsigned char)relAdd, (unsigned char)(relAdd >> 8),
+                  (unsigned char)(relAdd >> 16), (unsigned char)(relAdd >> 24)
+        };
+        const unsigned char rmSeq[] = {
+            0x83, 0xc4, 0x10, 0x90,
+            0x6a, 0x04,
+            0x8d, 0x83, 0x90, 0x00, 0x00, 0x00,
+            0x50,
+            0xe8, (unsigned char)relRm, (unsigned char)(relRm >> 8),
+                  (unsigned char)(relRm >> 16), (unsigned char)(relRm >> 24)
+        };
+        check(oeDecodeShortTraceCmdId(addSeq, sizeof addSeq, codeAddr, addAddr, 0x90, true) == 4,
+              "B13185A short trace add side: cmdId = 4");
+        check(oeDecodeShortTraceCmdId(rmSeq, sizeof rmSeq, codeAddr, addAddr, 0x90, false) == 4,
+              "B13185A short trace remove side: cmdId = 4");
+        check(oeDecodeShortTraceCmdId(rmSeq, sizeof rmSeq, codeAddr, addAddr, 0x90, true) == -1,
+              "short trace add side rejects call to non-add target");
+        check(oeDecodeShortTraceCmdId(addSeq, sizeof addSeq, codeAddr, addAddr, 0x90, false) == -1,
+              "short trace remove side rejects call to add target");
+        check(oeDecodeShortTraceCmdId(addSeq, sizeof addSeq, codeAddr, addAddr, 0x88, true) == -1,
+              "short trace rejects mismatched selBase");
+    }
+
+    // 9. Multimedia source list StateId via CMultimediaActivitySelection getters (exact bytes from HmiMain3D & B13322A)
+    {
+        static const unsigned char newerGetters[] = {
+            0x55, 0x89, 0xe5, 0xb8, 0x44, 0x6d, 0x00, 0x00, 0x5d, 0xc3,   // 0x6d44
+            0x55, 0x89, 0xe5, 0xb8, 0x69, 0x02, 0x00, 0x00, 0x5d, 0xc3,   // 0x269
+            0x55, 0x89, 0xe5, 0x8b
+        };
+        static const unsigned char b13Getters[] = {
+            0x55, 0x89, 0xe5, 0xb8, 0x39, 0x6d, 0x00, 0x00, 0x5d, 0xc3,   // 0x6d39
+            0x55, 0x89, 0xe5, 0xb8, 0x69, 0x02, 0x00, 0x00, 0x5d, 0xc3,   // 0x269
+            0x55, 0x89, 0xe5, 0x8b
+        };
+        static const unsigned char onlyOneGetter[] = {
+            0x55, 0x89, 0xe5, 0xb8, 0x39, 0x6d, 0x00, 0x00, 0x5d, 0xc3,
+            0x55, 0x89, 0xe5, 0x8b, 0x45, 0x08, 0x5d, 0xc3, 0x90, 0x90
+        };
+        check(oeDecodeSelGettersStateId(newerGetters, sizeof newerGetters) == 0x269,
+              "newer HmiMain3D selection getters -> StateId 0x269");
+        check(oeDecodeSelGettersStateId(b13Getters, sizeof b13Getters) == 0x269,
+              "B13322A/B13185A selection getters -> StateId 0x269");
+        check(oeDecodeSelGettersStateId(onlyOneGetter, sizeof onlyOneGetter) == -1,
+              "selection getters reject when fewer than 2 getters follow getName");
+    }
+
+    // 10. Multimedia source list StateId via CMultimediaMainController::getEntryState (exact bytes from both binaries)
+    {
+        // Newer HmiMain3D (0x84587e1): cmpl $0x269, -0x30(%ebp) (`81 7d d0 69 02 00 00`)
+        static const unsigned char newerEntry[] = {
+            0x50, 0xe8, 0xe9, 0x1b, 0xc0, 0xff, 0x83, 0xc4, 0x10, 0x51, 0x8b, 0x06,
+            0x6a, 0x00, 0xff, 0x75, 0xd0, 0x56, 0xff, 0x50, 0x04, 0x88, 0x45, 0xcf,
+            0x83, 0xc4, 0x10, 0x84, 0xc0, 0x0f, 0x85, 0x80, 0x01, 0x00, 0x00,
+            0x81, 0x7d, 0xd0, 0x69, 0x02, 0x00, 0x00, 0x0f, 0x84, 0x73, 0x01, 0x00, 0x00
+        };
+        // B13322A / B13185A (0x840af10): cmp $0x269, %ebx (`81 fb 69 02 00 00`)
+        static const unsigned char b13Entry[] = {
+            0x50, 0xe8, 0x02, 0xef, 0xc4, 0xff, 0x83, 0xc4, 0x10, 0x50, 0x8b, 0x06,
+            0x6a, 0x00, 0x53, 0x56, 0xff, 0x50, 0x04, 0x83, 0xc4, 0x10, 0x84, 0xc0,
+            0x75, 0x4d, 0x81, 0xfb, 0x69, 0x02, 0x00, 0x00, 0x74, 0x45
+        };
+        // Distracting 0x3d byte inside an earlier call rel32 before the real `cmp $0x269, %ebx`
+        static const unsigned char stray3d[] = {
+            0x50, 0xe8, 0x3d, 0x12, 0x00, 0x00, 0x83, 0xc4, 0x10,
+            0x81, 0xfb, 0x69, 0x02, 0x00, 0x00, 0x74, 0x10
+        };
+        // `cmp $0x269, %eax` encoding (`3d 69 02 00 00`)
+        static const unsigned char cmpEax[] = {
+            0x50, 0xe8, 0x01, 0x02, 0x03, 0x04, 0x3d, 0x69, 0x02, 0x00, 0x00, 0x74, 0x10
+        };
+        check(oeDecodeEntryStateId(newerEntry, sizeof newerEntry, 0x269) == 0x269,
+              "newer HmiMain3D getEntryState (cmpl $0x269, -0x30(%ebp)) -> 0x269");
+        check(oeDecodeEntryStateId(b13Entry, sizeof b13Entry, 0x269) == 0x269,
+              "B13322A/B13185A getEntryState (cmp $0x269, %ebx) -> 0x269");
+        check(oeDecodeEntryStateId(stray3d, sizeof stray3d, 0x269) == 0x269,
+              "getEntryState ignores stray 0x3d byte inside earlier call rel32");
+        check(oeDecodeEntryStateId(cmpEax, sizeof cmpEax, 0x269) == 0x269,
+              "getEntryState matches cmp $0x269, %eax");
+        check(oeDecodeEntryStateId(newerEntry, sizeof newerEntry, 0x123) == 0x269,
+              "getEntryState reports actual cmp value on mismatch with expected");
+    }
+
     printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
