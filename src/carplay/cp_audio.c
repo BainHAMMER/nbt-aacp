@@ -638,7 +638,7 @@ static void* stream_thread(void* arg)
     short* dec = decoded[s->type - 100];
     struct net_addr from, iphone;
     long long last_log = ms_now(), asked_at = 0;
-    unsigned asked_seq = 0, asked_times = 0;
+    unsigned asked_seq = 0, asked_n = 0, asked_times = 0;   /* the latest request: the first packet, how many */
     struct reorder_slot* ro = 0;
     int ro_have = 0;
     unsigned ro_next = 0, ro_count = 0, ro_reordered = 0, ro_late = 0, last_pt = 0;
@@ -653,12 +653,18 @@ static void* stream_thread(void* arg)
         if (n > 0)
             iphone = from;
         else if (n == -2 && ro && ro_count && asked_times) {   /* a packet asked for, at the control port */
-            n = net_recvfrom(s->control, p, sizeof(p), 2, &from);
-            again = n > 4 && (p[1] & 0x7f) == 86;
-            if (again)
-                memmove(p, p + 4, (size_t)(n -= 4));
-            else if (n != -1)
-                n = -2;
+            /* only one that is still waited for: the answer for a packet that came by itself stays unread until the next
+             * request, and was then taken for a new start of the stream (car 2026-12-17: a jerk, sound from 17 s before) */
+            int k, got;
+            for (k = 0; k < 32 && !again && (got = net_recvfrom(s->control, p, sizeof(p), 2, &from)) >= 0; ++k)
+                if (got > 4 + 12 && (p[1] & 0x7f) == 86) {
+                    const int d = seq_diff(get16(p + 4 + 2), ro_next);
+                    if (d >= 0 && d < REORDER_N) {
+                        n = got - 4;
+                        memmove(p, p + 4, (size_t)n);
+                        again = 1;
+                    }
+                }
         }
         if (n >= 12 + 16 + 8) {
             unsigned m = (unsigned)n - 12 - 8;
@@ -756,8 +762,8 @@ static void* stream_thread(void* arg)
                 pthread_mutex_unlock(&g_m);
                 if (!ro_gap_since)
                     ro_gap_since = ro_earliest(ro);
-                if (asked_times && asked_seq != ro_next)
-                    asked_times = 0;
+                if (asked_times && ((ro_next - asked_seq) & 0xffffu) >= asked_n)
+                    asked_times = 0;   /* another gap */
                 /* not at once: packets overtake each other by some ms; then again 50 ms later, three times at most */
                 if (asked_times < 3 && now - (asked_times ? asked_at : ro_gap_since) >= (asked_times ? 50 : 10)) {
                     unsigned k = 1;
@@ -765,6 +771,7 @@ static void* stream_thread(void* arg)
                         ++k;
                     ask_again(s, &iphone, ro_next, k);
                     asked_seq = ro_next;
+                    asked_n = k;
                     asked_at = now;
                     ++asked_times;
                 }

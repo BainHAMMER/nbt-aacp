@@ -54,12 +54,12 @@ static void check(int ok, const char* what)
 }
 
 
-#define PACKETS 120
-static int g_answers;                 /* the iPhone answers requests */
+static unsigned g_packets = 120;
+static int g_answers;                 /* the iPhone answers requests; 2: each twice, the second copy stays unread */
 static unsigned g_sent, g_requests, g_wanted[64], g_wanted_n;
 static long long g_due;
 
-static int lost(unsigned seq) { return seq == 20 || seq == 50 || seq == 51 || seq == 90; }
+static int lost(unsigned seq) { return g_packets > 120 ? seq == 20 || seq == 650 : seq == 20 || seq == 50 || seq == 51 || seq == 90; }
 
 static short tone_at(unsigned t) { return (short)(12000 * sin(2.0 * M_PI * 441.0 * t / 44100.0)); }
 
@@ -103,6 +103,8 @@ int net_sendto(int s, const void* b, int n, const struct net_addr* to)
         ++g_requests;
         for (i = 0; i < get16(p + 6) && g_answers; ++i)
             g_wanted[g_wanted_n++] = get16(p + 4) + i;
+        if (g_answers == 2 && g_wanted_n == 1)
+            g_wanted[g_wanted_n++] = get16(p + 4);
     }
     return 0;
 }
@@ -119,13 +121,15 @@ int net_recvfrom(int s, void* b, int n, int t, struct net_addr* from)
         p[0] = 0x80;
         p[1] = 0xd6;
         p[2] = p[3] = 0;
-        return 4 + rtp(p + 4, g_wanted[--g_wanted_n]);
+        n = 4 + rtp(p + 4, g_wanted[0]);   /* in the order they came */
+        memmove(g_wanted, g_wanted + 1, --g_wanted_n * sizeof(g_wanted[0]));
+        return n;
     }
-    while (g_sent < PACKETS && lost(g_sent)) {
+    while (g_sent < g_packets && lost(g_sent)) {
         ++g_sent;
         g_due += 23;
     }
-    if (g_sent == PACKETS) {
+    if (g_sent == g_packets) {
         g_s[2].closing = g_clock > g_due + 1000;
         return g_clock += t, -2;
     }
@@ -147,7 +151,7 @@ static void play(int answers)
     g_opt.wireless = 1;
     free(g_q[Q_MEDIA].buf);
     memset(&g_q[Q_MEDIA], 0, sizeof(g_q[0]));
-    q_init(&g_q[Q_MEDIA], "media", 44100 * 4, 0);
+    q_init(&g_q[Q_MEDIA], "media", 44100 * 20, 0);
     memset(s, 0, sizeof(*s));
     s->type = 102;
     s->queue = Q_MEDIA;
@@ -171,10 +175,10 @@ int main(void)
     for (i = 0; i < q->count; ++i)
         if (q->buf[2 * i] != (i ? tone_at(i - 1) : 0) && !wrong++)   /* resample() is one frame behind */
             printf("      %u frames, the first wrong one %u: %d, not %d\n", q->count, i, q->buf[2 * i], tone_at(i - 1));
-    check(q->count == PACKETS * 1024 && !wrong, "packets that come when asked for: the sound is whole, sample for sample");
+    check(q->count == g_packets * 1024 && !wrong, "packets that come when asked for: the sound is whole, sample for sample");
     check(g_requests == 3 && g_s[2].came == 4 && !g_s[2].missing, "one request for each gap, also for two packets in a row");
     play(0);
-    check(q->count == PACKETS * 1024, "packets that never come: the sound keeps its length");
+    check(q->count == g_packets * 1024, "packets that never come: the sound keeps its length");
     for (i = 1; i < q->count; ++i) {
         const int d = abs(q->buf[2 * i] - q->buf[2 * i - 2]);
         step = d > step ? d : step;
@@ -182,6 +186,12 @@ int main(void)
     printf("      largest step %d (the tone's own: 754)\n", step);
     check(step < 1000, "... and has no click");
     check(g_s[2].missing == 4 && g_requests > 3 && g_requests <= 9, "... asked for again, at most three times each");
+    g_packets = 700;
+    play(2);
+    for (i = wrong = 0; i < q->count; ++i)
+        wrong += q->buf[2 * i] != (i ? tone_at(i - 1) : 0);
+    check(q->count == g_packets * 1024 && !wrong && !g_s[2].missing,
+          "an old answer read at the next request, 630 packets later, is not played (car 2026-12-17)");
     printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
