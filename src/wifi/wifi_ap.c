@@ -419,7 +419,8 @@ static void send_eapol_key(struct ap* ap, unsigned info, const unsigned char* da
         e[9 + i] = (unsigned char)(s->replay >> (8 * (7 - i)));
     memcpy(e + 17, s->anonce, 32);
     put16be(e + 97, data_n);
-    memcpy(e + EK_HDR, data, data_n);
+    if (data_n)   /* message 1 has none: no memcpy from a null pointer */
+        memcpy(e + EK_HDR, data, data_n);
     if (mic)
         wpa_mic(s->ptk + PTK_KCK, e, EK_HDR + data_n, e + 81);
     send_data(ap, s->mac, ap->cfg.bssid, 0x888e, e, EK_HDR + data_n, 1);
