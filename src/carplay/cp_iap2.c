@@ -870,10 +870,15 @@ static int np_text(const unsigned char* g, unsigned len, unsigned id, char* out,
  * route), the distance to the next manoeuvre (10 metres, 11 text, 12 unit: 0 km, 1 mi, 2 m, 3 yd, 4 ft) and the coming
  * manoeuvres' indices (13). 5204 = one lane picture (1 index, 2 per lane: 1 status, 0 = not to take, 2 angles, 3 the
  * angle to drive); 5201 names which one to show (16 index, 18 showing). nav.state's roundabout angle is Android Auto's
- * (90 right, 180 straight on, 270 left), so 180 - the iPhone's. */
+ * (90 right, 180 straight on, 270 left), so 180 - the iPhone's; 180 + it on a clockwise ring (cluster_arrows.hpp).
+ * 5202's 8 is the driving side, 0 right-hand and 1 left-hand traffic (luka-dev/mib2q-carplay-rgi's TLV list and
+ * cerary/mini-entrynav2-carplay-hud's iap2_rgd.h, both from iOS; not in our logs, which never dumped a 5202); apps that
+ * do not set it leave it out, then right-hand traffic as before. */
+#ifndef NAV_STATE
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
+#endif
 static struct {
-    int type, angle;
+    int type, angle, lht;   /* lht: 5202's driving side says left-hand traffic */
     char road[124];
     char exits[36];   /* the junction's other roads, as nav.state's exits= */
 } g_man[64];
@@ -889,9 +894,13 @@ static char g_lanes[16][40];   /* per lane picture: "4h,1o,1o" as nbt_cluster re
  * 2026-11-25) */
 #define GUIDING (g_rg.state == 1 || g_rg.state == 6)
 
-/* iAP2 manoeuvre type -> Android Auto's (as nbt_cluster draws it) */
-static int nav_type(unsigned t)
+/* iAP2 manoeuvre type -> Android Auto's (as nbt_cluster draws it). A U-turn or an off-ramp (8) turns to the side of its
+ * exit angle, without one to the driving side's (iOS signs a U-turn's angle by it: luka-dev's MANEUVER_MAPPING.md); 22 /
+ * 23 are the motorway off-ramps left / right (Apple's CarPlay guide: highwayOffRampLeft "Exit highway on left"); a ring
+ * in left-hand traffic goes clockwise */
+static int nav_type(unsigned t, int angle, int lht)
 {
+    const int right = angle > 0 && angle <= 180 ? 1 : angle < 0 && angle >= -180 ? 0 : -1;
     switch (t) {
     case 1: case 20: return 7;                 /* left */
     case 2: case 21: return 8;                 /* right */
@@ -901,12 +910,15 @@ static int nav_type(unsigned t)
     case 50: return 6;                         /* slight right */
     case 13: return 3;                         /* keep left */
     case 14: return 4;                         /* keep right */
-    case 4: case 18: case 26: return 11;       /* U-turn */
-    case 22: case 52: return 13;               /* ramp / change of motorway to the left */
-    case 8: case 23: case 53: return 14;       /* ... to the right */
+    case 4: case 18: case 26: return (right < 0 ? lht : right) ? 12 : 11;   /* U-turn */
+    case 52: return 13;                        /* change of motorway to the left */
+    case 53: return 14;                        /* ... to the right */
+    case 22: return 21;                        /* off-ramp left */
+    case 23: return 22;                        /* ... right */
+    case 8: return (right < 0 ? !lht : right) ? 22 : 21;   /* off-ramp */
     case 10: case 12: case 24: case 25: case 27: return 39;   /* arrival */
-    case 6: case 7: case 19: return 34;        /* roundabout */
-    default: return t >= 28 && t <= 46 ? 34 : 0;   /* roundabout exit 1..19; else straight */
+    case 6: case 7: case 19: return lht ? 32 : 34;   /* roundabout */
+    default: return t >= 28 && t <= 46 ? (lht ? 32 : 34) : 0;   /* roundabout exit 1..19; else straight */
     }
 }
 
@@ -919,15 +931,18 @@ static void nav_write(void)
     if (!on && !g_rg.active)
         return;
     g_rg.active = on;
-    const int type = on ? nav_type((unsigned)g_man[g_rg.cur].type) : 0;
+    const int type = on ? nav_type((unsigned)g_man[g_rg.cur].type, g_man[g_rg.cur].angle, g_man[g_rg.cur].lht) : 0;
+    const int ring = type == 34 || type == 32;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
                            "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\n",
-                           ++g_rg.seq, on, type, on ? 180 - g_man[g_rg.cur].angle : 0, type == 34, g_rg.dist, g_rg.dist_text,
-                           g_rg.unit, on ? g_man[g_rg.cur].road : "", two ? nav_type((unsigned)g_man[g_rg.next].type) : -1,
+                           ++g_rg.seq, on, type,
+                           !on ? 0 : type == 32 ? 180 + g_man[g_rg.cur].angle : 180 - g_man[g_rg.cur].angle, ring, g_rg.dist,
+                           g_rg.dist_text, g_rg.unit, on ? g_man[g_rg.cur].road : "",
+                           two ? nav_type((unsigned)g_man[g_rg.next].type, g_man[g_rg.next].angle, g_man[g_rg.next].lht) : -1,
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
-                           type == 34 ? g_man[g_rg.cur].exits : "");
+                           ring ? g_man[g_rg.cur].exits : "");
     static int logged = -1;   /* the manoeuvre the cluster gets, when it changes (discussion 40: wrong arrows on close
                                * turns); no road names */
     if (on && (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type) != logged) {
@@ -967,8 +982,11 @@ static void manoeuvre(const unsigned char* p, unsigned n)
         g_man[i].type = v[0];
     if ((v = prm_find(p, n, 11, &l)) != 0 && l >= 2)
         g_man[i].angle = (short)get16(v);
+    if ((v = prm_find(p, n, 8, &l)) != 0 && l >= 1)
+        g_man[i].lht = v[0] == 1;
     np_text(p, n, 4, g_man[i].road, sizeof(g_man[i].road));
-    if (nav_type((unsigned)g_man[i].type) == 34)
+    const int t = nav_type((unsigned)g_man[i].type, 0, g_man[i].lht);
+    if (t == 34 || t == 32)
         say("iap2: manoeuvre %u: roundabout type %d, exit at %d degrees, others %s", i, g_man[i].type, g_man[i].angle,
             g_man[i].exits);
 }

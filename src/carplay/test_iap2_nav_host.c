@@ -1,0 +1,123 @@
+/* nbt_carplay host test: the iPhone's manoeuvres in nav.state (cp_iap2.c manoeuvre / route_guidance -> nav_write).
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ *   gcc -std=gnu99 -Wall -Wextra -Isrc/carplay src/carplay/test_iap2_nav_host.c -o test_nav
+ *   mkdir -p /tmp/nbt-tests && ./test_nav        (exit 0 = every check passed)
+ *
+ * The off-ramps 8 / 22 / 23 become Android Auto's off-ramps (21 left, 22 right), not on-ramps; a U-turn turns to its
+ * exit angle's side, else the driving side's (5202's 8: 1 = left-hand traffic); a ring in left-hand traffic is clockwise
+ * (32) with nav.state's angle 180 + the iPhone's, and keeps its other roads. Right-hand traffic without the driving side
+ * stays as it was.
+ */
+#define NAV_STATE "/tmp/nbt-tests/iap2_nav.state"
+#include "cp_iap2.c"
+
+struct cp_options g_opt;
+volatile int g_stop;
+void say(const char* fmt, ...) { (void)fmt; }
+void hexdump(const char* w, const void* b, unsigned n) { (void)w; (void)b; (void)n; }
+void cp_step(int rank, const char* fmt, ...) { (void)rank; (void)fmt; }
+long long ms_now(void) { return 0; }
+void put16(unsigned char* p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
+void put32(unsigned char* p, unsigned v) { put16(p, v >> 16); put16(p + 2, v & 0xffff); }
+unsigned get16(const unsigned char* p) { return (unsigned)p[0] << 8 | p[1]; }
+unsigned get32(const unsigned char* p) { return get16(p) << 16 | get16(p + 2); }
+int file_write(const char* path, const void* d, unsigned n) { (void)path; (void)d; (void)n; return -1; }
+void flag_set(const char* path, const char* text) { (void)path; (void)text; }
+void flag_clear(const char* path) { (void)path; }
+void cp_reached(int step) { (void)step; }
+int usb_gone(void) { return 0; }
+int acp_cert(const unsigned char** cert, unsigned* n) { (void)cert; (void)n; return -1; }
+int acp_sign(const unsigned char* c, unsigned cl, unsigned char* s, unsigned* sl) { (void)c; (void)cl; (void)s; (void)sl; return -1; }
+int airplay_sessions(void) { return 0; }
+void airplay_tunnel_ready(void) {}
+void audio_call_state(int on) { (void)on; }
+void audio_set_playing(int playing) { (void)playing; }
+void audio_track_changed(void) {}
+unsigned location_due(const char* link, struct loc_link* k, char out[LOC_MAX][LOC_SENTENCE]) { (void)link; (void)k; (void)out; return 0; }
+int location_enabled(void) { return 0; }
+int location_offers(void) { return 0; }
+void location_request(struct loc_link* k, unsigned kinds) { (void)k; (void)kinds; }
+int location_wait(const struct loc_link* k, int max_ms) { (void)k; return max_ms; }
+void mdns_reannounce(void) {}
+void tel_call_state(int status, int direction, const unsigned char* uuid, unsigned uuid_n) { (void)status; (void)direction; (void)uuid; (void)uuid_n; }
+void wifi_link_ask(void) {}
+long long wifi_link_heard_ms(void) { return 0; }
+long long wifi_link_lease_ms(void) { return 0; }
+
+static int g_failed, g_checks;
+static unsigned char g_msg[256];
+static unsigned g_len;
+
+static void add(unsigned id, const unsigned char* d, unsigned n) { g_len = prm(g_msg, g_len, id, d, n); }
+static void add16(unsigned id, int v) { unsigned char b[2]; put16(b, (unsigned)v & 0xffff); add(id, b, 2); }
+
+/* one 5202 (index 0; no angle / side when NONE), then a 5201 guiding to it; nav.state's line key= */
+#define NONE 9999
+static void check(const char* what, int type, int angle, int side, const char* key, const char* want)
+{
+    unsigned char b[4] = {1, 0, 0, 0};
+    char got[512] = "", line[128];
+    FILE* f;
+    memset(&g_man, 0, sizeof(g_man));   /* a fresh route */
+    g_len = 0;
+    add16(1, 0);
+    b[0] = (unsigned char)type;
+    add(3, b, 1);
+    if (angle != NONE)
+        add16(11, angle);
+    if (side != NONE) {
+        b[0] = (unsigned char)side;
+        add(8, b, 1);
+    }
+    add16(10, -90);   /* the junction's other roads */
+    add16(10, 90);
+    manoeuvre(g_msg, g_len);
+    g_len = 0;
+    b[0] = 1;
+    add(1, b, 1);
+    put32(b, 300);
+    add(10, b, 4);
+    add16(13, 0);
+    route_guidance(g_msg, g_len);
+    if ((f = fopen(NAV_STATE, "r")) != 0) {
+        while (fgets(line, sizeof(line), f))
+            if (!strncmp(line, key, strlen(key)) && line[strlen(key)] == '=')
+                snprintf(got, sizeof(got), "%s", line + strlen(key) + 1);
+        fclose(f);
+    }
+    got[strcspn(got, "\n")] = 0;
+    ++g_checks;
+    if (strcmp(got, want)) {
+        printf("FAIL %s: %s=%s, want %s\n", what, key, got, want);
+        g_failed = 1;
+    }
+}
+
+int main(void)
+{
+    /* right-hand traffic as before: U-turn left, rings counter-clockwise (180 - angle), with their other roads */
+    check("U-turn, right-hand traffic", 4, -180, 0, "type", "11");
+    check("U-turn, no angle, no side", 4, NONE, NONE, "type", "11");
+    check("ring exit 2 to the right", 29, 90, NONE, "type", "34");
+    check("ring exit 2 to the right: angle", 29, 90, NONE, "angle", "90");
+    check("ring exit 2 to the right: other roads", 29, 90, NONE, "exits", "270,90");
+    check("left turn", 1, -90, NONE, "type", "7");
+    /* off-ramps: Android Auto's off-ramp codes, not its on-ramps 13 / 14 */
+    check("highway off-ramp left (22)", 22, NONE, NONE, "type", "21");
+    check("highway off-ramp right (23)", 23, NONE, NONE, "type", "22");
+    check("off-ramp (8) with an angle to the left", 8, -30, NONE, "type", "21");
+    check("off-ramp (8) with an angle to the right", 8, 30, NONE, "type", "22");
+    check("off-ramp (8) without angle, right-hand traffic", 8, NONE, 0, "type", "22");
+    check("off-ramp (8) without angle, left-hand traffic", 8, NONE, 1, "type", "21");
+    /* left-hand traffic: U-turn right, rings clockwise (180 + angle, cluster_arrows.hpp), other roads kept */
+    check("U-turn, left-hand traffic", 4, 180, 1, "type", "12");
+    check("U-turn, left-hand traffic, no angle", 4, NONE, 1, "type", "12");
+    check("U-turn when possible, angle to the right", 26, 170, NONE, "type", "12");
+    check("ring exit 1 to the left, left-hand traffic", 28, -90, 1, "type", "32");
+    check("ring exit 1 to the left, left-hand traffic: angle", 28, -90, 1, "angle", "90");
+    check("ring exit 1 to the left, left-hand traffic: has_angle", 28, -90, 1, "has_angle", "1");
+    check("ring exit 1 to the left, left-hand traffic: other roads", 28, -90, 1, "exits", "270,90");
+    printf("%d checks, %s\n", g_checks, g_failed ? "FAILED" : "all passed");
+    return g_failed;
+}
