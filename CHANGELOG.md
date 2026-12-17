@@ -42,6 +42,18 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- **BMW's own drawing** on the 6WB cluster, its Head-Up Display and the 6WA: the arrows, symbols and lane row are
+  read at start from the head unit's own navigation files and sent the way BMW's guidance sends them (nothing of
+  BMW's is in the package; where the files are missing or of another build, everything draws as before). Far from
+  the turn BMW's direction arrow with its small symbol; from 320 m BMW's big symbol for roundabouts, forks and
+  exits, its U-turn, and its destination picture at the end (a plain turn keeps the far view); the bar counts down
+  from 320 m; the HUD gets BMW's guiding step, so its street comes at 700 m: simulated. The 6WA's far view equals a
+  frame recorded from BMW's navigation on an F10; a 6WA's near view was never seen (its colours are not known).
+- The distance is rounded and written as BMW's guidance does, on every cluster and HUD: 10 m steps below 95 m,
+  50 m steps up to 974 m, then "1.0" km; hidden until the phone gives one: simulated.
+- CarPlay: off-ramps are drawn as off-ramps, and in left-hand traffic the U-turn goes to the right and roundabouts
+  clockwise (from the iPhone's driving side): host.
+- 6WB: the guidance appears with its first frame in place and goes off in one piece: simulated.
 - Waze in the cluster and HUD: its arrow, distance and street are read off the CarPlay picture (Features > "Show
   Waze arrows from the CarPlay picture", off by default): car. Reading from the car's decoded picture instead of an
   extra key frame every second (`decoder.snreadback`, off by default): car.
@@ -120,6 +132,26 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **BMW's own guidance drawing (host-tested and simulated, not driven):** the plug-in drew its own arrows. It now
+  reads BMW's from the head unit (`/fs/sda0/opt/nav`: the vector models and the style archive of BMW's guidance
+  viewer) and sends them as BMW's controller does: view 2201 on the 6WB, 3201 on its HUD, 1201 on a 6WA, and from
+  BMW's main point (320 m in town) its big symbol 2401 / 3401 / 1401 for roundabouts (with their other exits),
+  forks and off-ramps, its U-turn 2204 and, for 7 s at a destination, its picture 2206. A plain turn keeps the far
+  view: BMW shows a map cut-out of the junction there, which a phone cannot give. Phases by distance (prepare 700 m,
+  main 320 m, now 60 m, a destination 25 m) are the most common cells of BMW's table, since a phone names no road
+  class. HUD: guiding step 1 / 2 / 3 by phase (C07), no street in step 1, distance and unit sent again when the
+  step changes (the HUD keeps a field for each layout). Bar: 255 x distance / 320 from the main point on. Nothing
+  is used unless every file reads whole and has the expected counts; the log then has `[gv] ...: BMW's shapes`,
+  else the reason. Files: `gv_shapes.hpp`, `nbt_cluster.cpp`. Not known: a 6WA's colours in the near view, the HUD
+  on a 6WA car, the exact main distance per road.
+- **Distance as BMW writes it (host-tested and simulated, not driven):** from the phone's metres, by the table of
+  BMW's guidance (`cluster_text.hpp`, `bmwDistance`): 10 m steps below 95 m, 50 m to 974 m, "1.0" to "9.9" km,
+  then whole km; miles and feet or yards likewise once the phone has shown which it uses. A phone that gives miles
+  only keeps its own text. No distance yet: the field is hidden, as BMW hides it.
+- **CarPlay manoeuvres (host-tested, not driven):** the iPhone's off-ramps (8, 22, 23) went out as motorway
+  changes; they are off-ramps now. With the iPhone's driving side (5202's parameter 8) a U-turn goes to the right
+  and a roundabout clockwise in left-hand traffic; right-hand traffic is as before. A manoeuvre no longer inherits
+  the angle of the one that had its slot before (`cp_iap2.c`).
 - **The head unit's own Wi-Fi module is off by default (host-tested, not driven):** it works where the car has its
   Wi-Fi antenna (one car: a phone on the dashboard at -43 dBm) and not without it (one car: -80 to -87 dBm with the
   phone at the head unit; another: no phone ever joined). So it is now an option: Settings > Features > "Wireless:
