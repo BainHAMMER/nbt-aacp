@@ -17,6 +17,7 @@
 #pragma once
 #include <ctype.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <string>
@@ -155,6 +156,35 @@ inline std::string preferStreet(const std::string& road) {
     for (size_t i = 0; i < parts.size(); ++i)
         if (!roadNumber(parts[i])) return parts[i];
     return parts.empty() ? road : parts[0];
+}
+
+// ---- the distance to the manoeuvre as BMW's own guidance shows it (docs/2026-12-17-bmw-guidance-behaviour.md, 1) ----
+// NavigationGuidanceViewer_NV (car capture 2026-12-12, sha256 9961f619...) rounds with its profile 0, the one the
+// guiding style picks (guiding.*.distanceToMode = 1): from decimetres to metres (dm + 5) / 10, feet trunc(dm / 3.048 +
+// 0.5) or yards trunc(dm / 9.144 + 0.5) (0x84413de; 3.048 at 0x857e3c0, 9.144 at 0x857e3b8, 0.5 at 0x849cbac); the
+// last row of its table whose threshold the value reaches, rounded half up to the row's step (0x84413c8), then into the
+// row's unit, half up. NavNBTHighController writes it (0x850a0e4): tenths "%.1f" (0x89fd598), quarter miles "1/2" or
+// "%d/4", else "%d"; unit texts from 0x84ff4fa: "km", "m", "mi", "yd", "ft" (miles are "mls" unless the coding
+// HMI.SWITCH_MLS_MI says "mi"; that coding is not read here, so "mi" as before)
+struct Distance { std::string number, unit; };
+inline Distance bmwDistance(long long metres, int system) {   // system: 0 metric, 1 US (feet), 2 GB (yards)
+    struct Row { unsigned from, step, per; int kind; const char* unit; };   // kind: 0 whole, 1 tenths, 2 quarters
+    static const Row rows[3][4] = {
+        { {0, 10, 1, 0, "m"}, {95, 50, 1, 0, "m"}, {975, 100, 100, 1, "km"}, {9950, 1000, 1000, 0, "km"} },   // 0x857e240
+        { {0, 50, 1, 0, "ft"}, {175, 200, 1, 0, "ft"}, {900, 528, 528, 1, "mi"}, {10296, 5280, 5280, 0, "mi"} },   // 0x857e2a0
+        { {0, 10, 1, 0, "yd"}, {95, 50, 1, 0, "yd"}, {425, 440, 440, 2, "mi"}, {1540, 1760, 1760, 0, "mi"} } };   // 0x857e270
+    const double dm = metres * 10.0;
+    const unsigned v = system == 1 ? (unsigned)(dm / 3.048 + 0.5) : system == 2 ? (unsigned)(dm / 9.144 + 0.5) : (unsigned)metres;
+    int r = 3;
+    while (r && v < rows[system][r].from) --r;
+    const Row& w = rows[system][r];
+    const unsigned q = ((v + w.step / 2) / w.step * w.step + w.per / 2) / w.per;
+    char b[16];
+    if (w.kind == 1) snprintf(b, sizeof(b), "%u.%u", q / 10, q % 10);
+    else if (w.kind == 2 && q == 2) snprintf(b, sizeof(b), "1/2");
+    else snprintf(b, sizeof(b), w.kind == 2 ? "%u/4" : "%u", q);
+    Distance d; d.number = b; d.unit = w.unit;
+    return d;
 }
 
 }  // namespace ctext

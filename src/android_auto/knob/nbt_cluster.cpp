@@ -591,6 +591,13 @@ void hudText(unsigned inst, const std::vector<unsigned>& cps) {
 // distance and unit (ASCII) in UTF-16 as SFGtoha's F15 showed them, then in Latin-1 as Rainer's F11 also got them
 void hudNumber(unsigned inst, const std::string& ascii) { hudText(inst, ctext::codePoints(ascii)); text(inst, ascii); }
 void hudSubs(bool on) { for (size_t i = 0; i < sizeof(kHudSubs) / sizeof(kHudSubs[0]); ++i) visible(kHudSubs[i], on); }
+// the distance or its unit as BMW's controller sends them (0x850a0e4): the caller sends only a change; after a send the
+// field is made visible if it was hidden; no distance: hidden
+void distText(unsigned inst, const std::string& s, const std::string& was, bool utf16) {
+    if (s.empty()) { visible(inst, false); return; }
+    if (utf16) hudNumber(inst, s); else text(inst, s);
+    if (was.empty()) visible(inst, true);
+}
 
 // everything of ours in a 6WA layout but its area (the caller hides that last, after the HUD mirror)
 void hide6wa(const ClusterLayout& layout) {
@@ -1710,6 +1717,17 @@ int main(int argc, char** argv) {
             const int kind = g_gv[0].ok || g_gv[1].ok ? gvKind(btype, ph, t, arrivedAt) : gv::kFar;
             const unsigned d3 = gv::sideStreets(big, n.exits);
             if (kind != drawnKind) printf("%9.3f [cluster] BMW's view %d (phase %d, %lld m)\n", nowMs() / 1000.0, kind, ph, n.dist);
+            // the distance as BMW's guidance writes it (ctext::bmwDistance) in the phone's measurement system: its units
+            // 1-3 are metric, 6 feet (US), 7 yards (GB); miles alone tell neither, so the phone's own text until feet or
+            // yards came. None (Android Auto's -1 before its first distance): hidden, as BMW hides it
+            static int system = -1;
+            system = n.unit >= 1 && n.unit <= 3 ? 0 : n.unit == 6 ? 1 : n.unit == 7 ? 2 : (n.unit == 4 || n.unit == 5) && system > 0 ? system : -1;
+            ctext::Distance d;
+            if (n.dist >= 0 && system >= 0) d = ctext::bmwDistance(n.dist, system);
+            else if (n.dist >= 0) {   // the cluster's big distance font has no comma (car 2026-11-10: "5,4" showed as "5 4")
+                d.number = n.distText; d.unit = unitText(n.unit);
+                for (size_t i = 0; i < d.number.size(); ++i) if (d.number[i] == ',') d.number[i] = '.';
+            }
             if (g_6wa) {
                 // BMW's lane row goes in its own pair where that is known (layout.lane), as BMW's navigation draws it
                 const std::string laneText = access(kLanesFlag, F_OK) == 0 || (layout.lane && g_gv[0].ok && !g_hud05) ? n.lanes : std::string();
@@ -1787,19 +1805,17 @@ int main(int argc, char** argv) {
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
                     drawnWhere = where; drawnKind = kind;
                 }
-                std::string dist = n.distText;
-                for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
+                std::string dist = d.number;
                 if (dist.size() > 4) dist = dist.substr(0, 4);
-                std::string unit = unitText(n.unit);
                 if (dist != shownDist) {
-                    if (layout.street) hudNumber(layout.dist, dist); else text(layout.dist, dist);
-                    if (g_hud) text(k6waHudDist, dist);
+                    distText(layout.dist, dist, shownDist, layout.street != 0);
+                    if (g_hud) distText(k6waHudDist, dist, shownDist, false);
                     shownDist = dist;
                 }
-                if (unit != shownUnit) {
-                    if (layout.street) hudNumber(layout.unit, unit); else text(layout.unit, unit);
-                    if (g_hud) text(k6waHudUnit, unit);
-                    shownUnit = unit;
+                if (d.unit != shownUnit) {
+                    distText(layout.unit, d.unit, shownUnit, layout.street != 0);
+                    if (g_hud) distText(k6waHudUnit, d.unit, shownUnit, false);
+                    shownUnit = d.unit;
                 }
                 if (layout.street) {   // colour HUD: the street in its top line, about 22 columns
                     const std::string road = streetOf(n.road);
@@ -1890,11 +1906,8 @@ int main(int argc, char** argv) {
                 // top line: street and distance of the current step (user 2026-11-08: the following step later)
                 const std::string road = streetOf(n.road);
                 std::string street = ctext::street(road);   // coding, text and end (cluster_text.hpp)
-                std::string dist = n.distText;
-                // the cluster's big distance font has no comma (car 2026-11-10: "5,4" showed as "5 4"), the point works
-                for (size_t i = 0; i < dist.size(); ++i) if (dist[i] == ',') dist[i] = '.';
+                std::string dist = d.number;
                 if (dist.size() > 5) dist = dist.substr(0, 5);
-                std::string unit = unitText(n.unit);
                 // road shield (A = blue, B = yellow) in both RoadIcon areas when the step's road carries a number
                 std::string sh = roadShield(n.road);
                 if (sh.empty()) sh = roadShield(n.road2);
@@ -1917,8 +1930,8 @@ int main(int argc, char** argv) {
                     // BMW's HUD keeps its street in guiding step 1 (0x850a63d)
                     if (hs != shownHudStreet && !(g_gv[1].ok && hudStep == 1)) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
                 }
-                if (dist != shownDist) { text(kDist, dist); shownDist = dist; }
-                if (unit != shownUnit) { text(kUnit, unit); shownUnit = unit; }
+                if (dist != shownDist) { distText(kDist, dist, shownDist, false); shownDist = dist; }
+                if (d.unit != shownUnit) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }
                 // distance bar: with BMW's shapes BMW's (gvBar) from MAIN, sent at each change of its value, hidden only
                 // at a new manoeuvre not yet in MAIN; not for a destination (its view, RDA, has no bar); else a countdown
                 // over the last 300 m (carrow::barValue), no bar further out

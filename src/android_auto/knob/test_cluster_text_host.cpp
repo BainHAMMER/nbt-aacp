@@ -2,9 +2,11 @@
 //   - every street Latin-1 can hold goes out byte for byte as nbt_cluster sent it before (its toIso / fitStreet of
 //     2026-12-10, copied below);
 //   - the rest (Chinese #11 / #38, Korean #71, Romanian #54) in UTF-16BE instead of "????";
-//   - with nav-street-name, the street name a road with its cue offers over its road number (preferStreet).
+//   - with nav-street-name, the street name a road with its cue offers over its road number (preferStreet);
+//   - the distance as BMW's guidance rounds and writes it (bmwDistance).
 //   g++ -std=gnu++0x -Wall -Wextra -I. test_cluster_text_host.cpp -o /tmp/tc && /tmp/tc
 #include "cluster_text.hpp"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -148,6 +150,47 @@ int main() {
           std::string("\x01") + "Pennsylvania Avenue" + std::string(1, '\0'));
     check("one long word, 21 columns: hard cut at 20", ctext::street("Abcdefghijklmnopqrstuvwxyz", 21),
           std::string("\x01") + "Abcdefghijklmnopqrst" + std::string(1, '\0'));
+
+    // the distance as BMW's guidance shows it (docs/2026-12-17-bmw-guidance-behaviour.md section 1, profile 0): every
+    // row's first and last metre, worked out by hand from the doc ...
+    const struct { long long m; int system; const char* want; } dist[] = {
+        {0, 0, "0 m"}, {4, 0, "0 m"}, {5, 0, "10 m"}, {94, 0, "90 m"}, {95, 0, "100 m"}, {974, 0, "950 m"},
+        {975, 0, "1.0 km"}, {1049, 0, "1.0 km"}, {1050, 0, "1.1 km"}, {9949, 0, "9.9 km"}, {9950, 0, "10 km"},
+        {10499, 0, "10 km"}, {10500, 0, "11 km"}, {123456, 0, "123 km"},
+        {0, 1, "0 ft"}, {7, 1, "0 ft"}, {8, 1, "50 ft"}, {53, 1, "150 ft"}, {54, 1, "200 ft"}, {274, 1, "800 ft"},
+        {275, 1, "0.2 mi"}, {1609, 1, "1.0 mi"}, {3138, 1, "1.9 mi"}, {3139, 1, "2 mi"}, {160934, 1, "100 mi"},
+        {0, 2, "0 yd"}, {4, 2, "0 yd"}, {5, 2, "10 yd"}, {86, 2, "90 yd"}, {87, 2, "100 yd"}, {388, 2, "400 yd"},
+        {389, 2, "1/4 mi"}, {805, 2, "1/2 mi"}, {1207, 2, "3/4 mi"}, {1407, 2, "3/4 mi"}, {1408, 2, "1 mi"}, {16093, 2, "10 mi"} };
+    for (size_t i = 0; i < sizeof(dist) / sizeof(dist[0]); ++i) {
+        const ctext::Distance d = ctext::bmwDistance(dist[i].m, dist[i].system);
+        char what[48]; snprintf(what, sizeof(what), "%lld m, system %d", dist[i].m, dist[i].system);
+        check(what, d.number + " " + d.unit, dist[i].want);
+    }
+    // ... and every metre to 300 km against the doc's table as it reads (threshold, step, unit), in floating point; no
+    // number is longer than 4 characters (the 6WA's fields, nbt_cluster), so none is ever cut
+    const struct { double from, step, per; int kind; const char* unit; } doc[3][4] = {
+        { {0, 10, 1, 0, "m"}, {95, 50, 1, 0, "m"}, {975, 100, 100, 1, "km"}, {9950, 1000, 1000, 0, "km"} },
+        { {0, 50, 1, 0, "ft"}, {175, 200, 1, 0, "ft"}, {900, 528, 528, 1, "mi"}, {10296, 5280, 5280, 0, "mi"} },
+        { {0, 10, 1, 0, "yd"}, {95, 50, 1, 0, "yd"}, {425, 440, 440, 2, "mi"}, {1540, 1760, 1760, 0, "mi"} } };
+    for (int s = 0; s < 3; ++s) {
+        long long bad = -1, longest = 0;
+        for (long long m = 0; m <= 300000 && bad < 0; ++m) {
+            const double v = s == 0 ? m : floor(m * 10 / (s == 1 ? 3.048 : 9.144) + 0.5);
+            int r = 0;
+            while (r < 3 && v >= doc[s][r + 1].from) ++r;
+            const long q = (long)floor(floor(v / doc[s][r].step + 0.5) * doc[s][r].step / doc[s][r].per + 0.5);
+            char want[24];
+            if (doc[s][r].kind == 1) snprintf(want, sizeof(want), "%ld.%ld %s", q / 10, q % 10, doc[s][r].unit);
+            else if (doc[s][r].kind == 2 && q == 2) snprintf(want, sizeof(want), "1/2 %s", doc[s][r].unit);
+            else if (doc[s][r].kind == 2) snprintf(want, sizeof(want), "%ld/4 %s", q, doc[s][r].unit);
+            else snprintf(want, sizeof(want), "%ld %s", q, doc[s][r].unit);
+            const ctext::Distance d = ctext::bmwDistance(m, s);
+            if (d.number + " " + d.unit != want) bad = m;
+            if ((long long)d.number.size() > longest) longest = d.number.size();
+        }
+        char what[64]; snprintf(what, sizeof(what), "system %d to 300 km: first wrong metre %lld", s, bad);
+        check(what, bad < 0 && longest <= 4 ? "ok" : "wrong", "ok");
+    }
 
     printf("%d of %d checks failed\n", g_fail, g_n);
     return g_fail != 0;
