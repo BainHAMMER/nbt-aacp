@@ -10,7 +10,8 @@
  * --dump FILE keeps a copy of what goes into the FIFO (plays with ffplay).
  * A still screen gets no frames (car 2026-11-23: gaps of several seconds; only opcode 2, an empty message, every
  * second), and nbt_decoder hides its window after decoder.stale ms (5000) without a picture: after 3 s without a frame
- * a key frame is asked for (forceKeyFrame), at most every 3 s. With decoder.screennav (the Waze arrows) and the car's
+ * a key frame is asked for (forceKeyFrame), at most every 3 s; over Wi-Fi after 2 s and with each message (every second)
+ * until it comes: one late answer was enough to pass the 5 s (car 2026-12-17: 3.9 s between pictures as a rule). With decoder.screennav (the Waze arrows) and the car's
  * hardware decoder, one every second only when the reader cannot read the car's surface directly (decoder.snreadback
  * absent, or decoder.snreadfail exists; then the reader CPU-decodes those key frames). The speed sign is Waze's only,
  * read with the turn card.
@@ -238,7 +239,8 @@ static void* screen_thread(void* arg)
             g_key_asked = ms_now();
             airplay_key_frame();
         }
-        if (op != 0 && !g_paused && ms_now() - last_frame >= 3000 && ms_now() - asked >= 3000) {
+        if (op != 0 && !g_paused && ms_now() - last_frame >= (g_opt.wireless ? 2000 : 3000) &&
+            ms_now() - asked >= (g_opt.wireless ? 900 : 3000)) {
             asked = ms_now();   /* a still screen: a key frame keeps nbt_decoder's window */
             airplay_key_frame();
         }
