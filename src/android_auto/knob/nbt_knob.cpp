@@ -2669,17 +2669,19 @@ int kombiVal(unsigned v, unsigned noValue) { return v >= noValue ? -1 : (int)v; 
 // Check control (car 2026-12-17: a parking notice at the first reverse after a start, its ID and time in no log): iDrive
 // gets the cluster's check-control messages on this FBlock too (HmiMain3D's CPxyKombiInterface: CNewCCMessage,
 // CActiveCCMessage, ...; their fkt not traced). Every E0/00 message other than the trip computer's goes to knob.log when
-// its op and bytes differ from the last of its fkt (the copies per receiver and the repeats do not), 300 lines a boot.
+// its op and bytes differ from the last of its fkt (the copies per receiver and the repeats do not), 20 lines a boot
+// for each fkt (car 2026-12-17: with 300 for all, the clock, fkt 515 every second, had used them up 219 s after the
+// start and the first reverse at 464 s was not in the log).
 uint32_t g_kombiLast[0x1000];
-unsigned g_kombiLines = 0;
+uint8_t g_kombiLines[0x1000];
 
 void onTripStatus(const nbt::most::View& m, void*) {
-    if ((m.fkt < 0x509 || m.fkt > 0x511) && g_kombiLines < 300) {
+    if ((m.fkt < 0x509 || m.fkt > 0x511) && g_kombiLines[m.fkt & 0xFFF] < 20) {
         uint32_t h = 2166136261u ^ m.op;
         for (size_t i = 0; i < m.len; ++i) h = (h ^ m.data[i]) * 16777619u;
         if (h != g_kombiLast[m.fkt & 0xFFF]) {
             g_kombiLast[m.fkt & 0xFFF] = h;
-            ++g_kombiLines;
+            ++g_kombiLines[m.fkt & 0xFFF];
             char line[200];
             int n = snprintf(line, sizeof(line), "[Kombi] %04X->%04X E0/00 fkt=%03X op=%X len=%u:", m.src, m.dst, m.fkt,
                              m.op, (unsigned)m.len);
