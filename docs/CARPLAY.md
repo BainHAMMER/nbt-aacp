@@ -438,6 +438,7 @@ link: with the setting off every byte as before the feature, with it on the iden
 apart from the other, rejected identifications. `src/carplay/test_loc_feed_host.c` drives the files with a simulated car and counts the writes to the storage.
 `src/carplay/test_usb_host.c` runs `cp_usb.c`'s transfers against a pretend usbdi (`test_usb_stub/`): the reads of a
 full-speed link, a read that times out staying with the stack, odd completion statuses logged, `usb_close()`.
+`src/carplay/test_tcpseq_host.c` checks which part of a multiplexor TCP segment is new (repeats, overlaps, gaps, wrap).
 `src/idrive/test_dr_page_host.cpp` checks the page's lines. `src/idrive/test_vehicle_feed_host.cpp` and
 `src/android_auto/knob/test_motion_feed_host.cpp` check the two files' writers.
 

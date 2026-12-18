@@ -156,6 +156,13 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **The multiplexor's TCP takes only the next bytes (host-tested, not driven):** `tcp_poll()` took every payload
+  whatever its sequence number, so a piece lost on the USB link (see the entry below) or a repeated one went into the
+  lockdown / TLS stream unnoticed and the handshake only timed out. Now only what follows what came so far is taken; a
+  repeat (or the part of a segment that was had already) is dropped, a segment after a gap too, and the last
+  acknowledgement goes out again. The log says so, 3 times each per connection: `tcp 62078: N bytes that start M bytes
+  after the next one expected (lost on the way): dropped`, `tcp 62078: N bytes that had come already: dropped`
+  (`cp_lockdown.c`, `tcp_new_part` in `cp_lockdown.h`, `test_tcpseq_host.c`).
 - **Wired CarPlay on a full-speed USB link (host-tested, not driven):** in 7 captures of 2026-12-17 every session that got as
   far as "mux: version 2" ended with `tls: handshake: -0x6800 SSL - The operation timed out` or `lockdown: answer of N
   bytes not read`. In all of them the iPhone had failed to start at high speed (`EHCI - Error on Control Transfer`,
