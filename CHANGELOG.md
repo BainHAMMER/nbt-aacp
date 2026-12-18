@@ -129,6 +129,8 @@ switched on.
   nothing comes for 15 s.
 - CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
   plug-in): car, once (first picture 9.1 s after the head unit was ready).
+- After a failed CarPlay run the iPhone is reset over USB and tried again, later each time, 6 runs in all, instead of
+  being left alone after 3: not driven.
 - Wired CarPlay when the iPhone runs at full speed (12 Mbit/s): no more lost multiplexor and NCM data, which ended
   sessions at the TLS or lockdown step: host.
 - Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
@@ -156,6 +158,15 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **CarPlay tries again after a failed run, with a USB reset (not driven):** after a run that failed, the next
+  nbt_carplay found the iPhone still in its CarPlay configuration; its multiplexor answered but lockdown did not (`tcp:
+  port 62078 did not answer`, all 4 second runs of 2026-12-17), and after 3 short runs in about 50 s native_service left
+  the iPhone alone until it was unplugged. Now each run that ends within 60 s is followed by a USB reset of the iPhone
+  (`oneplus_native --reset`, as for Android phones since 2026-11-12: it comes back fresh, and the car tries high speed
+  again) and a wait of 2, 4, 8, 16, then 30 s. The 6th early end in a row still leaves it alone until it is unplugged
+  (about 3 minutes in all); unplugging gives all tries again. native.log: `[native] nbt_carplay ended early (1 of 6):
+  USB reset of the iPhone (bus B device D), again in 2 s`, the reset's own output in `reset.log`
+  (`nbt_native_service.c`).
 - **The multiplexor's TCP takes only the next bytes (host-tested, not driven):** `tcp_poll()` took every payload
   whatever its sequence number, so a piece lost on the USB link (see the entry below) or a repeated one went into the
   lockdown / TLS stream unnoticed and the handshake only timed out. Now only what follows what came so far is taken; a

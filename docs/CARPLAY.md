@@ -24,7 +24,8 @@ of the car. Unplugging it ends the session; plugging it in again starts a new on
 | `carplay.media-48k` | Wired music offered at 44.1 and 48 kHz, as before 2026-12-13. Without it (the default, on `f3`) only 44.1 kHz, the amplifier's own rate, so the music arrives bit for bit (see Sound below; not car-tested) |
 | `audio-linear` | Both programs convert other rates by a straight line between two samples, as before 2026-12-13, instead of the filter (Sound below): only if the head unit's CPU struggles |
 
-If `nbt_carplay` ends early three times in a row, the iPhone is left alone until it is unplugged. Log of each session:
+If `nbt_carplay` ends within 60 s, native_service resets the iPhone over USB and starts it again after 2, 4, 8, 16, then
+30 s; after the 6th early end in a row the iPhone is left alone until it is unplugged. Log of each session:
 `/fs/ram3/nbt-aa-native/carplay-<session>.log`.
 
 ## Sound
