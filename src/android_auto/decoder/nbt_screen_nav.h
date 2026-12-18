@@ -383,19 +383,19 @@ static int sn_icon(int x0, int y0, int x1, int y1, int xmax, struct sn_result* r
      * as a straight arrow the next); or, with the exit's number in it, a thick ring fading from white to dim grey,
      * up to twice as big as the icon's box, built from its brightest part. So the ring is looked for in a box twice the
      * icon's size bigger each way (to the right only up to the distance), at 30 % and then at 10 % of the strongest
-     * contrast, against the colour most common in that box (the card's: the region's may be the map's grey, against
-     * which the card's black inside the ring was ink). Only the ring: at 10 % the soft edges of a plain arrow close a
-     * dozen specks, which counted as holes made it a flag. And only a hole at the icon, whose white part is the ring's:
-     * in that bigger box Waze's bookmark button above the card was a ring too (F10 2026-12-14: "right, 20 m" under the
-     * map buttons read as a roundabout) */
+     * contrast, against the colour most common in the icon's own box (the card's: the region's may be the map's grey,
+     * against which the card's black inside the ring was ink, and so is the bigger box's on a light map). Only the
+     * ring: at 10 % the soft edges of a plain arrow close a dozen specks, which counted as holes made it a flag. And
+     * only a hole at the icon, whose white part is the ring's: in that bigger box Waze's bookmark button above the
+     * card was a ring too (F10 2026-12-14: "right, 20 m" under the map buttons read as a roundabout) */
     const int rx0 = x0 - 2 * size > 0 ? x0 - 2 * size : 0, rx1 = x1 + 2 * size < xmax ? x1 + 2 * size : xmax,
               ry0 = y0 - 2 * size > 0 ? y0 - 2 * size : 0, ry1 = y1 + 2 * size < sn.h - 1 ? y1 + 2 * size : sn.h - 1;
     int ring = 0, rhole[4] = {0};
     if (rx1 >= x1) {
         const int bg = sn.bg;
         int hist[16] = {0}, b = 0, rpeak = 0;
-        for (int y = ry0; y <= ry1; y += 2)
-            for (int x = rx0; x <= rx1; x += 2)
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
                 ++hist[sn.px[y * sn.stride + x] >> 4];
         for (int i = 1; i < 16; ++i)
             if (hist[i] > hist[b])
