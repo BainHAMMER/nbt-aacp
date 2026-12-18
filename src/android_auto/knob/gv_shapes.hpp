@@ -498,10 +498,9 @@ inline unsigned mirrored(unsigned v, int n) {
 // the symbol's program run for the descriptor (FUN_081c604c, conditions FUN_081c98c4: all of one mask must hold, its
 // operands low bit first: 0x1 outDir, 0x4 d5, 0x8 d3). Passed side streets (d5) are unknown to a phone: 0, so their
 // conditions never hold; side streets d3 come from a roundabout's exit list (sideStreets), else 0.
-inline Items symbol(const Display& s, int type, unsigned outDir, unsigned d3 = 0) {
+// run: program p with steps N a turn (for a mirror)
+inline Items symbolRun(const Display& s, const std::vector<int>& p, int steps, unsigned outDir, unsigned d3) {
     Items out;
-    if (type < 0 || type >= (int)s.program.size()) return out;
-    const std::vector<int>& p = s.programs[s.program[type]];
     bool mirror = false;
     for (size_t i = 0; i < p.size(); ) {
         const int op = p[i]; const unsigned mask = (unsigned)p[i + 1];
@@ -509,11 +508,58 @@ inline Items symbol(const Display& s, int type, unsigned outDir, unsigned d3 = 0
         i += 2;
         for (unsigned b = 1; b <= 8; b <<= 1)
             if (mask & b && !((b == 1 ? outDir : b == 8 ? d3 : 0) & (unsigned)p[i++])) hold = false;
-        if (hold && op == 5) { mirror = !mirror; outDir = mirrored(outDir, s.steps[type]); }
+        if (hold && op == 5) { mirror = !mirror; outDir = mirrored(outDir, steps); }
         if (hold && op == 0) image(s.m, (unsigned)p[i] >> 24, s.symbolAt, mirror, s.hud, out);
         if (op == 0) ++i;
     }
     return out;
+}
+inline Items symbol(const Display& s, int type, unsigned outDir, unsigned d3 = 0) {
+    if (type < 0 || type >= (int)s.program.size()) return Items();
+    return symbolRun(s, s.programs[s.program[type]], s.steps[type], outDir, d3);
+}
+// a program by its number (steps: a type's N, 8 for a plain turn); nothing for one the view does not have
+inline Items programItems(const Display& s, int prog, unsigned outDir, int steps = 8) {
+    if (prog < 0 || prog >= (int)s.programs.size()) return Items();
+    return symbolRun(s, s.programs[prog], steps, outDir, 0);
+}
+// items scaled by f about (cx, cy), then moved so that point lands on (tx, ty); widths and diameters scaled too
+inline Items scaled(const Items& v, double f, double cx, double cy, double tx, double ty) {
+    Items o = v;
+    for (size_t i = 0; i < o.size(); ++i) {
+        o[i].size = (int)(o[i].size * f + 0.5);
+        for (size_t j = 0; j < o[i].p.size(); ++j) {
+            o[i].p[j].x = (int)floor(tx + (o[i].p[j].x - cx) * f + 0.5);
+            o[i].p[j].y = (int)floor(ty + (o[i].p[j].y - cy) * f + 0.5);
+        }
+    }
+    return o;
+}
+inline void bounds(const Items& v, int& x0, int& y0, int& x1, int& y1) {
+    x0 = y0 = 1 << 30; x1 = y1 = -(1 << 30);
+    for (size_t i = 0; i < v.size(); ++i)
+        for (size_t j = 0; j < v[i].p.size(); ++j) {
+            const int r = v[i].kind == kFill ? 0 : (v[i].size + 1) / 2;
+            if (v[i].p[j].x - r < x0) x0 = v[i].p[j].x - r;
+            if (v[i].p[j].x + r > x1) x1 = v[i].p[j].x + r;
+            if (v[i].p[j].y - r < y0) y0 = v[i].p[j].y - r;
+            if (v[i].p[j].y + r > y1) y1 = v[i].p[j].y + r;
+        }
+}
+// A plain turn's big symbol. BMW's big symbol view (x401) has none: its 19 programs (car's eceusa files, 2026-12-18)
+// are a straight arrow, flags, the lane split (the one type 13 maps to: 5), roundabouts, a U-turn and forks; BMW shows
+// a map cut-out of the junction there. So the far view's turn symbol (far: its display, BMW's own turn arrows), made as
+// big as the big view's straight arrow (type 11, FOLLOW) and put where that one is (owner: big turns from 320 m)
+inline Items bigTurn(const Display& far, const Display& big, unsigned outDir) {
+    const Items t = symbol(far, 13, outDir), ref = symbol(big, 11, 1);
+    if (t.empty() || ref.empty()) return Items();
+    int ax0, ay0, ax1, ay1, bx0, by0, bx1, by1;
+    bounds(t, ax0, ay0, ax1, ay1);
+    bounds(ref, bx0, by0, bx1, by1);
+    const double fw = (double)(bx1 - bx0) / (ax1 - ax0 > 0 ? ax1 - ax0 : 1), fh = (double)(by1 - by0) / (ay1 - ay0 > 0 ? ay1 - ay0 : 1);
+    // the straight arrow is narrow: the turn as high as it, at most twice as wide
+    const double f = fh < fw * 2 ? fh : fw * 2;
+    return scaled(t, f, (ax0 + ax1) / 2.0, (ay0 + ay1) / 2.0, (bx0 + bx1) / 2.0, (by0 + by1) / 2.0);
 }
 
 // ---- when BMW shows which view ---------------------------------------------------------------------------------------
@@ -536,11 +582,12 @@ inline int phase(long long dist, bool destination) {
 // 1201) before MAIN; from MAIN the big symbol (LG 2401, 3401, 1401) for roundabouts, forks and motorway exits (engine
 // actions 5, 6, 0xA, 0x10), the U-turn view (UTA 2204, 3204, 1204) for U-turns (3, 4). A destination keeps the far view
 // (0x12: RDA only) until reached (DRA, nbt_cluster). A plain turn keeps the far view too: BMW draws its map's
-// intersection there (HG 2402), which no phone sends; the owner may choose LG's turn picture (program 5) here instead.
+// intersection there (HG 2402), which no phone sends: the owner chose LG's turn picture there instead (2026-12-18), so a
+// plain turn (TURN, 13) gets the big symbol from MAIN too (nbt_cluster keeps the far view where LG draws nothing for it).
 enum { kFar, kLg, kUta, kDra };
 inline int viewOf(int type, int phase) {
     if (phase < 3) return kFar;
-    if (type == 21 || type == 22 || type == 19 || type == 15 || type == 16) return kLg;
+    if (type == 21 || type == 22 || type == 19 || type == 15 || type == 16 || type == 13) return kLg;
     return type == 25 ? kUta : kFar;
 }
 

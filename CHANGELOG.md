@@ -42,6 +42,14 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- **6WA: BMW's pictures in their whole field** (when the head unit has BMW's shapes): area 0x09 / 0x0A, 227 x 161,
+  instead of a 145 x 120 box that cut the near views off. With BMW's lane row under the pictures for apps that send
+  lanes, the street on the 6WA's text line (18 characters), BMW's bar from 320 m, the speed sign top right as a
+  road sign (white, a red ring, black digits). BMW's lines and circles go as filled shapes (a 6WA draws no lines:
+  roundabouts showed only their white parts). Areas of the cluster left on by others are switched off at each
+  start of the guidance (they lay over the sign as dark strips): car (one 6WA).
+- A plain turn shows BMW's turn arrow big from 320 m, as roundabouts, forks and exits show their big symbol
+  (BMW's big view has no turn picture: it shows a map of the junction there): car (6WA).
 - Waze's speed limit off the CarPlay picture: its narrow digits (90 read as 10 or 80 before), the 5 km/h sign,
   CarPlay at 800x480; a new limit only after two reads that agree: host (252 signs drawn from 9 fonts it has no
   pattern of: 206 right, 2 wrong, 44 not read; before 158, 56 and 38).
@@ -139,6 +147,15 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **6WA: BMW's pictures in their whole field (car, one 6WA):** BMW's 6WA pictures and lane row fill x -1..225,
+  y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a plain 6WA now
+  draws there: BMW's lane row below the cluster's band (y 128..160), the speed sign at x 146..198 (64 sides, ring 19 %
+  of its radius, palette 0x04 white, 0x0B red, 0x0A black), the alert under it, BMW's bar 0x16 from 320 m, the street
+  in the text line 0x02. A 6WA draws filled polygons only: BMW's lines go as one band a segment, its circles as
+  polygons. At each start the areas 0x05..0x30 not used are switched off (two strips left on by others lay over the
+  sign). A plain turn's big symbol is BMW's far view turn arrow made as big as the big view's straight arrow (its 19
+  programs have no turn). Test options of nbt_cluster for such work: `--fill`, `--palette`, `--boxes`, `--gvprog`,
+  `--hide` and others ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md)). Files: `nbt_cluster.cpp`, `gv_shapes.hpp`.
 - **A drive played back, parked (car: the iPhone takes our position):** while `/fs/ram3/nbt-aa-location-replay` is
   there, nbt_carplay sends the iPhone its points instead of the car's position, in real time, GGA and RMC only; it
   stops when the car moves. `scripts/fake_drive.py --to LAT,LON` makes one from where the car stands with OSRM's public

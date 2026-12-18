@@ -9,7 +9,7 @@ in [CLUSTER-LISTS.md](CLUSTER-LISTS.md).
 | Display | Shows | How to get it | Driven in |
 |---|---|---|---|
 | **6WB** cluster (the whole cluster is one display) | Arrow or roundabout with its exits, street, distance, a bar that counts down the last 300 m, the lane row, the road number as a sign (A blue, B yellow) | On by itself | F10, F07 |
-| **6WA** cluster (a display between the dials) | Arrow or roundabout, distance and unit. The 6WA has no place for a street, lanes or a bar | On by itself | F10, F31 |
+| **6WA** cluster (a display between the dials) | Arrow or roundabout, distance and unit. With BMW's shapes on the head unit (most cars): BMW's pictures, its lane row, the street (18 characters), BMW's bar from 320 m | On by itself | F10, F31; the big area on one 6WA |
 | **Head-up display with a 6WA**, F10 / F31 | The arrow, with the distance, unit and street next to it (those tried on an F10, [#53](https://github.com/valinet/nbt-aacp/pull/53)). With iDrive's "HUD navigation" setting on it is in the HUD, off in the cluster, like BMW's own navigation | `hud-6wa` (below) | F31, F10 |
 | **6WA whose BMW navigation uses other areas** (some F10, F11, F15) | Arrow, distance, unit, street and bar, in the cluster or the colour head-up display depending on the car. Without the setting: only every second arrow and no texts (F15), or no distance (F10 2012, [discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) | Features > "6WA: layout with distance and street" (not in a release yet) | F11 (its head-up display) |
 | **Head-up display with a 6WB** | Nothing yet | - | - |
@@ -84,6 +84,7 @@ All of it is the cluster's own drawing terminal on MOST: device 0x0101, FBlock 0
 |---|---|---|---|
 | 6WB | Plane 0x1F, outline, box x 50..182, y 8..148 | Street 0x1A, distance 0x1B, unit 0x1C | Area 0x17, bar 0x35 (fkt 227, 255 = full), lanes 0x23, road sign 0x18 / 0x19; tx 0 after the start-up questions, as the HUD's (on tx 4 an F10's cluster ran behind its HUD) |
 | 6WB HUD (opt-in, `hud.on`) | The HUD terminal 82/02 (instance 02) with the cluster's instance numbers: plane 0x1F, the 6WB's arrow mapped into the lower 72 % of the HUD's plane (176 x 116), filled in colour 4 (the route colour, white by day and orange at night) and drawn while the plane is hidden, as the HUD shows each polygon as it comes (PCichowczyc, discussion 47) | As the 6WB, but the street up to 24 characters (a road's number kept in it), in the layout C07 0x17 0x17 3 sent at each show (the iDrive navigation's: the street beside the bar, about 26 characters; PCichowczyc, discussion 47) | Everything on tx 0 (on tx 4 the answers came in batches up to 3.3 s late; PCichowczyc, discussion 47); lanes 0x23 fitted to its 208 x 32; road sign areas 0x18 / 0x19 hidden at each show and shown only with bitmaps 1, as they hold the iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc); the phone map's speed limit on the plane left of the arrow (`decoder.speedlimit`, below) (superfun2k26's mirror; the owner's F10, 2026-12-14) |
+| 6WA with BMW's shapes (plain layout) | Buffers 0x09 / 0x0A (227 x 161) swapped with fkt 20E: BMW's pictures where BMW puts them (x -1..225, y 0..160), its lane row at y 128..160; lines and circles as filled polygons | Street 0x02 (18 capitals, Latin-1), distance 0x03, unit 0x04 | Bar 0x16 from 320 m; 0x05..0x30 but those switched off at each show; palette: 0x04 white, 0x0A black, 0x0B red, 0x02 very light, 0x03 dark grey, 0x08 grey, 0x0C and up nothing |
 | 6WA | Buffers 0x05 / 0x06 swapped with fkt 20E, filled, box x 48..124, y 37..107 | Distance 0x03, unit 0x04 | Area 0x01; with `hud-lanes` (opt-in) the lane row in the same buffers, y 98..112, the arrow above it (also in the HUD buffers below; on the colour HUD y 96..117) |
 | 6WA HUD, F10 / F31 | Buffers 0x07 / 0x08, the 6WA arrow scaled 0.63 around 60,51 | Street 0x0C (21 characters), distance 0x10, unit 0x0D (#53) | Area 0x01 gates the HUD too |
 | 6WA, other areas: some F10, F11, F15 (opt-in, `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only, the 6WA's box | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13, full beyond 300 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |
@@ -102,4 +103,12 @@ filled polygons after the arrow in its buffers, the sign at 119,36 (radius 26) a
 then ends at x 90). In the HUD: on a 6WB's (`hud.on`) as filled polygons after the arrow on its plane, the sign left of the arrow's
 box and the alert under it (x 9..45, y 34..98 of 176 x 116); in a 6WA's at 18,49 and 102,49 (also with `hud-6wa-05`), on
 the colour HUD at the bottom left (ring and triangle colour 0x02, digits 0x04). The 6WA's places are his; none of the
-places is car-tested yet.
+places is car-tested yet. A 6WA drawing into 0x09 / 0x0A (BMW's shapes) has the sign at 172,34 (radius 26, 64 sides: a
+white disc, a red ring 0x0B, black digits 0x0A) and the alert at 172,88, right of BMW's pictures and left of its bar: car.
+
+Test options of `nbt_cluster` (stop the running one first: both would use the same link; each logs every answer):
+`--fill X,Y,W,H [--inst HEX] [--colour HEX]` a rectangle into an area (without `--inst` a 6WA's arrow pair);
+`--palette` the colours 0x00..0x1F as squares; `--text STRING --inst HEX` a text into an area; `--hide 02-08,0A-30`
+areas switched off first; `--sizes` every area's ImageGetSize (a 6WA answers 05 to each); `--boxes` how big BMW's
+pictures get, and their colours, from the head unit's files alone; `--gvprog VIEW,PROGRAM,OUTDIR` one of BMW's
+programs drawn into 0x09. All with `--6wa` on a 6WA and `--seconds N`.
