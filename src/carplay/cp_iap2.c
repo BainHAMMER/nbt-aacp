@@ -66,6 +66,8 @@ struct link {
     int start_timed_out;
     int basic;   /* the identification without the cluster's messages (PHONE_MSGS), after the iPhone rejected them */
     long long lists_at;   /* StartListUpdates once more then (0: done) */
+    long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
+    int rg_seen, rg_tries;   /* route guidance messages from the iPhone on this link, the requests sent again */
     int lists_seen;       /* a ListUpdate came */
     int loc_offer;        /* the car's position in the identification (LOC_*; 0: not offered, also with the setting off) */
     int loc_less;         /* identifications rejected with it: 1 = without the speed and yaw, 2 = not at all */
@@ -403,6 +405,25 @@ static void start_lists(struct link* l)
     csm_send(l, 0x4170, b, at);
 }
 
+/* StartRouteGuidanceUpdate for the display named in the identification, logged (wireless 2026-12-18: none of Apple
+ * Maps' guidance came, and a non-guiding 5201 was not logged at all); again 15 s later while no 5201 / 5202 came on
+ * this link (main loop), then Stop and Start, up to 3 times. In wireless the Bluetooth link asked first and ended at
+ * the handover: should the iPhone keep the request with that link, the tunnel's own asks again. */
+static void route_guidance_ask(struct link* l)
+{
+    unsigned char b[16];
+    unsigned at = 0;
+    if (l->rg_tries) {
+        at = prm_u16(b, 0, 0, ROUTE_GUIDANCE_ID(l->cp));
+        csm_send(l, 0x5203, b, at);
+    }
+    at = prm_u16(b, 0, 0, ROUTE_GUIDANCE_ID(l->cp));
+    csm_send(l, 0x5200, b, at);
+    say("%s: route guidance asked for (display %u)%s", l->name, ROUTE_GUIDANCE_ID(l->cp),
+        l->rg_tries ? ", after a stop: none came yet" : "");
+    l->rg_at = ms_now() + (l->rg_tries ? 30000 : 15000);
+}
+
 /* after authentication: power (wired), subscriptions, the HID media remote (as xcertplay's control clients) */
 static void start_control(struct link* l)
 {
@@ -432,8 +453,7 @@ static void start_control(struct link* l)
     gn = prm(g, gn, 7, 0, 0);
     at = prm(b, at, 1, g, gn);
     csm_send(l, 0x5000, b, at);
-    at = prm_u16(b, 0, 0, ROUTE_GUIDANCE_ID(l->cp));   /* route guidance for the display named in the identification */
-    csm_send(l, 0x5200, b, at);
+    route_guidance_ask(l);
     at = prm(b, 0, 4, 0, 0);
     at = prm(b, at, 5, 0, 0);
     at = prm(b, at, 6, 0, 0);
@@ -1126,6 +1146,12 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
     const unsigned char* v;
     if (id != 0x5001 && id != 0xae01 && id != 0x5201 && id != 0x5202 && id != 0x5204)
         say("%s: <- %04x (%u bytes)", l->name, id, n + 6);
+    if ((id == 0x5201 || id == 0x5202 || id == 0x5204) && l->rg_seen++ < 3) {
+        unsigned sl;
+        const unsigned char* sv = id == 0x5201 ? prm_find(p, n, 1, &sl) : 0;
+        say("%s: <- %04x (%u bytes), route guidance%s%d", l->name, id, n + 6, sv && sl ? ", state " : "",
+            sv && sl ? sv[0] : -1);
+    }
     switch (id) {
     case 0x5201:   /* route guidance for the instrument cluster (JayJay3071): nav.state for nbt_cluster */
         route_guidance(p, n);
@@ -1454,6 +1480,14 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
          * went on and off) */
         if (GUIDING && ms_now() - g_rg.written > 5000)
             nav_write();
+        if (l->rg_at && now >= l->rg_at) {
+            l->rg_at = 0;
+            if (!l->rg_seen && l->authenticated && l->rg_tries < 3) {
+                ++l->rg_tries;
+                route_guidance_ask(l);
+            } else if (!l->rg_seen)
+                say("%s: no route guidance from the iPhone on this link", l->name);
+        }
         if (l->lists_at && now >= l->lists_at) {
             l->lists_at = 0;
             if (!l->lists_seen) {

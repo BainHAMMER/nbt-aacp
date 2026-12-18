@@ -108,6 +108,8 @@ switched on.
 
 **Connection and start**
 
+- Apple Maps' guidance into the cluster over wireless CarPlay: car. Its request is logged and asked again when
+  nothing comes for 15 s.
 - CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
   plug-in): car, once (first picture 9.1 s after the head unit was ready).
 - Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
@@ -135,6 +137,10 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Apple Maps' guidance over wireless CarPlay (car):** it came, after a session where the iPhone sent none. Each
+  StartRouteGuidanceUpdate is now logged per link, the first three route guidance messages too (with their state; one
+  that is not guiding was not logged at all), and with none 15 s after the request it is stopped and asked again, up to
+  3 times (`cp_iap2.c`).
 - **The speed sign read off Waze's CarPlay picture (host):** Waze's narrow digits did not look like the patterns (Roboto and
   drawn ones): a 9 was read as 8, a narrow box as 1 (90 as 10). Now each digit is set against the screen-nav reader's
   eight fonts by shape (tight box, 1 in a wider one), inside the sign's inner white disc only; one digit for the 5 km/h
