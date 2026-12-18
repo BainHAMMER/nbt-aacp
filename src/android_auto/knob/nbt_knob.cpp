@@ -3077,7 +3077,8 @@ void favouritesIfNeeded(nbt::most::Client& most) {
     }
     if (access(kFavOff, F_OK) == 0) { printf("[Knob] session start: manual connection, our page is open already\n"); return; }
     if (g_aaButton && (mode == 2 || (mode == 1 && firstThisBoot))) {
-        if (FILE* s = fopen("/fs/ram3/nbt-aa-show", "w")) fclose(s);   // the HMI plugin shows the picture (see the header)
+        // "session" (local 2026-12-17): the HMI plugin waits for the first picture before it shows the page
+        if (FILE* s = fopen("/fs/ram3/nbt-aa-show", "w")) { fputs("session", s); fclose(s); }   // (see the header)
         printf("[Knob] session start: Android Auto to the front (show request)\n");
     }
 }
