@@ -1342,13 +1342,14 @@ void hudSign(int limit, bool alert) {
 // kOn6waLeft: a 6WA with BMW's shapes, whose far view is a column at x 60..115, y 0..114 (car 2026-12-18): the sign
 // and the alert left of it, x 4..56, instead of over its right side
 // kOn6waWide: a plain 6WA drawing into 0x09 / 0x0A (g_wide6wa): right of BMW's pictures (they never pass x 142) and
-// left of BMW's bar 0x16 (about x 200..215): x 146..198, in the 6WA's colours: a white disc, a red ring and black digits; the alert
+// left of BMW's bar 0x16 (about x 200..215): x 150..200, in the 6WA's colours: a white disc, a red ring and black digits; the alert
 // under it, white with a red rim and a black mark
 enum BadgePlace { kOn6wa, kOn6waLeft, kOn6waWide, kOnMirror, kOnColourHud };
 void badges(BadgePlace at, bool lanes, int limit, bool alert) {
     if (at == kOn6waWide) {
-        if (limit > 0) vectorSign(172, 34, 26, limit, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);   // 64 sides (owner)
-        if (alert) vectorAlert(172, 88, 16, false, k6waRed, k6waBlack, k6waWhite);
+        // x 150..200 (owner 2026-12-18: at x 146 BMW's arrows reaching x 141 touched it; BMW's bar starts about x 200)
+        if (limit > 0) vectorSign(175, 34, 25, limit, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);   // 64 sides (owner)
+        if (alert) vectorAlert(175, 88, 16, false, k6waRed, k6waBlack, k6waWhite);
     } else if (at == kOn6wa || at == kOn6waLeft) {
         const double x = at == kOn6wa ? 119 : 30;
         if (limit > 0) vectorSign(x, 36, 26, limit, false);

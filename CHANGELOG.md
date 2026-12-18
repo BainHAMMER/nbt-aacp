@@ -42,6 +42,9 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
+- Route Simulation: a right click on the map picks where the drive starts (again: clears it); a left click is still
+  the destination: host (the page's script checked, not tried in a browser).
 - Waze's roundabouts read again: the ring half dim grey, in every frame (at times the map's grey was taken for the
   card's), and the ring with the exit's number (taken as a four-way roundabout's: 1 right, 2 straight on, 3 left);
   a slight turn no longer read as a destination flag, and "7,8 km" read (its comma under the 7): host, on 13
