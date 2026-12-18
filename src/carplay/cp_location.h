@@ -80,6 +80,9 @@ struct loc {
     struct dr dr;
     int gyro_unit, gyro_sign;      /* sign 0: no PAGCD at all (a test, cp_loc_feed.c) */
     int test_north_m;              /* a test: positions sent this far north, only while the car stands (loc_shifted) */
+    int replay;                    /* a test: a drive played back (cp_loc_feed.c), replay_fix sent instead, GGA and RMC
+                                    * only (no PASCD / PAGCD: the car's own speed and yaw say it stands) */
+    struct loc_fix replay_fix;
 };
 
 /* one link's request; never shared between links */

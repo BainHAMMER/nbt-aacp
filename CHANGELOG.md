@@ -88,6 +88,8 @@ switched on.
 - The iPhone gets the car's position, speed and heading over iAP2, wired and wireless: car (a real tunnel not yet).
 - Dead reckoning from the wheel counters and the yaw rate while the GPS is lost, with a page that shows what it has
   learned (Advanced > "Dead reckoning") and a reset: host; in a car only the learning was seen.
+- A drive played back to the iPhone, parked: `scripts/fake_drive.py --to LAT,LON` makes one from where the car
+  stands (OSRM's public router) and the apps guide as on the road, into the cluster too: car.
 - Android Auto gets the car's GPS on its sensor channel: car on an F11.
 
 **Calls, sound and Bluetooth**
@@ -137,6 +139,11 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **A drive played back, parked (car: the iPhone takes our position):** while `/fs/ram3/nbt-aa-location-replay` is
+  there, nbt_carplay sends the iPhone its points instead of the car's position, in real time, GGA and RMC only; it
+  stops when the car moves. `scripts/fake_drive.py --to LAT,LON` makes one from where the car stands with OSRM's public
+  router (it is sent the start and the destination), at OSRM's speeds slowed before bends, and puts it on the car;
+  `--stop` ends it ([docs/CARPLAY.md](docs/CARPLAY.md)).
 - **Apple Maps' guidance over wireless CarPlay (car):** it came, after a session where the iPhone sent none. Each
   StartRouteGuidanceUpdate is now logged per link, the first three route guidance messages too (with their state; one
   that is not guiding was not logged at all), and with none 15 s after the request it is stopped and asked again, up to

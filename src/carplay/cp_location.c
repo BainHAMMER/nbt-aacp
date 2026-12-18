@@ -463,6 +463,17 @@ unsigned loc_due(struct loc* l, struct loc_link* k, long long now, long long utc
     if (whole)
         k->next = now - k->next >= 1000 ? now + 1000 : k->next + 1000;
     k->next_dr = now + 1000 / (c->rate_hz > 0 ? c->rate_hz : 1);
+    if (l->replay) {   /* a drive played back: its position once a second, valid, nothing of the car's own */
+        if (!whole)
+            return 0;
+        f = l->replay_fix;
+        utc_ms -= utc_ms % 1000;
+        n = add(l, k, n, kind, loc_gga(out[n], LOC_SENTENCE, &f, 1, utc_ms), LOC_GGA);
+        n = add(l, k, n, kind, loc_rmc(out[n], LOC_SENTENCE, &f, LOC_VALID, utc_ms), LOC_RMC);
+        k->speed_n = l->speed.n;
+        k->yaw_n = l->yaw.n;
+        return n;
+    }
     if (f.course < 0)
         f.course = l->course;   /* standing: the way it stood, 0.00 would be north */
     if (st == LOC_DR) {

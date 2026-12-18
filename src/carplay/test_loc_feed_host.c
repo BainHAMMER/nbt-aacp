@@ -316,9 +316,43 @@ static void rubbish(void)
     location_end();
 }
 
+/* a drive played back (scripts/fake_drive.py): its points instead of the car's, GGA and RMC only; stopped when the car
+ * moves; the road's limit and the end logged, never a position */
+static void replayed(void)
+{
+    static char out[LOC_MAX][LOC_SENTENCE];
+    struct loc_link k;
+    unsigned n, i;
+    int gga = 0, pascd = 0;
+    location_start();
+    drive(5, 0, 0, 1);
+    text_file("nbt-aa-location-replay", "# a test\n0 47.1 13.0 10 0 50\n10 47.1009 13.0 10 0 70\n20 47.1018 13.0 10 90 0\n");
+    drive(5, 0, 0, 1);
+    check("started", strstr(g_said, "REPLAY: a drive of 3 points, 20 s") && strstr(g_said, "the road's limit is 50 km/h"));
+    memset(&k, 0, sizeof(k));
+    location_request(&k, LOC_GGA | LOC_RMC | LOC_PASCD);
+    n = location_due("test", &k, out);
+    for (i = 0; i < n; ++i) {
+        gga += !strncmp(out[i], "$GPGGA", 6) && strstr(out[i], ",4706.0") != 0;
+        pascd += !strncmp(out[i], "$PASCD", 6);
+    }
+    check("its position goes out, valid, not the car's", gga == 1 && strstr(out[1], "$GPRMC") && strstr(out[1], ",A,4706.0"));
+    check("no speed of the car's (it stands)", pascd == 0);
+    drive(10, 0, 0, 1);
+    check("the next road's limit", strstr(g_said, "the road's limit is 70 km/h") != 0);
+    drive(10, 0, 0, 1);
+    check("the end: standing there", strstr(g_said, "REPLAY: the end of the drive") != 0);
+    drive(2, 5, 0, 1);
+    check("the car moves: over", strstr(g_said, "REPLAY over (the car moves)") != 0);
+    n = location_due("test", &k, out);
+    check("the car's own position again", n == 0 || !strstr(out[0], ",4706.0"));
+    unlink(LOC_RAM "/nbt-aa-location-replay");
+    location_end();
+}
+
 int main(int argc, char** argv)
 {
-    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish};
+    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish, replayed};
     const unsigned n = sizeof(runs) / sizeof(runs[0]);
     g_opt.state_dir = LOC_RAM "/kept";
     setenv("NBT_CAR_GPS", "1", 1);
@@ -329,6 +363,7 @@ int main(int argc, char** argv)
         unlink(LOC_RAM "/nbt-aa-vehicle");
         unlink(LOC_RAM "/nbt-aa-motion");
         unlink(LOC_RAM "/nbt-aa-location-nogps");
+        unlink(LOC_RAM "/nbt-aa-location-replay");
         runs[i]();
         check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "444"));
         printf("  run %d: %d checks\n", i, g_checks);

@@ -366,6 +366,16 @@ minutes); then the log and iDrive's page say how far off it was. `echo off > /fs
 `flip`) leaves the yaw rate out (or turns it round), to see what it does to the map. The offset only applies while the car stands (its speed known to be 0), at most 5000 m; the log and the status file say
 `TEST`. Not with Waze reports: they would be 300 m off.
 
+**A drive played back, parked** (car 2026-12-18: the iPhone takes our position): while `/fs/ram3/nbt-aa-location-replay`
+is there, nbt_carplay sends the iPhone that file's points instead of the car's position, in real time from when the file
+appeared, GGA and RMC only (the car's own speed and yaw would say it stands); at its end the last point, standing. The
+apps then guide as on the road: Apple Maps' guidance into the cluster, Waze's arrows and speed signs off its picture.
+`scripts/fake_drive.py --to LAT,LON` makes one from where the car stands with OSRM's public router (it is sent the start
+and the destination), at OSRM's speeds slowed before bends, and puts it on the car; `--stop` removes it. Should the car
+move, the playback stops at once. The log: `location: REPLAY: a drive of N points`, its progress every 30 s, the road's
+limit at each change where known, `the end of the drive`, `REPLAY over (...)`; never a position. With "Use the car's
+GPS" ticked only (the feed is off without it).
+
 ## The car's authentication chip
 
 `dev-i2c` (`/opt/sys/etc/i2c-conf_x86.cfg`) has it on I2C bus 0 as slave `acp`, address 0x20, node
