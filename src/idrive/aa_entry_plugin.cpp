@@ -421,7 +421,7 @@ void plog(const char* what,int a=0) {
     // the last-screen lines also go to persistent storage (local 2026-12-17: iDrive saves its last screen after the
     // head unit stops answering, so the RAM log of that moment is gone at the next start); bounded to 32 KB
     static const char* const kKeep[]={"lum","switch-off","destroy","start:","hold focus","last screen","app start",
-                                      "CDS driving.keyPosition","show request dropped"};
+                                      "CDS driving.keyPosition","show request dropped","show request held","show request (session"};
     for(unsigned k=0;k<sizeof kKeep/sizeof kKeep[0];++k){
         if(strncmp(what,kKeep[k],strlen(kKeep[k]))!=0)continue;
         const char* const keep="/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum.log";
@@ -1766,15 +1766,21 @@ void TargetPoll::run() {
     // "Open when connected" (nbt_knob writes "session", local user 2026-12-17: no status pages, CarPlay comes to the front
     // when it is ready): while the session's stage (kStepFile) is not "ready" (the first picture), the request waits,
     // at most 15 s; the driver stays where they are meanwhile.
-    // the car switched off (running 0, accessory 0; local 2026-12-17): no show request but the driver's own long BACK
-    if(g_keyOff&&strncmp(showWhy,"back",4)!=0&&access(kShowRequest,F_OK)==0&&!showTooEarly()&&unlink(kShowRequest)==0){
-        plog(showWhy[0]?"show request dropped: the car is switched off (kind below)":"show request dropped: the car is switched off",0);
-        if(showWhy[0])plog(showWhy,0);
+    // the car switched off (running 0, accessory 0): a show request, but the driver's own long BACK, waits until the key
+    // is on again (local 2026-12-18: dropped until then, so "Open when connected" for a phone that connected after
+    // unlocking, before START, never brought CarPlay to the front)
+    bool holdForKey=false;
+    {
+        static bool told=false;
+        if(g_keyOff&&strncmp(showWhy,"back",4)!=0&&access(kShowRequest,F_OK)==0){
+            holdForKey=true;
+            if(!told){told=true;plog("show request held: the car is switched off, until the key is on",0);}
+        } else told=false;
     }
     bool waitPicture=false;
     {
         static long long sessionShowSinceMs=0;
-        if(!strncmp(showWhy,"session",7)&&access(kShowRequest,F_OK)==0&&!e->holdFocused()){
+        if(!holdForKey&&!strncmp(showWhy,"session",7)&&access(kShowRequest,F_OK)==0&&!e->holdFocused()){
             char step[48]={0};
             const int fd=open(kStepFile,O_RDONLY);
             if(fd>=0){const int n=read(fd,step,sizeof(step)-1);step[n>0?n:0]=0;close(fd);}
@@ -1789,7 +1795,7 @@ void TargetPoll::run() {
             }
         }else sessionShowSinceMs=0;
     }
-    if(!waitPicture&&access(kShowRequest,F_OK)==0&&!showTooEarly()&&unlink(kShowRequest)==0){
+    if(!holdForKey&&!waitPicture&&access(kShowRequest,F_OK)==0&&!showTooEarly()&&unlink(kShowRequest)==0){
         if(!strncmp(showWhy,"call",4))plog("call screen: the ring brings CarPlay to the front",0);
         // NAV (car 2026-11-18): iDrive opens its navigation ~1.3 s after the key, after the show request has already
         // brought Android Auto back, and so took the screen again; with Android Auto already on screen (NAV pressed in
