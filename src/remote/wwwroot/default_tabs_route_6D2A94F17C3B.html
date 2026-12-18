@@ -1,0 +1,19 @@
+<div class="tab-pane fade" id="route" role="tabpanel" aria-labelledby="route-tab">
+    <div class="alert alert-warning py-2 my-2 d-none" id="routeNoGps">[[Tick Settings > Features > "Use the car's GPS in CarPlay / Android Auto" first: without it the iPhone gets no position from the car.]]</div>
+    <div class="row g-2 py-2 align-items-center">
+        <div class="col-12 col-lg-5">
+            <div class="fw-bold" id="routeStatus">-</div>
+            <div class="small text-secondary" id="routePlan">[[Click the map where the drive should go.]]</div>
+        </div>
+        <div class="col-12 col-md-7 col-lg-4">
+            <label for="routeFactor" class="form-label small mb-0">[[Speed]] <span class="fw-bold" id="routeFactorText">1x</span></label>
+            <input type="range" class="form-range" id="routeFactor" min="0.5" max="10" step="0.5" value="1">
+        </div>
+        <div class="col-12 col-md-5 col-lg-3 text-end">
+            <button class="btn btn-success" id="routeStart" disabled><i class="fas fa-play"></i>&nbsp;[[Start]]</button>
+            <button class="btn btn-danger" id="routeStop"><i class="fas fa-stop"></i>&nbsp;[[Stop]]</button>
+        </div>
+    </div>
+    <div id="routeMap" style="height: 65vh; min-height: 300px; border-radius: 6px;"></div>
+    <div class="small text-secondary mt-2">[[The route comes from OSRM's public router and the map from OpenStreetMap: this device sends them the start and the destination, so it needs internet. The car plays the drive to the iPhone instead of its own position, only while it stands; driving off ends it.]]</div>
+</div>

@@ -350,9 +350,48 @@ static void replayed(void)
     location_end();
 }
 
+/* the web page's controls: the factor, live, and the status it reads (where, how fast, why it stopped) */
+static double status_of(const char* key)
+{
+    static char b[400];
+    const int n = file_read(LOC_RAM "/nbt-aa-location-replay-status", b, sizeof(b) - 1);
+    const char* p;
+    b[n > 0 ? n : 0] = 0;
+    p = strstr(b, key);
+    return p ? atof(p + strlen(key)) : -1;
+}
+static void replay_factor(void)
+{
+    char b[400];
+    int n;
+    location_start();
+    drive(5, 0, 0, 1);
+    text_file("nbt-aa-location-replay", "0 47.1 13.0 10 0 50\n100 47.109 13.0 10 0 50\n");
+    drive(5, 0, 0, 1);
+    /* the status is written once a second: up to a second behind (three at three times as fast) */
+    check("playing, at 5 s", status_of("state=") == -1 ? 0 : status_of("\nt=") > 3.5 && status_of("\nt=") < 6.5 &&
+                                                            status_of("\nkmh=") > 35 && status_of("\nkmh=") < 37);
+    text_file("nbt-aa-location-replay-factor", "3\n");
+    drive(4, 0, 0, 1);
+    check("three times as fast: 12 s of the drive in 4, its speed too",
+          status_of("\nt=") > 13.5 && status_of("\nt=") < 18.5 && status_of("\nkmh=") > 107 && status_of("\nkmh=") < 109 &&
+          status_of("\nfactor=") == 3 && strstr(g_said, "REPLAY: 3 times as fast") != 0);
+    unlink(LOC_RAM "/nbt-aa-location-replay-factor");
+    drive(2, 0, 0, 1);
+    check("the factor removed: as fast as the drive again", status_of("\nfactor=") == 1);
+    unlink(LOC_RAM "/nbt-aa-location-replay");
+    drive(1, 0, 0, 1);
+    n = file_read(LOC_RAM "/nbt-aa-location-replay-status", b, sizeof(b) - 1);
+    b[n > 0 ? n : 0] = 0;
+    check("stopped, and why", strstr(b, "state=stopped\n") && strstr(b, "why=its file was removed\n"));
+    check("no position in the log", !strstr(g_said, "47.1"));
+    unlink(LOC_RAM "/nbt-aa-location-replay-status");
+    location_end();
+}
+
 int main(int argc, char** argv)
 {
-    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish, replayed};
+    static void (*const runs[])(void) = {first_drive, later_drive, without_gps, after_restart, slow_first, reset_drive, reset_before, no_wheels, rubbish, replayed, replay_factor};
     const unsigned n = sizeof(runs) / sizeof(runs[0]);
     g_opt.state_dir = LOC_RAM "/kept";
     setenv("NBT_CAR_GPS", "1", 1);
@@ -364,6 +403,7 @@ int main(int argc, char** argv)
         unlink(LOC_RAM "/nbt-aa-motion");
         unlink(LOC_RAM "/nbt-aa-location-nogps");
         unlink(LOC_RAM "/nbt-aa-location-replay");
+        unlink(LOC_RAM "/nbt-aa-location-replay-factor");
         runs[i]();
         check("no position in the log or on the page", !strstr(g_said, "44.4") && !strstr(page(), "44.4") && !strstr(page(), "444"));
         printf("  run %d: %d checks\n", i, g_checks);

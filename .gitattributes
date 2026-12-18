@@ -9,3 +9,5 @@
 Makefile text eol=lf
 *.ps1 text eol=crlf
 *.cmd text eol=crlf
+# third-party files kept byte for byte as published (their checksums)
+src/remote/wwwroot/static/leaflet/** -text

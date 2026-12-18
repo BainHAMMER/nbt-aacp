@@ -102,6 +102,9 @@ switched on.
   learned (Advanced > "Dead reckoning") and a reset: host; in a car only the learning was seen.
 - A drive played back to the iPhone, parked: `scripts/fake_drive.py --to LAT,LON` makes one from where the car
   stands (OSRM's public router) and the apps guide as on the road, into the cluster too: car.
+- The same in the web page: Route Simulation, a map to click the destination on, Start and Stop, a speed of 0.5x to
+  10x applied at once, and the position the iPhone is given shown live (Leaflet, OpenStreetMap's map, OSRM's route,
+  asked by the browser): host.
 - Android Auto gets the car's GPS on its sensor channel: car on an F11.
 
 **Calls, sound and Bluetooth**
@@ -151,6 +154,13 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Route Simulation in the web page (host):** a tab of `nbt_remote` with an OpenStreetMap map (Leaflet 1.9.4): click
+  the destination, the browser asks OSRM for the route and makes the drive as `scripts/fake_drive.py` does (the same
+  points: compared on one route), from the simulated position while a drive is there, else the car's. Start sends it in
+  parts over the page's WebSocket, Stop removes it. Its speed slider (0.5x to 10x) sets `nbt-aa-location-replay-factor`,
+  which nbt_carplay's player now reads live: the drive and its speeds go that many times faster from then on. Its
+  status file (`nbt-aa-location-replay-status`, RAM, once a second) puts the iPhone's position on the map
+  ([docs/REMOTE.md](docs/REMOTE.md)).
 - **Waze's roundabouts (host, 13 car pictures):** Waze draws the ring half dim grey (15 % of the white), so the
   reader saw no hole and a straight arrow. The ring is now looked for in a box twice the icon's size bigger each way
   (to the distance at most), against the colour most common there (the region's was at times the map's grey), at 30 %

@@ -28,6 +28,10 @@
  * "<s from the start> <lat> <lon> <m/s> <course, degrees clockwise> [<the road's limit, km/h; 0 not known>]", "#" a
  * comment. Only while the car stands: should it move, the playback stops. The log has its progress and the road's
  * limit at each change (to set against the speed sign read off Waze's picture), never a position.
+ * The web page's Route Simulation (nbt_remote) writes the same file, and REPLAY_FACTOR, read at every poll: the drive
+ * goes on that many times faster from then on (its speeds too). REPLAY_STATUS has, each second while a drive is there,
+ * "state=playing|end|stopped", "t=", "total=", "lat=", "lon=", "kmh=", "factor=", "why=" for the page's map: a position,
+ * so in RAM only and never in the log.
  */
 #include <math.h>
 #include <pthread.h>
@@ -51,6 +55,8 @@
 #define NOGPS_FILE LOC_RAM "/nbt-aa-location-nogps"
 #define OFFSET_FILE LOC_RAM "/nbt-aa-location-offset"
 #define REPLAY_FILE LOC_RAM "/nbt-aa-location-replay"
+#define REPLAY_FACTOR LOC_RAM "/nbt-aa-location-replay-factor"   /* how fast it plays: 0.1 .. 20, 1 when absent */
+#define REPLAY_STATUS LOC_RAM "/nbt-aa-location-replay-status"   /* where it is, for the web page (RAM only) */
 #define SCALE_NAME "wheel-scale"
 #define DR_FILE LOC_RAM "/nbt-aa-dr"
 #define DR_RESET LOC_RAM "/nbt-aa-dr-reset"
@@ -357,7 +363,9 @@ static long long g_rp_start;      /* when the playback began (monotonic ms); 0: 
 static time_t g_rp_mtime;
 static off_t g_rp_size;
 static int g_rp_lim, g_rp_end;
-static long long g_rp_said;
+static long long g_rp_said, g_rp_at, g_rp_written;   /* the last poll that moved it on, the status last written */
+static double g_rp_t, g_rp_factor = 1;                /* where in the drive (its seconds), how fast it goes */
+static const char* g_rp_why = "";                      /* why it stopped, for the status */
 
 static unsigned replay_load(void)
 {
@@ -381,10 +389,27 @@ static unsigned replay_load(void)
     return n;
 }
 
+/* REPLAY_STATUS, at most once a second (and at once with force): the drive's state and where it is */
+static void replay_status(long long now, int force, const char* state, double lat, double lon, double kmh)
+{
+    char b[300];
+    int n;
+    if (!force && now - g_rp_written < 1000)
+        return;
+    g_rp_written = now;
+    n = snprintf(b, sizeof(b), "state=%s\nt=%.1f\ntotal=%.1f\nlat=%.7f\nlon=%.7f\nkmh=%.1f\nfactor=%.2f\nwhy=%s\n", state, g_rp_t,
+                 g_rpn ? g_rp[g_rpn - 1].t : 0.0, lat, lon, kmh, g_rp_factor, g_rp_why);
+    file_write(REPLAY_STATUS ".tmp", b, (unsigned)n);
+    rename(REPLAY_STATUS ".tmp", REPLAY_STATUS);
+}
+
 static void replay_stop(const char* why)
 {
-    if (g_rp_start)
+    if (g_rp_start) {
         say("location: REPLAY over (%s): the car's own position again", why);
+        g_rp_why = why;
+        replay_status(ms_now(), 1, "stopped", g_loc.replay_fix.lat_e7 / 1e7, g_loc.replay_fix.lon_e7 / 1e7, 0);
+    }
     g_rp_start = 0;
     g_loc.replay = 0;
 }
@@ -416,8 +441,10 @@ static void replay(long long now)
             say("location: REPLAY refused: the car moves");
             return;
         }
-        g_rp_start = now;
+        g_rp_start = g_rp_at = now;
         g_rp_said = now;
+        g_rp_t = g_rp[0].t;
+        g_rp_why = "";
         say("location: REPLAY: a drive of %u points, %.0f s, to the iPhone instead of the car's position (TEST)", g_rpn,
             g_rp[g_rpn - 1].t);
     }
@@ -427,7 +454,18 @@ static void replay(long long now)
         replay_stop("the car moves");
         return;
     }
-    t = (double)(now - g_rp_start) / 1000.0;
+    {   /* the factor, live: the drive moves on that much faster from now on */
+        char fb[32];
+        double f = text_read(REPLAY_FACTOR, fb, sizeof(fb)) > 0 ? atof(fb) : 1;
+        if (f < 0.1 || f > 20)
+            f = 1;
+        if (f != g_rp_factor)
+            say("location: REPLAY: %.2g times as fast from %.0f s", f, g_rp_t);
+        g_rp_factor = f;
+    }
+    g_rp_t += (double)(now - g_rp_at) / 1000.0 * g_rp_factor;
+    g_rp_at = now;
+    t = g_rp_t;
     while (g_rpi + 1 < g_rpn && g_rp[g_rpi + 1].t <= t)
         ++g_rpi;
     a = g_rp[g_rpi];
@@ -446,7 +484,7 @@ static void replay(long long now)
     }
     g_loc.replay_fix.lat_e7 = (int)floor((a.lat + (b.lat - a.lat) * w) * 1e7 + 0.5);
     g_loc.replay_fix.lon_e7 = (int)floor((a.lon + (b.lon - a.lon) * w) * 1e7 + 0.5);
-    g_loc.replay_fix.speed = a.v;
+    g_loc.replay_fix.speed = a.v * g_rp_factor;
     g_loc.replay_fix.course = a.c;
     g_loc.replay_fix.alt = 0;
     g_loc.replay_fix.has_alt = 0;
@@ -460,8 +498,10 @@ static void replay(long long now)
     }
     if (now - g_rp_said >= 30000 && !g_rp_end) {
         g_rp_said = now;
-        say("location: REPLAY %.0f of %.0f s, %.0f km/h", t, g_rp[g_rpn - 1].t, a.v * 3.6);
+        say("location: REPLAY %.0f of %.0f s, %.0f km/h", t, g_rp[g_rpn - 1].t, a.v * g_rp_factor * 3.6);
     }
+    replay_status(now, 0, g_rp_end ? "end" : "playing", g_loc.replay_fix.lat_e7 / 1e7, g_loc.replay_fix.lon_e7 / 1e7,
+                  g_loc.replay_fix.speed * 3.6);
 }
 
 static void poll_locked(long long now)

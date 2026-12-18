@@ -199,6 +199,26 @@ kind of list: the page says that it cannot read the file.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > Advanced > Reboot does, and says what the head unit answered.
 
+## Route Simulation
+
+A drive played back to the iPhone while the car stands, so that Apple Maps, Waze and the cluster's guidance can be tried in the
+garage (`static/route_6D2A94F17C3B.js`; the same as `scripts/fake_drive.py`, [CARPLAY.md](CARPLAY.md)). With Settings > Features >
+"Use the car's GPS in CarPlay / Android Auto" ticked (the page says so when it is not):
+
+- Click the map where to go. The route comes from OSRM's public router, asked by the browser (the car has no internet), from where the
+  iPhone is told it is: the simulated position while a drive is there, else the car's. The page makes the drive: OSRM's speed for each
+  stretch of road (from its road type and limits), slower before bends (35 km/h under 45 degrees, 25 under 90, 15 sharper), 1.5 m/s²
+  up and 2 m/s² down, a point a second.
+- **Start** sends it to the car (in parts: a WebSocket frame holds 16 KB) as `/fs/ram3/nbt-aa-location-replay`; nbt_carplay plays it to
+  the iPhone instead of the car's position. **Stop** removes it. Driving off ends it too.
+- **Speed** (0.5x to 10x) applies at once: the drive goes on that much faster, its speeds too (`nbt-aa-location-replay-factor`), to skip
+  the dull stretches.
+- The red dot is the position the iPhone is given (`nbt-aa-location-replay-status`, once a second), the blue one the car's GPS.
+
+Messages: `route_state` (back: `car`, `gpsOption`, `loaded`, `sim`), `route_drive` (`part`, `last`, `text`), `route_factor` (`factor`),
+`route_stop`, `route_error` back. This page loads the map (OpenStreetMap's tiles) and the route (OSRM) from the internet, from the
+browser: they are sent the area shown, the start and the destination.
+
 ## The web pages
 
 Built like the Apollo project's web UI:
@@ -213,7 +233,7 @@ Built like the Apollo project's web UI:
 
 Forms are POSTed and come back as `/?p=<tab>&msg=<text>`. The page and the server talk over a WebSocket, JSON with
 `action`: `idrive_onButtonEvent` (`id`, `status`), `idrive_view` (`on`, `fps`), `idrive_ack` (`seq`) to the server,
-`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet.
+`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet, but for the Route Simulation's map and route.
 
 ## Test on a PC
 

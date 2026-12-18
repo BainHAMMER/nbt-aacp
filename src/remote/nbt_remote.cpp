@@ -77,7 +77,7 @@
 #include "update.hpp"
 
 // the page's features: default_navs_<f>.html, default_tabs_<f>.html, static/<f>.js, lang/<language>/<f>.json
-const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", 0 };
+const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", "route_6D2A94F17C3B", 0 };
 #define WEBUI "webui_EEA35724E237"
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define APP_NAME "iDrive"
@@ -998,6 +998,7 @@ struct Conn {
     Job* job;                 // http: waits for it
     int file;                 // http: GET /download: the rest of it is still to be sent
     long long fileLeft;
+    Str drive;                // ws: the Route Simulation's drive as its parts come (routeDrive)
     Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) {}
     ~Conn() { delete shell; delete upload; delete tls; if (file >= 0) close(file); }
 };
@@ -1486,8 +1487,8 @@ Str pageHtml() {
         t[Str("_slot") + x] = web::escape((readFile(Str(RT_DIR "/slot-") + x + "/version", &v) && !web::trim(v).empty() ? web::trim(v).substr(0, 80) : Str("-")) + (running == x ? " - " + tr("running now") : Str()));
     }
     t["_streamAddress"] = g_conf.stream;
-    t["_additionalStylesheets"] = "<link rel=\"stylesheet\" href=\"/static/joystick.css\" />\n    <link rel=\"stylesheet\" href=\"/static/xterm.css\" />";
-    t["_additionalScripts"] = "<script type=\"text/javascript\" src=\"/static/xterm.js\"></script>\n    <script type=\"text/javascript\" src=\"/static/addon-fit.js\"></script>";
+    t["_additionalStylesheets"] = "<link rel=\"stylesheet\" href=\"/static/joystick.css\" />\n    <link rel=\"stylesheet\" href=\"/static/xterm.css\" />\n    <link rel=\"stylesheet\" href=\"/static/leaflet/leaflet.css\" />";
+    t["_additionalScripts"] = "<script type=\"text/javascript\" src=\"/static/xterm.js\"></script>\n    <script type=\"text/javascript\" src=\"/static/addon-fit.js\"></script>\n    <script type=\"text/javascript\" src=\"/static/leaflet/leaflet.js\"></script>";
     Str options;
     const std::vector<Language> l = languages();
     for (int sel = 1; sel >= 0; --sel)   // the one in use first
@@ -1709,6 +1710,46 @@ void releaseKey(Conn* c, int key, const char* why) {
     for (size_t i = 0; i < g_conns.size(); ++i) if (g_conns[i]->held.count(key)) return;   // another page holds it too
     keyChanged(c, key, false, why);
 }
+// ---- Route Simulation (default_tabs_route_*.html): a drive played back to the iPhone, parked ----------------------------
+// The page makes the drive (OSRM's route in the browser, the car has no internet) and sends it here in parts; whole, it
+// becomes nbt_carplay's REPLAY_FILE (cp_loc_feed.c), which plays it to the iPhone instead of the car's position while the
+// car stands. Its factor file sets how fast, live; its status file (once a second) is where it is, for the page's map.
+#define ROUTE_FILE RAM3 "nbt-aa-location-replay"
+#define ROUTE_FACTOR RAM3 "nbt-aa-location-replay-factor"
+#define ROUTE_STATUS RAM3 "nbt-aa-location-replay-status"
+enum { kRouteMax = 2 * 1024 * 1024 };   // about 9 hours at a point a second
+void routeState(Conn* c) {
+    Str gps, st, out = "{";
+    long la = 0, lo = 0;
+    char b[200];
+    if (readFile(RAM3 "nbt-aa-gps", &gps) && sscanf(gps.c_str(), "%ld %ld", &la, &lo) == 2 && (la || lo))
+        snprintf(b, sizeof(b), "\"car\":[%.7f,%.7f],", la / 1e7, lo / 1e7);
+    else
+        snprintf(b, sizeof(b), "\"car\":null,");
+    out += b;
+    out += Str("\"gpsOption\":") + (access((settings::g_top + Str(RT_DIR "/car-gps-on")).c_str(), F_OK) == 0 ? "true" : "false");
+    out += Str(",\"loaded\":") + (access(ROUTE_FILE, F_OK) == 0 ? "true" : "false") + ",\"sim\":";
+    struct stat s2;
+    if (readFile(ROUTE_STATUS, &st) && stat(ROUTE_STATUS, &s2) == 0) {   // key=value lines: text for state and why, else numbers
+        out += "{\"age\":" + web::num((long long)(time(NULL) - s2.st_mtime));
+        for (size_t i = 0; i < st.size();) {
+            size_t e = st.find('\n', i);
+            if (e == Str::npos) e = st.size();
+            const Str line = st.substr(i, e - i);
+            i = e + 1;
+            const size_t q = line.find('=');
+            if (q == Str::npos || q == 0) continue;
+            const Str key = line.substr(0, q), v = line.substr(q + 1);
+            if (key == "state" || key == "why") out += ",\"" + key + "\":" + web::Json::quote(v);
+            else if (!v.empty() && v.find_first_not_of("-.0123456789") == Str::npos) out += ",\"" + key + "\":" + v;
+        }
+        out += "}";
+    } else
+        out += "null";
+    out += "}";
+    wsSend(c, "route_state", out);
+}
+
 void message(Conn* c, const Str& text) {
     Map m, a;
     if (!web::Json::parse(text, &m) || !web::Json::parse(m["content"], &a)) return;
@@ -1720,6 +1761,33 @@ void message(Conn* c, const Str& text) {
         if (on && !c->view) g_plan.soon();
         c->view = on;
         offer(c);
+    } else if (m["action"] == "route_state") {
+        routeState(c);
+    } else if (m["action"] == "route_drive") {   // the drive in parts (a frame holds 16 KB), the file once it is whole
+        if (a["part"] == "0") c->drive.clear();
+        if (c->drive.size() + a["text"].size() > kRouteMax) {
+            c->drive.clear();
+            wsSend(c, "route_error", web::Json::quote(tr("The route is too long.")));
+            return;
+        }
+        c->drive += a["text"];
+        if (a["last"] != "1") return;
+        const bool ok = writeFile(ROUTE_FILE, c->drive);
+        say("route simulation: a drive of %u bytes %s", (unsigned)c->drive.size(), ok ? "handed to nbt_carplay" : "NOT written");
+        c->drive.clear();
+        if (!ok) wsSend(c, "route_error", web::Json::quote(tr("The route could not be written.")));
+        routeState(c);
+    } else if (m["action"] == "route_factor") {   // how fast it plays, live
+        double f = atof(a["factor"].c_str());
+        if (f < 0.1) f = 0.1;
+        if (f > 20) f = 20;
+        char b[32];
+        snprintf(b, sizeof(b), "%.2f\n", f);
+        if (!writeFile(ROUTE_FACTOR, b)) say("route simulation: the factor NOT written");
+    } else if (m["action"] == "route_stop") {
+        unlink(ROUTE_FILE);
+        say("route simulation: stopped from the page");
+        routeState(c);
     } else if (m["action"] == "stats") {
         const int ms = atoi(a["ms"].c_str());
         c->statsMs = a["on"] != "1" ? 0 : ms < 250 ? 250 : ms > 60000 ? 60000 : (unsigned)ms;
