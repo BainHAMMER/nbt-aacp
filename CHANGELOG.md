@@ -42,6 +42,10 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- Waze's roundabouts read again: the ring half dim grey, in every frame (at times the map's grey was taken for the
+  card's), and the ring with the exit's number (taken as a four-way roundabout's: 1 right, 2 straight on, 3 left);
+  a slight turn no longer read as a destination flag, and "7,8 km" read (its comma under the 7): host, on 13
+  pictures from a car (`test_screen_nav_pictures_host.c` reads a folder of them).
 - **6WA: BMW's pictures in their whole field** (when the head unit has BMW's shapes): area 0x09 / 0x0A, 227 x 161,
   instead of a 145 x 120 box that cut the near views off. With BMW's lane row under the pictures for apps that send
   lanes, the street on the 6WA's text line (18 characters), BMW's bar from 320 m, the speed sign top right as a
@@ -147,6 +151,13 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Waze's roundabouts (host, 13 car pictures):** Waze draws the ring half dim grey (15 % of the white), so the
+  reader saw no hole and a straight arrow. The ring is now looked for in a box twice the icon's size bigger each way
+  (to the distance at most), against the colour most common there (the region's was at times the map's grey), at 30 %
+  and then 10 % of the contrast, for the ring alone (at 10 % a plain arrow's soft edges made specks that counted as a
+  flag's holes). A digit in the ring is the exit's number. A point or comma tucked under the digit before it is read.
+  `test_screen_nav_pictures_host.c` reads a folder of the reader's snapshots with the expected readings (the owner's
+  pictures stay out of git).
 - **6WA: BMW's pictures in their whole field (car, one 6WA):** BMW's 6WA pictures and lane row fill x -1..225,
   y 0..160 (`--boxes` on the car), the area 0x09 / 0x0A, not the 0x05 / 0x06 box. With BMW's shapes a plain 6WA now
   draws there: BMW's lane row below the cluster's band (y 128..160), the speed sign at x 146..198 (64 sides, ring 19 %

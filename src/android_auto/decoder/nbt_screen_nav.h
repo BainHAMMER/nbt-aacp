@@ -255,7 +255,18 @@ static int sn_distance(int k, struct sn_result* r)
     if (d < 0)
         return 0;
     r->dist_text[n++] = (char)('0' + d);
-    for (int j; (j = sn_next(sn.c[at].x1, top, base, h / 2)) >= 0 && n < 7; at = j) {
+    for (int j; n < 7; at = j) {
+        /* a point or comma tucked under the glyph before it (car 2026-12-18: the comma of "7,8 km" starts under the 7's
+         * top bar, left of its right end, so the next glyph right of it was the 8, too far for one number) */
+        j = -1;
+        for (int i = 0; i < sn.nc && j < 0 && !point; ++i) {
+            const struct sn_comp* c = &sn.c[i];
+            if (i != at && !c->edge && SN_POINT(c) && c->x1 > sn.c[at].x1 && c->x0 * 2 > sn.c[at].x0 + sn.c[at].x1 &&
+                c->x0 <= sn.c[at].x1 + h / 2 && c->y1 >= top && c->y0 <= base + h / 2)
+                j = i;
+        }
+        if (j < 0 && (j = sn_next(sn.c[at].x1, top, base, h / 2)) < 0)
+            break;
         const struct sn_comp* c = &sn.c[j];   /* digits close together; around the point more room */
         const int close =(c->x0 - sn.c[at].x1) * 4 <= h * (point && point == n - 1 ? 2 : 1);
         if (!point && SN_POINT(c))
@@ -316,43 +327,109 @@ static int sn_fill(int bx, int by, int w, int h, int seed, int lim, uint16_t v, 
     return count;
 }
 
-/* the icon in the box x0..x1, y0..y1 of the region -> r's type (and angle); 0 if it is none of the known shapes */
-static int sn_icon(int x0, int y0, int x1, int y1, struct sn_result* r)
+/* the holes of the icon's box: not ink at lim and not reached from the box's border; how many are more than a speck,
+ * the biggest (its box) and the second biggest */
+static void sn_holes(int x0, int y0, int w, int h, int lim, int* holes, int* most, int* second, int hole[4])
+{
+    const int size = w > h ? w : h;
+    int bb[4];
+    *holes = *most = *second = 0;
+    memset(sn.mark, 0, sizeof(*sn.mark) * (size_t)(w * h));
+    for (int i = 0; i < w * h; ++i)
+        if ((i < w || i >= w * (h - 1) || i % w == 0 || i % w == w - 1) && !sn.mark[i] &&
+            SN_CON(x0 + i % w, y0 + i / w) < lim)
+            sn_fill(x0, y0, w, h, i, lim, 1, bb);
+    for (int i = 0; i < w * h; ++i) {
+        if (sn.mark[i] || SN_CON(x0 + i % w, y0 + i / w) >= lim)
+            continue;
+        const int n = sn_fill(x0, y0, w, h, i, lim, 2, bb);
+        *holes += n * 50 >= size;   /* not a speck */
+        if (n > *most) {
+            *second = *most;
+            *most = n;
+            memcpy(hole, bb, sizeof(bb));
+        } else if (n > *second)
+            *second = n;
+    }
+}
+
+/* the biggest hole is a roundabout's ring: alone, and roundish, at least 3 / 10 of the icon each way */
+static int sn_ring(int most, int second, const int hole[4], int size)
+{
+    const int hw = hole[2] - hole[0] + 1, hh = hole[3] - hole[1] + 1;
+    return most && second * 4 < most && hw * 10 >= size * 3 && hh * 10 >= size * 3 && hw * 10 <= hh * 14 && hh * 10 <= hw * 14;
+}
+
+/* the icon in the box x0..x1, y0..y1 of the region -> r's type (and angle); 0 if it is none of the known shapes. xmax:
+ * the last column a roundabout's ring may reach (left of the distance, whose digits have holes too) */
+static int sn_icon(int x0, int y0, int x1, int y1, int xmax, struct sn_result* r)
 {
     const int w = x1 - x0 + 1, h = y1 - y0 + 1, size = w > h ? w : h;
-    int peak = 0, bright = 0, bb[4], hole[4] = {0}, most = 0, second = 0, holes = 0;
+    int peak = 0, bright = 0, hole[4] = {0}, most = 0, second = 0, holes = 0;
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x)
             if (SN_CON(x, y) > peak)
                 peak = SN_CON(x, y);
     const int strong = peak * 4 / 5, weak = peak * 3 / 10;
 #define SN_BRIGHT(i) (SN_CON(x0 + (i) % w, y0 + (i) / w) >= strong)
-    /* holes: not ink and not reached from the box's border */
-    memset(sn.mark, 0, sizeof(*sn.mark) * (size_t)(w * h));
     for (int i = 0; i < w * h; ++i)
-        if ((i < w || i >= w * (h - 1) || i % w == 0 || i % w == w - 1) && !sn.mark[i] &&
-            SN_CON(x0 + i % w, y0 + i / w) < weak)
-            sn_fill(x0, y0, w, h, i, weak, 1, bb);
-    for (int i = 0; i < w * h; ++i) {
         bright += SN_BRIGHT(i);
-        if (sn.mark[i] || SN_CON(x0 + i % w, y0 + i / w) >= weak)
-            continue;
-        const int n = sn_fill(x0, y0, w, h, i, weak, 2, bb);
-        holes += n * 50 >= size;   /* not a speck */
-        if (n > most) {
-            second = most;
-            most = n;
-            memcpy(hole, bb, sizeof(hole));
-        } else if (n > second)
-            second = n;
+    sn_holes(x0, y0, w, h, weak, &holes, &most, &second, hole);   /* for a flag: the icon's own box, at 30 % */
+    /* A roundabout's ring (car 2026-12-18, Waze): half of it dim grey (the part not driven, about 15 % of the white),
+     * which may lie just outside the icon's box, built from the white part (the same picture read right one frame,
+     * as a straight arrow the next); or, with the exit's number in it, a thick ring fading from white to dim grey,
+     * up to twice as big as the icon's box, built from its brightest part. So the ring is looked for in a box twice the
+     * icon's size bigger each way (to the right only up to the distance), at 30 % and then at 10 % of the strongest
+     * contrast, against the colour most common in that box (the card's: the region's may be the map's grey, against
+     * which the card's black inside the ring was ink). Only the ring: at 10 % the soft edges of a plain arrow close a
+     * dozen specks, which counted as holes made it a flag */
+    const int rx0 = x0 - 2 * size > 0 ? x0 - 2 * size : 0, rx1 = x1 + 2 * size < xmax ? x1 + 2 * size : xmax,
+              ry0 = y0 - 2 * size > 0 ? y0 - 2 * size : 0, ry1 = y1 + 2 * size < sn.h - 1 ? y1 + 2 * size : sn.h - 1;
+    int ring = 0, rhole[4] = {0};
+    if (rx1 >= x1) {
+        const int bg = sn.bg;
+        int hist[16] = {0}, b = 0, rpeak = 0;
+        for (int y = ry0; y <= ry1; y += 2)
+            for (int x = rx0; x <= rx1; x += 2)
+                ++hist[sn.px[y * sn.stride + x] >> 4];
+        for (int i = 1; i < 16; ++i)
+            if (hist[i] > hist[b])
+                b = i;
+        sn.bg = b * 16 + 8 < 16 ? 0 : b * 16 + 8;   /* black is black: a card at 0..15 is not 8 */
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+                if (SN_CON(x, y) > rpeak)
+                    rpeak = SN_CON(x, y);
+        for (int pass = 0; pass < 2 && !ring; ++pass) {
+            const int lim = pass ? (rpeak / 10 > 8 ? rpeak / 10 : 8) : rpeak * 3 / 10;
+            int rh, rm, rs;
+            sn_holes(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1, lim, &rh, &rm, &rs, rhole);
+            ring = sn_ring(rm, rs, rhole, size);
+        }
+        sn.bg = bg;
     }
-    const int hw = hole[2] - hole[0] + 1, hh = hole[3] - hole[1] + 1;
-    if (most && second * 4 < most && hw * 10 >= size * 3 && hh * 10 >= size * 3 && hw * 10 <= hh * 14 &&
-        hh * 10 <= hw * 14) {
+    if (ring) {
+        const int hx0 = rx0 + rhole[0], hy0 = ry0 + rhole[1], hx1 = rx0 + rhole[2], hy1 = ry0 + rhole[3],
+                  hw = hx1 - hx0 + 1, hh = hy1 - hy0 + 1;
+        /* the exit's number in the ring: the n-th exit, taken as a four-way roundabout's (Waze gives no direction then):
+         * 1 right, 2 straight on, 3 left, 4 or more back */
+        for (int k = 0; k < sn.nc; ++k) {
+            const struct sn_comp* c = &sn.c[k];
+            const int mx = (c->x0 + c->x1) / 2, my = (c->y0 + c->y1) / 2, ch = c->y1 - c->y0 + 1;
+            if (c->edge || mx < hx0 || mx > hx1 || my < hy0 || my > hy1 || ch * 10 < hh * 3 || ch > hh)
+                continue;
+            const int d = sn_digit_of(k);
+            if (d >= 1) {
+                static const short angle[5] = {0, 90, 180, 270, 0};
+                r->type = 34;
+                r->has_angle = 1;
+                r->angle = angle[d < 4 ? d : 4];
+                return 1;
+            }
+        }
         /* a roundabout: the exit is the bright pixel farthest from the ring's centre, the way in (down) left out */
-        const float cx = x0 + (hole[0] + hole[2]) / 2.0f, cy = y0 + (hole[1] + hole[3]) / 2.0f,
-                    ring = 0.6f * (hw > hh ? hw : hh);
-        float far = ring * ring, dx = 0, dy = 0;
+        const float cx = (hx0 + hx1) / 2.0f, cy = (hy0 + hy1) / 2.0f, rad = 0.6f * (hw > hh ? hw : hh);
+        float far = rad * rad, dx = 0, dy = 0;
         for (int i = 0; i < w * h; ++i) {
             const float ex = x0 + i % w - cx, ey = y0 + i / w - cy;
             if (SN_BRIGHT(i) && ex * ex + ey * ey > far && !(ey > 0 && fabsf(ex) < ey * 0.47f)) {   /* 25 degrees */
@@ -525,7 +602,7 @@ static int sn_region(const uint8_t* y, int stride, int w, int h, struct sn_resul
                 if (c->y1 > box.y1) box.y1 = c->y1;
             }
         }
-        if (sn_icon(box.x0, box.y0, box.x1, box.y1, &best)) {
+        if (sn_icon(box.x0, box.y0, box.x1, box.y1, lx - 2, &best)) {
             *r = best;
             return 1;
         }
