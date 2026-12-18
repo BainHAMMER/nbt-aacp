@@ -45,6 +45,9 @@ switched on.
 - 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
 - Route Simulation: a right click on the map picks where the drive starts (again: clears it); a left click is still
   the destination: host (the page's script checked, not tried in a browser).
+- A roundabout's exit number in BMW's pictures (6WA): beside the far view's small roundabout, in the middle of the near
+  view's ring; from Android Auto's maneuver and the iPhone's route guidance: host (drawn from BMW's files on a PC).
+- A street line of several streets joined with " • " shows the first (`nav-street-segment` picks another).
 - Waze's roundabouts read again: the ring half dim grey, in every frame (at times the map's grey was taken for the
   card's), and the ring with the exit's number (taken as a four-way roundabout's: 1 right, 2 straight on, 3 left);
   a slight turn no longer read as a destination flag, and "7,8 km" read (its comma under the 7): host, on 13
@@ -157,6 +160,42 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **A roundabout's exit number in BMW's pictures (host, 6WA):** nav.state gets `exitno=` (Waze's number in its ring;
+  Android Auto's maneuver exit_number and its older turn event's turn_number); a 6WA with BMW's shapes draws it in white
+  stroke digits (the speed sign's) right of the far view's small roundabout symbol, and centred in the near view's ring
+  (`gv::exitNumberAt`), on roundabouts only. CarPlay's own maneuvers carry no number: nothing there. The 6WB is not
+  done.
+- **Waze's lanes (host, recorded drives):** `nbt_waze_lanes.h` reads the lane row under Waze's card (full screen in
+  the card below the street, on the Dashboard the strip under the panel): the ticks between lanes split the row, a lane
+  is taken when drawn at full contrast, each arrow matched against Waze's arrows as recorded (no font). Anything unsure
+  gives no lanes. nav.state's `lanes=` feeds BMW's lane row. On 250 labelled pictures of every view: all exact; over the
+  recordings every 12th frame, 2 931 rows read, none wrong; about 0.2 ms a read on a PC. Shapes never seen (sharp
+  turns, a right U-turn) read as none.
+- **The street reader's glyphs no longer come from Apple's font:** each glyph and accent Waze showed in the recordings
+  is its own average as recorded (`scripts/sn_street_glyphs_waze.json`: 39 glyphs, 3 accents, from about 110 000
+  harvested), the rest are rendered from Inter Bold (SIL Open Font License) at 27 px, the size nearest Waze's text; the
+  spacing is Waze's as measured between neighbours (75 000 pairs). The ten recorded drives read the same as before
+  (21 761 frames with a street, 50 names, 1 wrong frame), and both car pictures. A wide glyph that may be two touching
+  ones ("ro" as m) is also tried split. The synthetic test (lines drawn from the table itself) is down to 177 of 200
+  exact, 3 wrong ("I-95" as "l-95": I and l differ by a pixel; one under the heaviest blur).
+- **Waze's card read whole: the street, on the Dashboard too (host, ten recorded drives):** the turn card is found
+  first (`nbt_waze_card.h`): full screen Waze's black card, on the CarPlay Dashboard its panel at x 786..1262,
+  y 34..215 on a blurred wallpaper of any colour. It is copied out as white on black against each row's own
+  background, and the readers work on that copy alone (the map's lines and the panel's shade no longer reach them).
+  The street is read from it (`nbt_sn_street.h`: glyph patterns with Romanian diacritics, a name on two lines
+  joined), " • " between two streets by its shape; a line cut off at the card's
+  edge or starting mid-word (a card sliding or fading) is not shown. `sn_result.road` goes to `nav.state`'s street;
+  nbt_cluster shows the first of the streets Waze joins with " • ", or the one `nav-street-segment` names
+  (`ctext::segment`). Waze's own distance digits (recorded, 12 700 of them) join the fonts' (the Dashboard's 5 matched
+  none); a "1" may stand farther from its neighbour ("150" lost its 1). The roundabout ring: its icon on a card is all
+  left of the distance (the ring fades to a grey the threshold cut into arcs), and its number is read with Waze's thin
+  ring digits as recorded (1, 2, 3; a 3 was read as a way back, an arc as a 7). The speed sign's pulse (Waze shows
+  the new limit as a big red disc with white digits for 2 to 3 s, while the small sign still shows the old one) is
+  read (`sli_read_pulse`). Validated with ChairPlay on a PC: an iPhone given an OSRM route as its CarPlay position,
+  Waze recorded in every view (full screen light and dark map, Dashboard light and dark, two wallpapers): of 23 905
+  frames read, 21 761 with a street, 1 wrong (a frame of a name re-wrapping); the reading costs as before or less
+  (1.3 to 2 ms a frame on the PC, at the 99th percentile 2.2 to 3.4 ms, was up to 9.7). BMW's pictures drawn for each
+  reading match Waze's arrows (26 manoeuvres full screen, 19 on the Dashboard).
 - **Route Simulation in the web page (host):** a tab of `nbt_remote` with an OpenStreetMap map (Leaflet 1.9.4): click
   the destination, the browser asks OSRM for the route and makes the drive as `scripts/fake_drive.py` does (the same
   points: compared on one route), from the simulated position while a drive is there, else the car's. Start sends it in

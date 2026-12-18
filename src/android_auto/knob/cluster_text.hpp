@@ -143,6 +143,18 @@ inline bool roadNumber(std::string s) {
     if (i + 1 == s.size() && isalpha((unsigned char)s[i])) ++i;   // "45a"
     return i == s.size();
 }
+// one of the streets Waze joins with " • " (U+2022) where a turn leads onto two ("Piața Unirii • Bd. Corneliu Coposu
+// / Bd. Mărăști"): the n-th (1 the first; past the last: the last), 0 all of it; a road without the mark as it is
+inline std::string segment(const std::string& road, int n) {
+    static const std::string mark = " \xe2\x80\xa2 ";
+    if (n <= 0) return road;
+    size_t at = 0;
+    for (int i = 1; ; ++i) {
+        const size_t e = road.find(mark, at);
+        if (e == std::string::npos || i == n) return road.substr(at, e == std::string::npos ? std::string::npos : e - at);
+        at = e + mark.size();
+    }
+}
 inline std::string preferStreet(const std::string& road) {
     std::vector<std::string> parts;
     for (size_t i = 0, start = 0; i <= road.size(); ++i) {

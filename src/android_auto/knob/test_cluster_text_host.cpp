@@ -139,6 +139,13 @@ int main() {
         { "Road 45", "Road 45" }, { "A 66 Frankfurt", "A 66 Frankfurt" }, { "Hauptstr.", "Hauptstr." }, { "", "" } };
     for (size_t i = 0; i < sizeof(prefer) / sizeof(prefer[0]); ++i)
         check(prefer[i][0], ctext::preferStreet(prefer[i][0]), prefer[i][1]);
+    // Waze's two streets of one turn (segment): the first by default, the second, past the last the last, 0 all
+    const std::string two = "Pia\xc8\x9b" "a Unirii \xe2\x80\xa2 Bd. Corneliu Coposu / Bd. M\xc4\x83r\xc4\x83\xc8\x99e\xc8\x99ti";
+    check("segment 1", ctext::segment(two, 1), "Pia\xc8\x9b" "a Unirii");
+    check("segment 2", ctext::segment(two, 2), "Bd. Corneliu Coposu / Bd. M\xc4\x83r\xc4\x83\xc8\x99e\xc8\x99ti");
+    check("segment 3 (past the last)", ctext::segment(two, 3), "Bd. Corneliu Coposu / Bd. M\xc4\x83r\xc4\x83\xc8\x99e\xc8\x99ti");
+    check("segment 0 (all)", ctext::segment(two, 0), two);
+    check("segment of one street", ctext::segment("Calea Mo\xc8\x99ilor", 2), "Calea Mo\xc8\x99ilor");
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
                     (ctext::wide(ctext::street("Hauptstr.")) ? "1" : "0"), "10");
 

@@ -648,4 +648,38 @@ inline Items lanes(const Display& s, const std::vector<bool>& take) {
     return out;
 }
 
+// Where a roundabout's exit number goes (user 2026-12-18), from BMW's items as drawn: far, the view's small symbol
+// (the roundabout over the far view's arrow): the number left-aligned 4 px right of it, as tall as 0.7 of it (at most
+// 20), centred on it; near, the big symbol's ring: centred on the ring's middle, 0.3 of its outer diameter tall (on its
+// dark centre). x: the number's left edge (far) or centre (near). False: no symbol or ring there.
+struct NumberAt { double x, y, h; bool centred; };
+inline bool exitNumberAt(const Items& v, bool farView, NumberAt& at) {
+    if (v.empty()) return false;
+    if (farView) {
+        int x0 = 1 << 20, y0 = 1 << 20, x1 = -(1 << 20), y1 = -(1 << 20);
+        for (size_t i = 0; i < v.size(); ++i)
+            for (size_t j = 0; j < v[i].p.size(); ++j) {
+                const int r = v[i].kind == kCircle ? v[i].size / 2 : 0;
+                if (v[i].p[j].x - r < x0) x0 = v[i].p[j].x - r;
+                if (v[i].p[j].x + r > x1) x1 = v[i].p[j].x + r;
+                if (v[i].p[j].y - r < y0) y0 = v[i].p[j].y - r;
+                if (v[i].p[j].y + r > y1) y1 = v[i].p[j].y + r;
+            }
+        at.h = (y1 - y0) * 0.7 < 20 ? (y1 - y0) * 0.7 : 20;
+        at.x = x1 + 4;
+        at.y = (y0 + y1) / 2.0;
+        at.centred = false;
+        return at.h >= 8;
+    }
+    int best = -1;
+    for (size_t i = 0; i < v.size(); ++i)
+        if (v[i].kind == kCircle && !v[i].p.empty() && (best < 0 || v[i].size > v[best].size)) best = (int)i;
+    if (best < 0 || v[best].size < 30) return false;
+    at.x = v[best].p[0].x;
+    at.y = v[best].p[0].y;
+    at.h = v[best].size * 0.3;
+    at.centred = true;
+    return true;
+}
+
 }  // namespace gv

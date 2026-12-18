@@ -30,6 +30,19 @@ turn card off the CarPlay picture, the arrow and the distance, as long as Waze i
 Dashboard card). Apple Maps and Google Maps always come first. A card whose distance does not change while the car drives on
 (150 m; 300 m with 0.1 km steps) is not used: Waze has hung on the phone (car 2026-12-15).
 
+The card is found first (`nbt_waze_card.h`): full screen, Waze's black card at the top left; on the CarPlay Dashboard,
+its panel at x 786..1262, y 34..215, on a blurred wallpaper of any colour, light or dark. It is copied out as white ink
+on black, against each row's own background (its left and right padding), and the readers work on that copy: the arrow
+or the roundabout's ring with the exit's number, the distance, and the street, on one or two lines (`nbt_sn_street.h`).
+A name cut off at the card's edge, or by a card sliding or fading, is not read: the street line stays empty then.
+Waze joins several streets with " • " ("Bd. Iuliu Maniu • DN7"): the cluster shows the first; a file
+`nav-street-segment` in `NbtAndroidAutoRT` holding a number (2, 3, ...) shows that one instead (the last if there are
+fewer; 0 all of them; read once, at the first street after nbt_cluster starts).
+
+The lanes under Waze's card are read too (`nbt_waze_lanes.h`) and drawn as BMW's lane row; a roundabout's exit number
+(Waze's ring, Android Auto's maneuver: nav.state's `exitno=`) shows on a 6WA with BMW's shapes beside the far view's
+small roundabout and in the middle of the near view's ring.
+
 The phone sends the maneuver, its distance and the street, nothing else. There is no speed limit in it, so the
 cluster's speed limit display cannot be fed from the phone.
 

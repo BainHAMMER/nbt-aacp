@@ -154,6 +154,9 @@ const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-o
 const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
 const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
 const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
+// which of the streets Waze joins with " • " the street line shows (ctext::segment): its first line a number, 1 the first
+// (no file: the first), 2 the second, 0 all of them; read once at start
+const char* const kStreetSegmentFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-segment";
 const char* const kSpeedFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // A 6WA whose HUD shows the cluster's own 05/06 (BainHAMMER's F34, mmsa-tech's F25 X3, discussions 67 / 69): with iDrive's
@@ -951,13 +954,17 @@ void laneRow(const std::vector<Lane>& lanes, const LaneRow& r) {
     }
 }
 
-struct Nav { int status, type, unit, type2, speedLimit; long long angle, dist; bool hasAngle, screen, alert; long mtime; std::string distText, road, road2, lanes, exits; };
+// nav.state's roundabout types (cluster_arrows.hpp's roundabout())
+bool isRoundabout(int type) {
+    return type == 32 || type == 33 || type == 34 || type == 35 || type == 43 || type == 44 || type == 45 || type == 46;
+}
+struct Nav { int status, type, unit, type2, speedLimit, exitNo; long long angle, dist; bool hasAngle, screen, alert; long mtime; std::string distText, road, road2, lanes, exits; };
 bool readNav(Nav& n) {
     struct stat st;
     if (stat(kNav, &st) != 0) return false;
     FILE* f = fopen(kNav, "r");
     if (!f) return false;
-    n = Nav(); n.status = n.type = n.unit = n.speedLimit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = n.screen = n.alert = false; n.mtime = (long)st.st_mtime;
+    n = Nav(); n.status = n.type = n.unit = n.speedLimit = n.exitNo = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = n.screen = n.alert = false; n.mtime = (long)st.st_mtime;
     char line[300];
     while (fgets(line, sizeof(line), f)) {
         size_t l = strlen(line);
@@ -974,6 +981,7 @@ bool readNav(Nav& n) {
         else if (!strncmp(line, "road2=", 6)) n.road2 = line + 6;
         else if (!strncmp(line, "lanes=", 6)) n.lanes = line + 6;
         else if (!strncmp(line, "exits=", 6)) n.exits = line + 6;
+        else if (!strncmp(line, "exitno=", 7)) n.exitNo = atoi(line + 7);
         else if (!strncmp(line, "src=screen", 10)) n.screen = true;
     }
     fclose(f);
@@ -1219,6 +1227,23 @@ std::vector<uint32_t> topLine(const std::string& sh, int limit, bool alert = fal
 const uint8_t kHudAmber = 0x02, kHudWhite = 0x04;
 // ring, ink: a palette number for the ring and the digits (-1: as colours says); disc: a white disc under them (-1: none)
 // steps: points a half circle (12: 15 degrees); rimPart: the ring's width as a part of r
+// a number in filled stroke digits (ribbons), centred at (cx, cy), h px tall, the digits gapPart / 8 of h apart
+double vectorNumberWidth(size_t len, double h, double gapPart) { return len * h / 2 + (len - 1) * h / 8 * gapPart; }
+void vectorNumber(const char* num, double cx, double cy, double h, double gapPart) {
+    const size_t len = strlen(num);
+    const double sc = h / 8, dw = 4 * sc, gap = sc * gapPart;
+    const double half = h * 0.068 > 0.75 ? h * 0.068 : 0.75;
+    double x0 = cx - vectorNumberWidth(len, h, gapPart) / 2;
+    for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
+        int n = 0; const double* p = vectorStrokes(num[k], n);
+        if (!p) continue;
+        const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
+        std::vector<carrow::V> run;
+        for (int i = 0; i <= n; ++i)
+            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
+            else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
+    }
+}
 void vectorSign(double cx, double cy, double r, int limit, bool colours, int ring = -1, int ink = -1, int disc = -1,
                 int steps = 12, double rimPart = 0.13) {
     if (disc >= 0) {   // two half discs, each a convex fill of the arc's points and the centre
@@ -1245,18 +1270,7 @@ void vectorSign(double cx, double cy, double r, int limit, bool colours, int rin
     else if (colours) colour(g_inst, kHudWhite);
     char num[8]; snprintf(num, sizeof(num), "%d", limit);
     const size_t len = strlen(num);
-    const double h = r * (len >= 3 ? 0.58 : 0.78), sc = h / 8, dw = 4 * sc;
-    const double gap = sc * (len >= 3 ? 1.9 : 2.1);
-    const double half = h * 0.068 > 0.75 ? h * 0.068 : 0.75;
-    double x0 = cx - (len * dw + (len - 1) * gap) / 2;
-    for (size_t k = 0; k < len; ++k, x0 += dw + gap) {
-        int n = 0; const double* p = vectorStrokes(num[k], n);
-        const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
-        std::vector<carrow::V> run;
-        for (int i = 0; i <= n; ++i)
-            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
-            else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
-    }
+    vectorNumber(num, cx, cy, r * (len >= 3 ? 0.58 : 0.78), len >= 3 ? 1.9 : 2.1);
 }
 void vectorAlert(double cx, double cy, double r, bool colours, int rim = -1, int mark = -1, int fill = -1) {
     if (fill >= 0) {
@@ -1412,7 +1426,23 @@ std::string roadShield(const std::string& s) {
 }
 // the road for a street line: with nav-street-name ("Prefer street names to road numbers") its street name over a road
 // number, "Road 45 / Pärnu mnt" -> "Pärnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56)
-std::string streetOf(const std::string& road) { return access(kStreetNameFlag, F_OK) == 0 ? ctext::preferStreet(road) : road; }
+// and of the streets Waze joins with " • " the one nav-street-segment names (the first without it)
+int streetSegment() {
+    static int n = -1;
+    if (n < 0) {
+        n = 1;
+        if (FILE* f = fopen(kStreetSegmentFile, "r")) {
+            int v;
+            if (fscanf(f, "%d", &v) == 1 && v >= 0) n = v;
+            fclose(f);
+        }
+    }
+    return n;
+}
+std::string streetOf(const std::string& road) {
+    const std::string r = ctext::segment(road, streetSegment());
+    return access(kStreetNameFlag, F_OK) == 0 ? ctext::preferStreet(r) : r;
+}
 // "A 66 Frankfurt" -> "Frankfurt" when the shield shows the number
 std::string withoutShield(const std::string& road, const std::string& sh) {
     std::string spaced = sh.substr(0, 1) + " " + sh.substr(1);
@@ -1933,7 +1963,7 @@ int main(int argc, char** argv) {
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
-    int drawn = -1000, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes;
+    int drawn = -1000, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
     bool drawnAlert = false, hudAlert = false;
     std::string shownStreet = "\x01", shownHudStreet, shown6waStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
     int lastBar = -1; unsigned lastBmw = 0;
@@ -2103,6 +2133,7 @@ int main(int argc, char** argv) {
                 const bool here = (where & (g_hud05 || colourHud ? kSpeedHud : kSpeedCluster)) != 0;
                 const bool inHud = (where & kSpeedHud) != 0;   // the HUD mirror's 0x07 / 0x08
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || laneText != drawnLanes ||
+                                     n.exitNo != drawnExitNo ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {   // a distance or unit that is hidden (there is none) stays so, and is shown with its next text
@@ -2130,16 +2161,24 @@ int main(int argc, char** argv) {
                         else st.y1 = 79;                       // colour HUD, both in bottom row: r = 18 at y 100 starts at y 82
                     }
                     if (g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
-                        gv::Items v, a;
+                        gv::Items v, a, numberOn;   // numberOn: the far view's small symbol, or the near view's items
                         if (kind == gv::kFar) {
                             v = gv::compass(g_gv[0]);
                             const gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
                             v.insert(v.end(), s.begin(), s.end());
+                            numberOn = s;
                         } else {   // a near view: its guiding arrow in its own pair where that is known
                             const gv::Display& d = g_gvNear[0][kind];
                             const gv::Items w = gvNearItems(d, btype, bout, d3);
                             for (size_t i = 0; i < w.size(); ++i) (layout.dec && gv::guidingArrow(w[i], d.view) ? a : v).push_back(w[i]);
+                            numberOn = w;
                         }
+                        // a roundabout's exit number (Waze's ring, Android Auto's): beside the far view's small
+                        // roundabout, in the middle of the big symbol's ring (user 2026-12-18)
+                        gv::NumberAt at = { 0, 0, 0, false };
+                        const bool exitNumber = n.exitNo > 0 && n.exitNo < 100 && isRoundabout(big) &&
+                                                (kind == gv::kFar || kind == gv::kLg) &&
+                                                gv::exitNumberAt(numberOn, kind == gv::kFar, at);
                         if (g_wide6wa && !lanes.empty()) {   // BMW's lane row in its strip, with the picture (one gvDraw:
                             const gv::Items l = gvLaneItems(g_gv[0], lanes);   // a 6WA's items count from 0 in it)
                             v.insert(v.end(), l.begin(), l.end());
@@ -2166,10 +2205,18 @@ int main(int argc, char** argv) {
                         // area's own) while BMW's shapes leave theirs set: BMW's white (gv::fillIndex) and line width 0
                         // first; colour() and lineWidth() make the next gvDraw send BMW's setters again
                         const bool lanesHere = !layout.lane && !lanes.empty() && !g_wide6wa;
-                        if (lanesHere || (here && (limit || alert))) {
+                        if (lanesHere || (here && (limit || alert)) || exitNumber) {
                             colour(nextBuf, gv::fillIndex(0xFFFFFFFFu));
                             lineWidth(nextBuf, 0);
                             g_inst = nextBuf;
+                            if (exitNumber) {   // white, as BMW's symbols' white
+                                char num[4]; snprintf(num, sizeof(num), "%d", n.exitNo);
+                                const double wd = vectorNumberWidth(strlen(num), at.h, 2.1);
+                                vectorNumber(num, at.centred ? at.x : at.x + wd / 2, at.y, at.h, 2.1);
+                                if (changed)
+                                    printf("[cluster] exit number %d at %.0f,%.0f (%s)\n", n.exitNo, at.x, at.y,
+                                           at.centred ? "in the ring" : "beside the symbol");
+                            }
                             if (lanesHere) laneRow(lanes, row);
                             badges(colourHud ? kOnColourHud : g_wide6wa ? kOn6waWide : kOn6waLeft, !lanes.empty(), here ? limit : 0,
                                    here && alert);
@@ -2204,6 +2251,7 @@ int main(int argc, char** argv) {
                     }
                     g_inst = kDraw;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
+                    drawnExitNo = n.exitNo;
                     drawnWhere = where; drawnKind = kind;
                 }
                 std::string dist = d.number;
