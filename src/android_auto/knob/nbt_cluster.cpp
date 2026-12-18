@@ -913,7 +913,11 @@ gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned 
 void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
     const gv::Items v = gvNearItems(d, type, outDir, d3);
     gv::Items icon, arrow;
-    for (size_t i = 0; i < v.size(); ++i) (gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
+    // a plain turn's big symbol is the far view's, made for one area: all of it the guiding icon's, in its order. Split
+    // by colour, the HUD's sharp turn lost the two shapes in the background's colour that cut its disc to a hook (they
+    // stayed in the icon's area, the disc went to the arrow's), and a HUD draws a circle of the arrow's area white
+    const bool turn = !d.graphic && type == 13;
+    for (size_t i = 0; i < v.size(); ++i) (!turn && gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
     visible(kDraw, false); gvDraw(kDraw, icon); visible(kDraw, true);
     visible(kGvArrow, false);
     if (arrow.empty()) clearInst(kGvArrow);
