@@ -12,7 +12,7 @@
 //       row: [tag u16, 1-based][list id][content type][text format 1][text format 2][text][symbol]
 //            content type 01 station-list row, 02 text row, 03 symbol-only row (the skip list's arrows)
 //            text format 1: 00 selectable, 01 an information line; text format 2: 01 (02 on the skip list's top row)
-//            text: 00, UTF-16BE, 00 00 (the HMI cuts its texts at 25 characters); symbol: 00, 01 previous, 02 next
+//            text: 00, UTF-16BE, 00 00 (the HMI cuts its texts at 25 characters); symbol: 00, 01 drawn as next (its arrow top right), 02 as previous (car 2026-12-03: nbt_knob.cpp mediaList)
 //       end row: ff ff [list id] ff ff ff 00 00 00 ff
 //   C03 KIListPosition: [list id][rows u16][active row u16, 0 none][focus row u16, 0 none]
 //       the active row is the station list's mark (the station playing); the HMI marks a new one with two messages,

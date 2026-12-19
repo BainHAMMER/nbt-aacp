@@ -403,8 +403,10 @@ function Cluster_List(g, L) {
     const row = (r, y, inFocus) => {
         if (!r) return;
         const [text, ct, tf1, sym] = r;
-        if (sym == 2) Cluster_Text(g, "▶|", x1 - 6, y, inFocus ? 26 : 20, "right");
-        else if (sym == 1) Cluster_Text(g, "|◀", x0 + 8, y, inFocus ? 26 : 20, "left");
+        // the symbol rows (nbt_knob's mediaList: next first, symbol 1, its arrow top right; previous last, symbol 2,
+        // bottom left, as the owner's photo)
+        if (sym == 1) Cluster_Text(g, "▶|", x1 - 6, y, inFocus ? 26 : 20, "right");
+        else if (sym == 2) Cluster_Text(g, "|◀", x0 + 8, y, inFocus ? 26 : 20, "left");
         if (text) Cluster_Text(g, text, x0 + 8, y, inFocus ? 26 : 20, "left", tf1 ? "#bdbdb0" : "#f2f2e6");
     };
     if (fixed) rows.forEach((r, i) => row(r, slots[i], i == f - 1));
