@@ -592,11 +592,11 @@ static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, c
 #define SLI_WHITE(X, Y) sli_is_white(yp[(Y) * ystride + (X)], up[((Y) >> 1) * uvstride + ((X) >> 1)], vp[((Y) >> 1) * uvstride + ((X) >> 1)])
 /* where the sign and the pulse are looked for, in percent of the picture: from sli_x0_pct of its width on, down to
  * sli_y1_pct of its height. Waze on CarPlay, the only one read since the AltScreen (sn_waze_guiding: its card in
- * nav.state), draws its sign in the top right corner, beside its speedometer (x 1059, y 47 of 1280 x 480, the owner's
- * screenshot 2026-12-19); the whole picture was searched, and red with white digits elsewhere on the map read as a
- * limit (car log 2026-12-19: 90 read as 50 and 5 just after recalculations, the map moving). The host tests of other
- * layouts set 0 / 100 */
-static int sli_x0_pct = 65, sli_y1_pct = 45;
+ * nav.state), draws its sign in the top half: top right beside its speedometer on the map (x 1059, y 47 of 1280 x 480,
+ * the owner's screenshot 2026-12-19), elsewhere on CarPlay's home screen (owner): the top half, all its width. The
+ * whole picture was searched, and red with white digits low on the map read as a limit (car log 2026-12-19: 90 read
+ * as 50 and 5 just after recalculations, the map moving) */
+static int sli_x0_pct = 0, sli_y1_pct = 50;
 
 static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride, int w, int h,
                           int x_aspect_q8, int* out_conf)

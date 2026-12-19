@@ -145,10 +145,10 @@ limit sign and alert badge it reads off Waze's map to `/fs/ram3/nbt-aa-speedlimi
 (`src=screen`) they show where the word says. The alert: Waze's amber badge in the top left, its report card (a pothole,
 police, a hazard: the vivid blue of its "Still there" button, a fifth of the picture wide, 20 rows or more, in the left
 half below the turn card; the owner's screenshot, 2026-12-19), and Waze's pulse of a new limit, held 4 s after the last
-read of it (so the driver notices the new limit). The sign and the pulse are looked for only in Waze's corner, the
-right 35 % and top 45 % of the picture (its sign beside its speedometer, top right): the whole picture was searched,
-and red with white digits elsewhere on the map read as a limit (car log 2026-12-19: 90 read as 50 and 5 right after
-recalculations). Waze's only: with the Waze arrows on, never for Apple Maps or Google Maps. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
+read of it (so the driver notices the new limit). The sign and the pulse are looked for only in the top half of the
+picture, all its width (Waze's sign: top right on the map, elsewhere on CarPlay's home screen): the whole picture was
+searched, and red with white digits low on the map read as a limit (car log 2026-12-19: 90 read as 50 and 5 right
+after recalculations). Waze's only: with the Waze arrows on, never for Apple Maps or Google Maps. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
 filled polygons after the arrow in its buffers, the sign at 119,36 (radius 26) and the alert at 119,77 (the arrow's box
 then ends at x 90). In the HUD: on a 6WB's (`hud.on`) as filled polygons after the arrow on its plane, the sign left of the arrow's
 box and the alert under it (x 9..45, y 34..98 of 176 x 116); in a 6WA's at 18,49 and 102,49 (also with `hud-6wa-05`), on

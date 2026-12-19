@@ -67,8 +67,9 @@ switched on.
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
   street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
   added as a known icon: host.
-- Waze's speed sign is looked for only in its corner (top right, beside its speedometer), not on the whole picture:
-  red with white digits elsewhere on the map was read as a limit (90 as 50 and 5 right after recalculations): host.
+- Waze's speed sign is looked for only in the top half of the picture (top right on the map, elsewhere on the home
+  screen), not on the whole picture: red with white digits low on the map was read as a limit (90 as 50 and 5 right
+  after recalculations): host.
 - The alert also while Waze pulses a new speed limit (and 4 s after), and with Waze's report cards ("Still there" /
   "Not there": a pothole, police, a hazard), found by their blue button; the amber badge as before: host.
 - The alert triangle's rim as three sides meeting in mitred corners (its base showed doubled), its "!" narrowing
