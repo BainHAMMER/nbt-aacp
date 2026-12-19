@@ -75,6 +75,9 @@ switched on.
   iPhone as one report (they were two messages a step), and the event connection is sent on outside the session
   lock with a 3 s limit: a send the iPhone did not take held that lock for ever, the iPhone stopped its picture and
   the session ended, its end hanging (car 2026-12-19). A backlog of unanswered messages is logged: host.
+- Wireless CarPlay on a still screen: the picture no longer blinks off. The iPhone's empty message each second goes on
+  to nbt_decoder as a keep-alive that keeps its last picture; the key frames asked for to keep it are gone (one
+  answer over 5 s hid the picture: 6 times in 7 minutes, car 2026-12-19): host.
 - Waze's speed sign is looked for only in the top half of the picture (top right on the map, elsewhere on the home
   screen), not on the whole picture: red with white digits low on the map was read as a limit (90 as 50 and 5 right
   after recalculations): host.

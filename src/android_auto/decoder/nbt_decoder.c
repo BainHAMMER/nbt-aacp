@@ -240,7 +240,8 @@ static struct {
     long long refresh_at, hide_from, last_picture, state_read, stopped_since;
     long long away_at;   /* the last moment our page was not on the screen (nbt_picture_stale.h) */
     int running, stale_said;
-} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0};
+    long long last_alive;   /* the phone's last keep-alive (CP_ALIVE): its last picture stands */
+} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0};
 
 /* the window and the subpicture are changed by the main thread (window_policy, a new or reconfigured stream, the end
  * of a session) and by the notice thread (notice_apply): one at a time. Taken before g_box.lock, never after it.
@@ -3372,7 +3373,9 @@ static void window_policy_locked(void)
     int show = g_win.last_picture && page && session_running(now) && !debug_interaction(now) && camera != 2;
     if (!page)
         g_win.away_at = now;
-    if (show && picture_stale(now, g_win.last_picture, g_win.away_at, g_opt.stale_ms)) {
+    /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
+    const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
+    if (show && picture_stale(now, seen, g_win.away_at, g_opt.stale_ms)) {
         if (!g_win.stale_said)
             say("window: no picture for %ld ms, hidden", g_opt.stale_ms);
         g_win.stale_said = 1;
@@ -3869,8 +3872,11 @@ static void nal_unit(const uint8_t* nal, size_t len)
     if (len <= head)
         return;
     const int type = nal[head] & 0x1f;
-    if (type == 12)
-        return;   /* filler */
+    if (type == 12) {   /* filler; with nothing after its header, the phone's keep-alive (CP_ALIVE) */
+        if (len == head + 1 && nal[head] == (uint8_t)CP_ALIVE[4])
+            g_win.last_alive = now_ms();
+        return;
+    }
     const int mark = len == head + 1 && nal[head] == (uint8_t)SN_MARK[4];
     if (g_au_mark > 0 && !mark && type != 9) {
         if (g_au_len + len <= AU_SIZE) {

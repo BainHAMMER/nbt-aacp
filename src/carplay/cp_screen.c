@@ -9,9 +9,10 @@
  * unit delimiter after each frame, so nbt_decoder decodes it at once (as oneplus_native does for Android Auto).
  * --dump FILE keeps a copy of what goes into the FIFO (plays with ffplay).
  * A still screen gets no frames (car 2026-11-23: gaps of several seconds; only opcode 2, an empty message, every
- * second), and nbt_decoder hides its window after decoder.stale ms (5000) without a picture: after 3 s without a frame
- * a key frame is asked for (forceKeyFrame), at most every 3 s; over Wi-Fi after 2 s and with each message (every second)
- * until it comes: one late answer was enough to pass the 5 s (car 2026-12-17: 3.9 s between pictures as a rule). For
+ * second), and nbt_decoder hides its window after decoder.stale ms (5000) without a picture: each of those messages
+ * goes on to it as CP_ALIVE (nbt_sn_readback.h), which keeps the last picture. Until 2026-12-19 a key frame was asked
+ * for after 2 s without a frame (wireless; 3 s wired) and again each 0.9 s until it came, and the window blinked off
+ * whenever the answer took over 5 s (car 2026-12-19: 6 times in 7 minutes, up to 11 s). For
  * nbt_decoder's speed sign reader (decoder.screennav, the Waze arrows, and decoder.speedlimit) with the car's hardware
  * decoder, one every 2 s (SN_SIGN_KEY_MS), only while Waze guides (its AltScreen card in nav.state, cp_alt.c) and only
  * when the reader cannot read the car's surface directly (decoder.snreadback-off, or decoder.snreadfail exists; then
@@ -196,7 +197,7 @@ static void* screen_thread(void* arg)
     unsigned char *body = 0, *plain = 0, *out = 0;
     unsigned cap = 0;
     unsigned long long counter = 0, bytes = 0, last_frames = 0;
-    long long last = ms_now(), first = 0, last_frame = ms_now(), asked = 0, reader_asked = 0, hidden_asked = 0;
+    long long last = ms_now(), first = 0, reader_asked = 0, hidden_asked = 0;
     unsigned reader_keys = 0;
     int hidden_read = 0;   /* the page hidden: key frames for the reader (it needs them, no readback, no other guide) */
     int heartbeats = 0;
@@ -245,11 +246,6 @@ static void* screen_thread(void* arg)
             g_key_asked = ms_now();
             airplay_key_frame();
         }
-        if (op != 0 && !g_paused && ms_now() - last_frame >= (g_opt.wireless ? 2000 : 3000) &&
-            ms_now() - asked >= (g_opt.wireless ? 900 : 3000)) {
-            asked = ms_now();   /* a still screen: a key frame keeps nbt_decoder's window */
-            airplay_key_frame();
-        }
         /* nbt_decoder's speed sign reader (decoder.screennav and decoder.speedlimit) needs key frames on the car's
          * hardware decoder (decoder.hw, boot.sh; not after decoder.hwfail) only while Waze guides (sn_waze_guiding)
          * and when it cannot read the car's surface directly (decoder.snreadback-off, or decoder.snreadfail exists):
@@ -285,12 +281,14 @@ static void* screen_thread(void* arg)
             config(body, size);
             continue;
         }
+        if (op == 2 && !g_paused && !g_wait_key)   /* the phone is there: its last picture stands (CP_ALIVE) */
+            fifo_write((const unsigned char*)CP_ALIVE, sizeof(CP_ALIVE) - 1);
         if (op != 0) {
             if (op != 2 || !heartbeats++)
-                say("screen: message type %u (%u bytes) ignored%s", op, size, op == 2 ? " (comes every second)" : "");
+                say("screen: message type %u (%u bytes)%s", op, size,
+                    op == 2 ? ": the phone is there (comes every second; to nbt_decoder as its keep-alive)" : " ignored");
             continue;
         }
-        last_frame = ms_now();
         if (g_paused && (!hidden_read || sn_cp_camera())) {   /* not decrypted: only the nonce counter goes on */
             if (size >= 16)
                 ++counter;
