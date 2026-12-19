@@ -3087,7 +3087,9 @@ static int g_lumSaveSlot=-1,g_lumAppSlot=-1,g_lumPosSlot=-1;
 static bool g_lumHooked=false;
 static int lumFakeAt(void*){ return 16; }
 static int lumFakeZero(void*){ return 0; }
-static unsigned long g_lumFakeAppVt[16];
+// 64 slots, all but 10 answering 0 (review 2026-12-19: 16 were enough on B13185A, whose save calls slot 10 alone; a
+// save of another build calling a later slot would have jumped past the table)
+static unsigned long g_lumFakeAppVt[64];
 static unsigned long g_lumFakeApp[4];
 static void* lumFakeAppGet(void*){ return g_lumFakeApp; }
 static void lumHookSave(void* self,int a,unsigned key);
@@ -3210,7 +3212,7 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
         return;
     }
     memcpy(g_lumVtForce,g_lumVtNew,sizeof g_lumVtNew);
-    for(int i=0;i<16;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
+    for(int i=0;i<64;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
     g_lumFakeAppVt[10]=(unsigned long)&lumFakeAt;
     g_lumFakeApp[0]=(unsigned long)g_lumFakeAppVt;
     g_lumVtForce[2+g_lumAppSlot]=(unsigned long)&lumFakeAppGet;

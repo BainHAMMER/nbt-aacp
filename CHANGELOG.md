@@ -229,6 +229,15 @@ switched on.
 
 ### The changes one by one, newest first
 
+- **Start-up after switching off in CarPlay (logisk, PR 113; car-tested on an F31 NBT_B13185A):** iDrive reopened our
+  page as its last screen before the plugin had it and fell back to Settings > Control display. The plugin now makes
+  iDrive store home as its last screen (a hook on its last-screen save, found at run time), presses MENU at the
+  switch-off, and sends MENU once at the next start as the fallback. Show requests wait while the key is off (a phone
+  that connects after unlocking comes to the front after START), and "Open when connected" waits for the first picture,
+  so the status pages no longer flash up. The last-screen lines go to `lum.log` in the package. `build_all.py
+  --install --port` for head units with SSH on another port. Other cars: the hook attaches where iDrive's save is found
+  the same way; not tested on other builds.
+
 - **Waze's turn card off the iPhone's second screen (host, not driven):** Waze gives CarPlay's route guidance nothing
   but its name. With "Show Waze arrows from the CarPlay picture" nbt_carplay declares CarPlay's instrument-cluster screen
   in /info (stream 111, 1280 x 200, 292 x 46 mm, the turn card alone: `maps:/car/instrumentcluster/instructioncard`),
