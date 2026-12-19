@@ -105,6 +105,10 @@ int main(void)
     check("ring exit 2 to the right", 29, 90, NONE, "type", "34");
     check("ring exit 2 to the right: angle", 29, 90, NONE, "angle", "90");
     check("ring exit 2 to the right: other roads", 29, 90, NONE, "exits", "270,90");
+    check("ring exit 2 to the right: its number", 29, 90, NONE, "exitno", "2");
+    check("ring exit 19: its number", 46, 90, NONE, "exitno", "19");
+    check("a roundabout without an exit (type 6): no number", 6, 90, NONE, "exitno", "0");
+    check("a left turn: no number", 1, -90, NONE, "exitno", "0");
     check("left turn", 1, -90, NONE, "type", "7");
     /* off-ramps: Android Auto's off-ramp codes, not its on-ramps 13 / 14 */
     check("highway off-ramp left (22)", 22, NONE, NONE, "type", "21");

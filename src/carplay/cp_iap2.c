@@ -944,7 +944,7 @@ static int nav_type(unsigned t, int angle, int lht)
 
 static void nav_write(void)
 {
-    char buf[512];
+    char buf[640];   /* at most about 490: two roads of 123 bytes, lanes, exits, exitno */
     const int on = GUIDING && g_rg.cur < 64, two = on && g_rg.has_next && g_rg.next < 64;
     /* Do not clobber another source's nav.state (e.g. nbt_decoder's Waze src=screen reader) with status=0
      * when iAP2 itself was not guiding; iOS sends non-guiding 0x5201 updates while Waze runs or starts a route. */
@@ -955,14 +955,16 @@ static void nav_write(void)
     const int ring = type == 34 || type == 32;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
-                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\n",
+                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\nexitno=%d\n",
                            ++g_rg.seq, on, type,
                            !on ? 0 : type == 32 ? 180 + g_man[g_rg.cur].angle : 180 - g_man[g_rg.cur].angle, ring, g_rg.dist,
                            g_rg.dist_text, g_rg.unit, on ? g_man[g_rg.cur].road : "",
                            two ? nav_type((unsigned)g_man[g_rg.next].type, g_man[g_rg.next].angle, g_man[g_rg.next].lht) : -1,
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
-                           ring ? g_man[g_rg.cur].exits : "");
+                           ring ? g_man[g_rg.cur].exits : "",
+                           /* the ring's exit counted from the way in: the iPhone's types 28..46 are exits 1..19 */
+                           on && g_man[g_rg.cur].type >= 28 && g_man[g_rg.cur].type <= 46 ? g_man[g_rg.cur].type - 27 : 0);
     static int logged = -1;   /* the manoeuvre the cluster gets, when it changes (discussion 40: wrong arrows on close
                                * turns); no road names */
     if (on && (int)(g_rg.cur << 8 | (unsigned)g_man[g_rg.cur].type) != logged) {
@@ -973,7 +975,7 @@ static void nav_write(void)
     const int fd = open(NAV_STATE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
         return;
-    if (write(fd, buf, (size_t)m) == m)
+    if (m > 0 && m < (int)sizeof(buf) && write(fd, buf, (size_t)m) == m)
         rename(NAV_STATE ".tmp", NAV_STATE);
     close(fd);
     g_rg.written = ms_now();

@@ -295,12 +295,66 @@ static void test_sli_track(void)
     check("track: clears after 9 s", g_sli.limit == 0);
 }
 
+/* Waze's speeding pulse (sli_read_pulse): a filled red disc with the new limit in white, no ring, about 2 s after the
+ * limit drops under the speed. Drawn here as Waze's: the digits white where the glyph's ink is, red elsewhere. */
+static int run_pulse(int cx, int cy, int r, const char* text, int dw, int dh, int gap, int fade)
+{
+    const int w = 1280, h = 480;
+    static const uint8_t kRed[3] = { 225, 30, 35 }, kBg[3] = { 26, 35, 50 };
+    uint8_t* rgb = (uint8_t*)malloc((size_t)w * (size_t)h * 3);
+    uint8_t* ink = (uint8_t*)malloc((size_t)w * (size_t)h * 3);
+    struct yuv_frame f = frame_alloc(w, h);
+    for (int i = 0; i < w * h; ++i) {
+        rgb[i * 3] = kBg[0]; rgb[i * 3 + 1] = kBg[1]; rgb[i * 3 + 2] = kBg[2];
+        ink[i * 3] = ink[i * 3 + 1] = ink[i * 3 + 2] = 250;
+    }
+    const int n = (int)strlen(text), total_w = n * dw + (n - 1) * gap;
+    for (int i = 0, x = cx - total_w / 2; i < n; ++i, x += dw + gap)
+        draw_glyph(ink, w, h, 0, text[i] - '0', x, cy - dh / 2, dw, dh);
+    for (int y = cy - r; y <= cy + r; ++y)
+        for (int x = cx - r; x <= cx + r; ++x) {
+            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r)
+                continue;
+            uint8_t* p = rgb + ((size_t)y * w + x) * 3;
+            const int digit = ink[((size_t)y * w + x) * 3] < 128;   /* the glyph's dark ink: Waze's white digit */
+            for (int c = 0; c < 3; ++c) {
+                const int v = digit ? 250 : kRed[c];
+                p[c] = (uint8_t)(fade ? (v + kBg[c]) / 2 : v);   /* fade: half see-through over the dark map */
+            }
+        }
+    rgb_to_yuv420(rgb, &f);
+    int alert = 0;
+    const int sp = sli_analyze_yuv_aspect(f.y, f.w, f.u, f.v, f.w / 2, f.w, f.h, 256, &alert);
+    frame_free(&f);
+    free(ink);
+    free(rgb);
+    return sp;
+}
+
+static void test_pulse(void)
+{
+    static const int kSpeeds[] = { 30, 50, 60, 70, 80, 90, 100, 130 };
+    for (size_t i = 0; i < sizeof(kSpeeds) / sizeof(kSpeeds[0]); ++i) {
+        char txt[8], label[64];
+        snprintf(txt, sizeof(txt), "%d", kSpeeds[i]);
+        const int three = kSpeeds[i] >= 100;
+        snprintf(label, sizeof(label), "pulse %d, big", kSpeeds[i]);
+        check(label, run_pulse(1100, 200, 60, txt, three ? 22 : 26, 50, 4, 0) == kSpeeds[i]);
+        snprintf(label, sizeof(label), "pulse %d, small", kSpeeds[i]);
+        check(label, run_pulse(1180, 90, 24, txt, three ? 9 : 11, 22, 2, 0) == kSpeeds[i]);
+        snprintf(label, sizeof(label), "pulse %d, dimmed (half see-through)", kSpeeds[i]);
+        check(label, run_pulse(1100, 200, 60, txt, three ? 22 : 26, 50, 4, 1) == kSpeeds[i]);
+    }
+    check("pulse: a red disc without digits not read", run_pulse(1100, 200, 60, "", 0, 0, 0, 0) == 0);
+}
+
 int main(void)
 {
     test_waze_condensed();
     test_wide_and_halo_and_split800();
     test_negatives();
     test_sli_track();
+    test_pulse();
     printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;
 }

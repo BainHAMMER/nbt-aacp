@@ -45,6 +45,8 @@ switched on.
 - 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
 - Route Simulation: a right click on the map picks where the drive starts (again: clears it); a left click is still
   the destination: host (the page's script checked, not tried in a browser).
+- Waze's speeding pulse (the new limit as a big red disc for 2 to 3 s) is read as the speed sign, so a lower limit
+  counts at once: host (drawn discs 49 and 120 px high, 30 to 130).
 - A roundabout's exit number in BMW's pictures (6WA): beside the far view's small roundabout, in the middle of the near
   view's ring; from Android Auto's maneuver and the iPhone's route guidance: host (drawn from BMW's files on a PC).
 - A street line of several streets joined with " • " shows the first (`nav-street-segment` picks another).

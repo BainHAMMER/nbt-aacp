@@ -559,6 +559,168 @@ static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, c
     return (amber >= 48 && amber <= 240) ? 1 : 0;
 }
 
+/* Waze's speeding pulse (CarPlay, car 2026-12-18): for 2..3 s after the limit drops under the speed, the sign grows over
+ * the speed gauge as a filled red disc with the new limit in white, then shrinks back into the usual sign. Read here so
+ * the new limit counts at once: a disc of red with white only for its digits, 36..200 px high, about as wide; frames
+ * of the cross-fade (the old sign, the new one and the gauge see-through) are no pure red and white, and give 0.
+ * Its digits go into a patch inverted to the usual sign's (dark on white) for sli_classify_digit. */
+#define SLI_RED(X, Y) sli_is_red(yp[(Y) * ystride + (X)], up[((Y) >> 1) * uvstride + ((X) >> 1)], vp[((Y) >> 1) * uvstride + ((X) >> 1)])
+#define SLI_WHITE(X, Y) sli_is_white(yp[(Y) * ystride + (X)], up[((Y) >> 1) * uvstride + ((X) >> 1)], vp[((Y) >> 1) * uvstride + ((X) >> 1)])
+static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride, int w, int h,
+                          int x_aspect_q8, int* out_conf)
+{
+    /* the window the disc is filled in: from the red pixel found first (within 3 px of the disc's top, the scan's row
+     * step, and up to 0.25 r off its middle there) 132 px to each side and 208 down, so a disc 200 high and as wide
+     * fits (a window centred on that pixel, 105 down, cut every disc over about 105 high: drawn discs, host test) */
+    enum { WX = 264, WY = 216, WUP = 8 };
+    static uint8_t patch[WX * WY], seen[WX * WY];
+    static int q[WX * WY];   /* positions up to 57 024: an int (a short wrapped past 32 767) */
+    int done[32][4], ndone = 0;
+    for (int y = 6; y < h - 40; y += 3)
+        for (int x = 8; x < w - 8; x += 4) {
+            if (!SLI_RED(x, y) || SLI_RED(x, y - 3))
+                continue;
+            int skip = 0, run = 0;   /* a disc's top: red at least 12 px down (map lines and pins are thinner) */
+            while (run < 12 && y + run < h && SLI_RED(x, y + run))
+                ++run;
+            if (run < 12)
+                continue;
+            for (int k = 0; k < ndone && !skip; ++k)
+                skip = x >= done[k][0] && x <= done[k][2] && y >= done[k][1] && y <= done[k][3];
+            if (skip)
+                continue;
+            /* the disc: the red connected to this pixel (4-neighbours, its digits holes in it), in the window */
+            const int wx0 = x - WX / 2 < 0 ? 0 : x - WX / 2, wy0 = y - WUP < 0 ? 0 : y - WUP;
+            const int ww_ = wx0 + WX > w ? w - wx0 : WX, wh_ = wy0 + WY > h ? h - wy0 : WY;
+            memset(seen, 0, sizeof(seen));
+            int n = 0, head = 0, area = 0, bx0 = x, bx1 = x, by0 = y, by1 = y, open = 0;
+            seen[(y - wy0) * WX + (x - wx0)] = 1;
+            q[n++] = (y - wy0) * WX + (x - wx0);
+            while (head < n) {
+                const int pq = q[head++], qx = pq % WX, qy = pq / WX, ax = wx0 + qx, ay = wy0 + qy;
+                ++area;
+                if (ax < bx0) bx0 = ax;
+                if (ax > bx1) bx1 = ax;
+                if (ay < by0) by0 = ay;
+                if (ay > by1) by1 = ay;
+                static const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+                for (int d = 0; d < 4; ++d) {
+                    const int nx = qx + dx[d], ny = qy + dy[d];
+                    if (nx < 0 || ny < 0 || nx >= ww_ || ny >= wh_) {
+                        open = 1;   /* at the window's edge: bigger than a disc, or off the picture */
+                        continue;
+                    }
+                    if (seen[ny * WX + nx] || !SLI_RED(wx0 + nx, wy0 + ny))
+                        continue;
+                    seen[ny * WX + nx] = 1;
+                    q[n++] = ny * WX + nx;
+                }
+            }
+            if (ndone < 32) {
+                done[ndone][0] = bx0;
+                done[ndone][1] = by0;
+                done[ndone][2] = bx1;
+                done[ndone][3] = by1;
+                ++ndone;
+            }
+            const int hh = by1 - by0 + 1, ww = bx1 - bx0 + 1, exp_w = hh * 256 / x_aspect_q8;
+#ifdef SLI_TRACE
+            fprintf(stderr, "pulse: red from %d,%d: box %d..%d x %d..%d area %d%s\n", x, y, bx0, bx1, by0, by1, area,
+                    open ? " open" : "");
+#endif
+            /* a disc 36..200 high, as wide, red over most of it (its digits are holes: 0.45..0.85 of the circle's area) */
+            if (open || hh < 36 || hh > 200 || abs(ww - exp_w) * 6 > exp_w ||
+                area * 400 < ww * hh * 314 * 45 / 100 || area * 400 > ww * hh * 314 * 90 / 100)
+                continue;
+            const int cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2, r = hh / 2;
+            /* pure: inside 0.9 r every pixel red or white (the cross-fade's mix is neither) */
+            int red = 0, wh = 0, other = 0;
+            for (int yy = cy - r * 9 / 10; yy <= cy + r * 9 / 10; yy += 2)
+                for (int xx = cx - ww * 9 / 20; xx <= cx + ww * 9 / 20; xx += 2) {
+                    const int ddx = (xx - cx) * 2 * r / ww, ddy = yy - cy;
+                    if (ddx * ddx + ddy * ddy > r * r * 81 / 100)
+                        continue;
+                    if (SLI_RED(xx, yy)) ++red;
+                    else if (SLI_WHITE(xx, yy)) ++wh;
+                    else ++other;
+                }
+#ifdef SLI_TRACE
+            fprintf(stderr, "pulse:   red %d white %d other %d\n", red, wh, other);
+#endif
+            /* 1 in 10 neither: a small disc's digits have antialiased edges, and 4:2:0 chroma mixes red into them (6 % at
+             * 49 px high, drawn: host test); the cross-fade mixes far more */
+            if (other * 10 > red + wh + other || red < wh * 2 || wh * 30 < red)
+                continue;
+            /* the digits: white inside the disc's red (|dx| < 0.72 r, |dy| < 0.6 r), inverted into the patch */
+            const int px0 = bx0, py0 = by0, pw = ww, ph = hh;
+            for (int yy = 0; yy < ph; ++yy)
+                for (int xx = 0; xx < pw; ++xx)
+                    patch[yy * pw + xx] = SLI_WHITE(px0 + xx, py0 + yy) && abs(py0 + yy - cy) * 10 < r * 6 &&
+                                                  abs(px0 + xx - cx) * 100 * 2 < ww * 72
+                                              ? 0 : 255;
+            int dbx0[3], dbx1[3], dby0[3], dby1[3], nbox = 0, in = 0, start = 0;
+            for (int xx = 0; xx <= pw && nbox <= 3; ++xx) {
+                int on = 0;
+                for (int yy = 0; xx < pw && yy < ph && !on; ++yy)
+                    on = patch[yy * pw + xx] == 0;
+                if (on && !in) {
+                    start = xx;
+                    in = 1;
+                } else if (!on && in) {
+                    in = 0;
+                    if (nbox == 3) {
+                        nbox = 4;
+                        break;
+                    }
+                    dbx0[nbox] = start;
+                    dbx1[nbox] = xx - 1;
+                    dby0[nbox] = ph;
+                    dby1[nbox] = -1;
+                    for (int yy = 0; yy < ph; ++yy)
+                        for (int k = start; k < xx; ++k)
+                            if (!patch[yy * pw + k]) {
+                                if (yy < dby0[nbox]) dby0[nbox] = yy;
+                                if (yy > dby1[nbox]) dby1[nbox] = yy;
+                            }
+                    ++nbox;
+                }
+            }
+#ifdef SLI_TRACE
+            fprintf(stderr, "pulse:   %d digits\n", nbox);
+#endif
+            if (nbox < 1 || nbox > 3)
+                continue;
+            int value = 0, sum = 0, prev = 0;
+            for (int k = 0; k < nbox && value >= 0; ++k) {
+                int d = 0;
+                if (dby1[k] - dby0[k] + 1 < r / 3) {
+                    value = -1;
+                    break;
+                }
+                const int sc = sli_classify_digit(patch, pw, pw, ph, dbx0[k], dby0[k], dbx1[k], dby1[k], 255, 0,
+                                                  x_aspect_q8, k, nbox, prev, &d);
+#ifdef SLI_TRACE
+                fprintf(stderr, "pulse:   digit %d box %d..%d x %d..%d of %dx%d -> %d (score %d)\n", k, dbx0[k], dbx1[k],
+                        dby0[k], dby1[k], pw, ph, d, sc);
+#endif
+                if (sc <= 0) {
+                    value = -1;
+                    break;
+                }
+                value = value * 10 + d;
+                prev = d;
+                sum += sc;
+            }
+            if (value > 0 && sli_is_valid_speed(value)) {
+                *out_conf = sum / nbox;
+                return value;
+            }
+        }
+    return 0;
+}
+#undef SLI_RED
+#undef SLI_WHITE
+
 /* Analyze a YUV 4:2:0 frame with explicit horizontal pixel aspect ratio x_aspect_q8 (256 = 1:1 square pixels,
  * as on all CarPlay resolutions including 1280x480 and 800x480 split800; 410 = 1.6x anamorphic Android Auto) */
 static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
@@ -704,6 +866,10 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
                 best_ry = ry;
             }
         }
+    }
+    if (!best_speed) {   /* none of the usual sign: Waze's speeding pulse */
+        int conf = 0;
+        best_speed = sli_read_pulse(yp, ystride, up, vp, uvstride, w, act_h, x_aspect_q8, &conf);
     }
     *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry);
     return best_speed;
