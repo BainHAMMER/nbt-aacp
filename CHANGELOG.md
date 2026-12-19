@@ -146,6 +146,10 @@ switched on.
   nothing comes for 15 s.
 - CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
   plug-in): car, once (first picture 9.1 s after the head unit was ready).
+- After a failed CarPlay run the iPhone is reset over USB and tried again, later each time, 6 runs in all, instead of
+  being left alone after 3: not driven.
+- Wired CarPlay when the iPhone runs at full speed (12 Mbit/s): no more lost multiplexor and NCM data, which ended
+  sessions at the TLS or lockdown step: host.
 - Advanced > "Charge iPhone with 500 mA (if CarPlay keeps reconnecting)", for iPhones that leave USB right after
   the 1000 mA offer: car, on one F10.
 - The authentication chip's certificate is read when the iPhone asks, and a signature that BMW's iPod driver got in
@@ -171,42 +175,47 @@ switched on.
 
 ### The changes one by one, newest first
 
-- **A roundabout's exit number in BMW's pictures (host, 6WA):** nav.state gets `exitno=` (Waze's number in its ring;
-  Android Auto's maneuver exit_number and its older turn event's turn_number); a 6WA with BMW's shapes draws it in white
+- **Waze's turn card off the iPhone's second screen (host, not driven):** Waze gives CarPlay's route guidance nothing
+  but its name. With "Show Waze arrows from the CarPlay picture" nbt_carplay declares CarPlay's instrument-cluster screen
+  in /info (stream 111, 1280 x 200, 292 x 46 mm, the turn card alone: `maps:/car/instrumentcluster/instructioncard`),
+  decodes it on the CPU (FFmpeg 2.8, linked into nbt_carplay), reads each changed picture against templates recorded
+  off Waze's card (`cp_alt_card.h`, `cp_alt_tpl.h` from `scripts/alt_card_templates.py`; unseen letters from Inter
+  4.1, SIL OFL) and writes it into nav.state once it stood 300 ms (`cp_alt.c`, `cp_alt_pub.h`), never over the
+  iPhone's own route guidance. Recorded through ChairPlay (local, not committed): 2929 pictures, 530 cards reviewed,
+  all read right, 0.7 ms a picture on a PC, 62 % of the pictures not read again; 49 streets and 54 rings drawn with
+  the iPhone's font. The main picture is read for the speed sign alone, while Waze guides, a key frame each 2 s.
+- **A roundabout's exit number in BMW's pictures (host, 6WA):** nav.state gets `exitno=` (the AltScreen card's ring;
+  Android Auto's maneuver exit_number and its older turn event's turn_number; the iPhone's exits 1..19); a 6WA with BMW's shapes draws it in white
   stroke digits (the speed sign's) right of the far view's small roundabout symbol, and centred in the near view's ring
-  (`gv::exitNumberAt`), on roundabouts only. CarPlay's own maneuvers carry no number: nothing there. The 6WB is not
-  done.
-- **Waze's lanes (host, recorded drives):** `nbt_waze_lanes.h` reads the lane row under Waze's card (full screen in
-  the card below the street, on the Dashboard the strip under the panel): the ticks between lanes split the row, a lane
-  is taken when drawn at full contrast, each arrow matched against Waze's arrows as recorded (no font). Anything unsure
-  gives no lanes. nav.state's `lanes=` feeds BMW's lane row. On 250 labelled pictures of every view: all exact; over the
-  recordings every 12th frame, 2 931 rows read, none wrong; about 0.2 ms a read on a PC. Shapes never seen (sharp
-  turns, a right U-turn) read as none.
-- **The street reader's glyphs no longer come from Apple's font:** each glyph and accent Waze showed in the recordings
-  is its own average as recorded (`scripts/sn_street_glyphs_waze.json`: 39 glyphs, 3 accents, from about 110 000
-  harvested), the rest are rendered from Inter Bold (SIL Open Font License) at 27 px, the size nearest Waze's text; the
-  spacing is Waze's as measured between neighbours (75 000 pairs). The ten recorded drives read the same as before
-  (21 761 frames with a street, 50 names, 1 wrong frame), and both car pictures. A wide glyph that may be two touching
-  ones ("ro" as m) is also tried split. The synthetic test (lines drawn from the table itself) is down to 177 of 200
-  exact, 3 wrong ("I-95" as "l-95": I and l differ by a pixel; one under the heaviest blur).
-- **Waze's card read whole: the street, on the Dashboard too (host, ten recorded drives):** the turn card is found
-  first (`nbt_waze_card.h`): full screen Waze's black card, on the CarPlay Dashboard its panel at x 786..1262,
-  y 34..215 on a blurred wallpaper of any colour. It is copied out as white on black against each row's own
-  background, and the readers work on that copy alone (the map's lines and the panel's shade no longer reach them).
-  The street is read from it (`nbt_sn_street.h`: glyph patterns with Romanian diacritics, a name on two lines
-  joined), " • " between two streets by its shape; a line cut off at the card's
-  edge or starting mid-word (a card sliding or fading) is not shown. `sn_result.road` goes to `nav.state`'s street;
-  nbt_cluster shows the first of the streets Waze joins with " • ", or the one `nav-street-segment` names
-  (`ctext::segment`). Waze's own distance digits (recorded, 12 700 of them) join the fonts' (the Dashboard's 5 matched
-  none); a "1" may stand farther from its neighbour ("150" lost its 1). The roundabout ring: its icon on a card is all
-  left of the distance (the ring fades to a grey the threshold cut into arcs), and its number is read with Waze's thin
-  ring digits as recorded (1, 2, 3; a 3 was read as a way back, an arc as a 7). The speed sign's pulse (Waze shows
-  the new limit as a big red disc with white digits for 2 to 3 s, while the small sign still shows the old one) is
-  read (`sli_read_pulse`). Validated with ChairPlay on a PC: an iPhone given an OSRM route as its CarPlay position,
-  Waze recorded in every view (full screen light and dark map, Dashboard light and dark, two wallpapers): of 23 905
-  frames read, 21 761 with a street, 1 wrong (a frame of a name re-wrapping); the reading costs as before or less
-  (1.3 to 2 ms a frame on the PC, at the 99th percentile 2.2 to 3.4 ms, was up to 9.7). BMW's pictures drawn for each
-  reading match Waze's arrows (26 manoeuvres full screen, 19 on the Dashboard).
+  (`gv::exitNumberAt`), on roundabouts only. The 6WB is not done.
+- **CarPlay tries again after a failed run, with a USB reset (not driven):** after a run that failed, the next
+  nbt_carplay found the iPhone still in its CarPlay configuration; its multiplexor answered but lockdown did not (`tcp:
+  port 62078 did not answer`, all 4 second runs of 2026-12-17), and after 3 short runs in about 50 s native_service left
+  the iPhone alone until it was unplugged. Now each run that ends within 60 s is followed by a USB reset of the iPhone
+  (`oneplus_native --reset`, as for Android phones since 2026-11-12: it comes back fresh, and the car tries high speed
+  again) and a wait of 2, 4, 8, 16, then 30 s. The 6th early end in a row still leaves it alone until it is unplugged
+  (about 3 minutes in all); unplugging gives all tries again. native.log: `[native] nbt_carplay ended early (1 of 6):
+  USB reset of the iPhone (bus B device D), again in 2 s`, the reset's own output in `reset.log`
+  (`nbt_native_service.c`).
+- **The multiplexor's TCP takes only the next bytes (host-tested, not driven):** `tcp_poll()` took every payload
+  whatever its sequence number, so a piece lost on the USB link (see the entry below) or a repeated one went into the
+  lockdown / TLS stream unnoticed and the handshake only timed out. Now only what follows what came so far is taken; a
+  repeat (or the part of a segment that was had already) is dropped, a segment after a gap too, and the last
+  acknowledgement goes out again. The log says so, 3 times each per connection: `tcp 62078: N bytes that start M bytes
+  after the next one expected (lost on the way): dropped`, `tcp 62078: N bytes that had come already: dropped`
+  (`cp_lockdown.c`, `tcp_new_part` in `cp_lockdown.h`, `test_tcpseq_host.c`).
+- **Wired CarPlay on a full-speed USB link (host-tested, not driven):** in 7 captures of 2026-12-17 every session that got as
+  far as "mux: version 2" ended with `tls: handshake: -0x6800 SSL - The operation timed out` or `lockdown: answer of N
+  bytes not read`. In all of them the iPhone had failed to start at high speed (`EHCI - Error on Control Transfer`,
+  `Get device descriptor failed 5`) and ran on the full-speed companion controller (slog `bus 1 ... speed 0`, 64-byte
+  packets). There io-usb lost the start of the iPhone's next transfer after a short one (`udi__async_cbf: invalid urb
+  ... (path 1, ...)`: 327 of 328 such lines on that bus; TLS timed out 8 s and lockdown 10 s after an ep 133 line, their
+  waits; each `ncm: N bytes outside a block skipped` came in the same second as an ep 136 one). Most likely a read of
+  16384 / 18432 bytes is several OHCI transfer descriptors and those after a short packet take the next data. On a
+  full-speed link a read now asks for 4096 bytes at most (one descriptor); the multiplexor and NCM put their frames
+  together as before. The log says `usb: interface N is on a full-speed link ...`, and a transfer that does not end
+  complete is logged (`usb: pipe 85: a transfer ended with status ...`, 5 times per pipe). High speed is unchanged. Why
+  the iPhone does not get high speed there is not known (`cp_usb.c`, `cp_usb.h`, `test_usb_host.c`).
 - **Route Simulation in the web page (host):** a tab of `nbt_remote` with an OpenStreetMap map (Leaflet 1.9.4): click
   the destination, the browser asks OSRM for the route and makes the drive as `scripts/fake_drive.py` does (the same
   points: compared on one route), from the simulated position while a drive is there, else the car's. Start sends it in
