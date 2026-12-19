@@ -322,8 +322,9 @@ static int sn_fill(int bx, int by, int w, int h, int seed, int lim, uint16_t v, 
 }
 
 /* the holes of the icon's box: not ink at lim and not reached from the box's border; how many are more than a speck,
- * the biggest (its box) and the second biggest */
-static void sn_holes(int x0, int y0, int w, int h, int lim, int* holes, int* most, int* second, int hole[4])
+ * the biggest (its box) and the second biggest. at: only the holes whose box touches this one (in the box's own
+ * coordinates); 0: all */
+static void sn_holes(int x0, int y0, int w, int h, int lim, const int* at, int* holes, int* most, int* second, int hole[4])
 {
     const int size = w > h ? w : h;
     int bb[4];
@@ -337,6 +338,8 @@ static void sn_holes(int x0, int y0, int w, int h, int lim, int* holes, int* mos
         if (sn.mark[i] || SN_CON(x0 + i % w, y0 + i / w) >= lim)
             continue;
         const int n = sn_fill(x0, y0, w, h, i, lim, 2, bb);
+        if (at && (bb[0] > at[2] || bb[2] < at[0] || bb[1] > at[3] || bb[3] < at[1]))
+            continue;
         *holes += n * 50 >= size;   /* not a speck */
         if (n > *most) {
             *second = *most;
@@ -368,23 +371,25 @@ static int sn_icon(int x0, int y0, int x1, int y1, int xmax, struct sn_result* r
 #define SN_BRIGHT(i) (SN_CON(x0 + (i) % w, y0 + (i) / w) >= strong)
     for (int i = 0; i < w * h; ++i)
         bright += SN_BRIGHT(i);
-    sn_holes(x0, y0, w, h, weak, &holes, &most, &second, hole);   /* for a flag: the icon's own box, at 30 % */
+    sn_holes(x0, y0, w, h, weak, 0, &holes, &most, &second, hole);   /* for a flag: the icon's own box, at 30 % */
     /* A roundabout's ring (car 2026-12-18, Waze): half of it dim grey (the part not driven, about 15 % of the white),
      * which may lie just outside the icon's box, built from the white part (the same picture read right one frame,
      * as a straight arrow the next); or, with the exit's number in it, a thick ring fading from white to dim grey,
      * up to twice as big as the icon's box, built from its brightest part. So the ring is looked for in a box twice the
      * icon's size bigger each way (to the right only up to the distance), at 30 % and then at 10 % of the strongest
-     * contrast, against the colour most common in that box (the card's: the region's may be the map's grey, against
-     * which the card's black inside the ring was ink). Only the ring: at 10 % the soft edges of a plain arrow close a
-     * dozen specks, which counted as holes made it a flag */
+     * contrast, against the colour most common in the icon's own box (the card's: the region's may be the map's grey,
+     * against which the card's black inside the ring was ink, and so is the bigger box's on a light map). Only the
+     * ring: at 10 % the soft edges of a plain arrow close a dozen specks, which counted as holes made it a flag. And
+     * only a hole at the icon, whose white part is the ring's: in that bigger box Waze's bookmark button above the
+     * card was a ring too (F10 2026-12-14: "right, 20 m" under the map buttons read as a roundabout) */
     const int rx0 = x0 - 2 * size > 0 ? x0 - 2 * size : 0, rx1 = x1 + 2 * size < xmax ? x1 + 2 * size : xmax,
               ry0 = y0 - 2 * size > 0 ? y0 - 2 * size : 0, ry1 = y1 + 2 * size < sn.h - 1 ? y1 + 2 * size : sn.h - 1;
     int ring = 0, rhole[4] = {0};
     if (rx1 >= x1) {
         const int bg = sn.bg;
         int hist[16] = {0}, b = 0, rpeak = 0;
-        for (int y = ry0; y <= ry1; y += 2)
-            for (int x = rx0; x <= rx1; x += 2)
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
                 ++hist[sn.px[y * sn.stride + x] >> 4];
         for (int i = 1; i < 16; ++i)
             if (hist[i] > hist[b])
@@ -396,8 +401,9 @@ static int sn_icon(int x0, int y0, int x1, int y1, int xmax, struct sn_result* r
                     rpeak = SN_CON(x, y);
         for (int pass = 0; pass < 2 && !ring; ++pass) {
             const int lim = pass ? (rpeak / 10 > 8 ? rpeak / 10 : 8) : rpeak * 3 / 10;
+            const int at[4] = {x0 - rx0, y0 - ry0, x1 - rx0, y1 - ry0};
             int rh, rm, rs;
-            sn_holes(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1, lim, &rh, &rm, &rs, rhole);
+            sn_holes(rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1, lim, at, &rh, &rm, &rs, rhole);
             ring = sn_ring(rm, rs, rhole, size);
         }
         sn.bg = bg;

@@ -837,8 +837,10 @@ void gvDraw(unsigned inst, const gv::Items& v) {
         // a 6WA draws filled polygons only (car 2026-12-18: a roundabout's big symbol showed its fills alone, its
         // circles as small squares, none of its lines; the far view, fills only, was whole): a line as one band a
         // segment, half its width longer at each end so the joints are covered, a circle as a filled polygon, both in
-        // the fill colour of BMW's RGBA (for its four colours the same number as the line's)
-        if (g_6wa && (it.kind == gv::kStroke || it.kind == gv::kCircle) && !it.p.empty()) {
+        // the fill colour of BMW's RGBA (for its four colours the same number as the line's). The circle only where
+        // that was seen, the plain layout: in the colour layout's pair BMW's own navigation sends the one-point line
+        // (an F10's trace, discussion 40: 219 [0004][08], 21D [0004][0004] 02 01 [0058][000B])
+        if (g_6wa && (it.kind == gv::kStroke || (it.kind == gv::kCircle && g_wide6wa)) && !it.p.empty()) {
             gvSet(inst, 2, 0x219, 0); gvSet(inst, 0, 0x21B, gv::fillIndex(it.rgba));
             if (it.kind == gv::kCircle) {
                 const double r = it.size / 2.0;
@@ -916,7 +918,11 @@ gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned 
 void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
     const gv::Items v = gvNearItems(d, type, outDir, d3);
     gv::Items icon, arrow;
-    for (size_t i = 0; i < v.size(); ++i) (gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
+    // a plain turn's big symbol is the far view's, made for one area: all of it the guiding icon's, in its order. Split
+    // by colour, the HUD's sharp turn lost the two shapes in the background's colour that cut its disc to a hook (they
+    // stayed in the icon's area, the disc went to the arrow's), and a HUD draws a circle of the arrow's area white
+    const bool turn = !d.graphic && type == 13;
+    for (size_t i = 0; i < v.size(); ++i) (!turn && gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
     visible(kDraw, false); gvDraw(kDraw, icon); visible(kDraw, true);
     visible(kGvArrow, false);
     if (arrow.empty()) clearInst(kGvArrow);
