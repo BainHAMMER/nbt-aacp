@@ -77,7 +77,7 @@
 #include "update.hpp"
 
 // the page's features: default_navs_<f>.html, default_tabs_<f>.html, static/<f>.js, lang/<language>/<f>.json
-const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", "route_6D2A94F17C3B", 0 };
+const char* const kFeatures[] = { "idrive_4C1B7E52A9D3", "stats_8A2F51C07E64", "terminal_B37D90E4126F", "files_05E9C8A1D73B", "menu_7C2E90B5D416", "route_6D2A94F17C3B", "cluster_9E3B6A51C2D8", 0 };
 #define WEBUI "webui_EEA35724E237"
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define APP_NAME "iDrive"
@@ -1750,6 +1750,92 @@ void routeState(Conn* c) {
     wsSend(c, "route_state", out);
 }
 
+// ---- Cluster (default_tabs_cluster_*.html): nbt_cluster's demo and a plain 6WA's layout, tried from the page ----------
+// The demo goes into RAM (gone after a restart): our scenes, or exactly what the page sets; none, the phone's guidance.
+// The layout is kept in the package folder (cluster-6wa-tune), removed by "Revert to defaults"; nbt_cluster writes the
+// values it uses into CLUSTER_LAYOUT, so the page shows those (its defaults are nbt_cluster's own). nbt_cluster reads
+// both every 100 ms while the demo is on, else every 2 s.
+#define CLUSTER_DEMO RAM3 "nbt-cluster-demo"
+#define CLUSTER_LAYOUT RAM3 "nbt-cluster-layout"
+#define CLUSTER_TUNE RT_DIR "/cluster-6wa-tune"
+// a file of key=value lines as a JSON object of strings
+Str keyValues(const Str& text) {
+    Str out = "{";
+    for (size_t i = 0; i < text.size();) {
+        size_t e = text.find('\n', i);
+        if (e == Str::npos) e = text.size();
+        const Str line = text.substr(i, e - i);
+        i = e + 1;
+        const size_t q = line.find('=');
+        if (q == Str::npos || q == 0) continue;
+        if (out.size() > 1) out += ",";
+        out += web::Json::quote(line.substr(0, q)) + ":" + web::Json::quote(line.substr(q + 1));
+    }
+    return out + "}";
+}
+void clusterState(Conn* c) {
+    Str demo, layout;
+    readFile(CLUSTER_DEMO, &demo);
+    readFile(CLUSTER_LAYOUT, &layout);
+    wsSend(c, "cluster_state", "{\"demo\":" + keyValues(demo) + ",\"layout\":" + keyValues(layout) + "}");
+}
+// a number from the page within its bounds, as text
+Str clamped(const Str& v, double lo, double hi) {
+    double x = atof(v.c_str());
+    if (x < lo) x = lo;
+    if (x > hi) x = hi;
+    char b[32];
+    snprintf(b, sizeof(b), "%ld", (long)(x < 0 ? x - 0.5 : x + 0.5));
+    return b;
+}
+// one line of text from the page: no line breaks, at most n bytes (cut at a whole UTF-8 character)
+Str oneLine(Str v, size_t n) {
+    for (size_t i = 0; i < v.size(); ++i) if (v[i] == '\n' || v[i] == '\r') v[i] = ' ';
+    if (v.size() > n) {
+        v.resize(n);
+        while (!v.empty() && ((unsigned char)v[v.size() - 1] & 0xC0) == 0x80) v.resize(v.size() - 1);
+        if (!v.empty() && ((unsigned char)v[v.size() - 1] & 0x80)) v.resize(v.size() - 1);
+    }
+    return v;
+}
+void clusterDemo(const Map& a) {
+    const Map::const_iterator mode = a.find("mode");
+    const Str file = CLUSTER_DEMO;
+    if (mode == a.end() || (mode->second != "demo" && mode->second != "manual")) {
+        unlink(file.c_str());
+        say("cluster: demo off");
+        return;
+    }
+    Str out = "mode=" + mode->second + "\n";
+    if (mode->second == "manual") {
+        Str lanes;   // "1o,1h": per lane a shape 1..9 and h (to take) or o, at most 8; anything else left out
+        const Str l = a.count("lanes") ? a.find("lanes")->second : Str();
+        int k = 0;
+        for (size_t i = 0; i + 1 < l.size() && k < 8; ++i)
+            if (l[i] >= '1' && l[i] <= '9' && (l[i + 1] == 'h' || l[i + 1] == 'o')) {
+                lanes += (k++ ? "," : "") + l.substr(i, 2);
+                ++i;
+            }
+        const Str get[] = { "type", "exitno", "speed", "alert", "dist", "street" };
+        Str v[6];
+        for (int i = 0; i < 6; ++i) v[i] = a.count(get[i]) ? a.find(get[i])->second : Str();
+        out += "type=" + clamped(v[0], 0, 46) + "\nexitno=" + clamped(v[1], 0, 19) + "\nspeed=" + clamped(v[2], 0, 300) +
+               "\nalert=" + (v[3] == "1" ? "1" : "0") + "\ndist=" + oneLine(v[4], 16) + "\nstreet=" + oneLine(v[5], 120) +
+               "\nlanes=" + lanes + "\n";
+    }
+    if (!writeFile(file, out)) say("cluster: the demo NOT written");
+}
+void clusterLayout(const Map& a) {
+    Str v[9];
+    const Str key[] = { "dx", "dy", "scale", "sx", "sy", "sr", "ax", "ay", "ar" };
+    for (int i = 0; i < 9; ++i) v[i] = a.count(key[i]) ? a.find(key[i])->second : Str("0");
+    const Str out = "dx=" + clamped(v[0], -150, 150) + " dy=" + clamped(v[1], -100, 100) + " scale=" + clamped(v[2], 30, 150) +
+                    " sign=" + clamped(v[3], -50, 300) + "," + clamped(v[4], -50, 250) + "," + clamped(v[5], 0, 60) +
+                    " alert=" + clamped(v[6], -50, 300) + "," + clamped(v[7], -50, 250) + "," + clamped(v[8], 0, 60) + "\n";
+    if (!writeFile(settings::g_top + Str(CLUSTER_TUNE), out)) say("cluster: the layout NOT written");
+    else say("cluster: layout %s", out.substr(0, out.size() - 1).c_str());
+}
+
 void message(Conn* c, const Str& text) {
     Map m, a;
     if (!web::Json::parse(text, &m) || !web::Json::parse(m["content"], &a)) return;
@@ -1784,6 +1870,15 @@ void message(Conn* c, const Str& text) {
         char b[32];
         snprintf(b, sizeof(b), "%.2f\n", f);
         if (!writeFile(ROUTE_FACTOR, b)) say("route simulation: the factor NOT written");
+    } else if (m["action"] == "cluster_state") {
+        clusterState(c);
+    } else if (m["action"] == "cluster_demo") {
+        clusterDemo(a);
+    } else if (m["action"] == "cluster_layout") {
+        clusterLayout(a);
+    } else if (m["action"] == "cluster_revert") {   // the built-in layout again: nbt_cluster's own values
+        unlink((settings::g_top + Str(CLUSTER_TUNE)).c_str());
+        say("cluster: layout back to the built-in values");
     } else if (m["action"] == "route_stop") {
         unlink(ROUTE_FILE);
         say("route simulation: stopped from the page");

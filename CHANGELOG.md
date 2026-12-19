@@ -42,6 +42,18 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
+  characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
+  are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
+- Roundabouts: our own ring with the exit number in the middle, as Waze shows it, instead of BMW's pictures (their
+  near views looked pixelated in the 6WA); Waze's ring has no exit arm (its number only), Apple Maps' and Android
+  Auto's keep theirs: host.
+- Waze's speed sign on the fast path (decoder.snreadback): read every 500 ms, a new one confirmed after 150 ms (was
+  1000 / 250 ms), each read the whole picture: host.
+- The web page's Cluster tab: a demo of our scenes or exactly what is set (turn, exit number, distance, street, lanes,
+  speed limit, alert), not kept after a restart; and a 6WA's layout (the drawing's move and size, the speed sign's and
+  the alert's place and size), kept until "Revert to defaults" (docs/CLUSTER-GUIDANCE.md): host (the page drawn in a
+  browser), not yet in a car.
 - **Waze's turn card off the iPhone's second screen.** With "Show Waze arrows from the CarPlay picture", nbt_carplay
   gives the iPhone CarPlay's instrument-cluster screen (1280 x 200) with the turn card alone, and reads it: the arrow
   or the roundabout with its number, the distance, the whole street with its Romanian letters, the lanes and the next

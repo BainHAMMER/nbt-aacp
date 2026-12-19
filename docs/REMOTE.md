@@ -199,6 +199,14 @@ kind of list: the page says that it cannot read the file.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > Advanced > Reboot does, and says what the head unit answered.
 
+## Cluster
+
+nbt_cluster's demo and a 6WA's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
+`nbt_remote.cpp`): the phone's guidance, Demo (our scenes) or Manual (exactly the turn, exit number, distance, street,
+lanes, speed limit and alert set on the page, sent as they change), in `/fs/ram3/nbt-cluster-demo`, gone after a restart;
+the layout's sliders, kept in `cluster-6wa-tune` when let go, "Revert to defaults" removes it. The page shows the values
+nbt_cluster says it uses (`/fs/ram3/nbt-cluster-layout`). Details: [CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md).
+
 ## Route Simulation
 
 A drive played back to the iPhone while the car stands, so that Apple Maps, Waze and the cluster's guidance can be tried in the

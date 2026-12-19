@@ -21,8 +21,8 @@
  * breve (ă), a comma under s / t (ș, ț), a point on the baseline.
  *
  * Results as nav.state (cp_iap2.c): Android Auto's maneuver numbers (sn_icon's: 0 straight, 5 / 6 slight, 7 / 8 turn,
- * 11 U-turn, 34 roundabout), the roundabout's angle as Android Auto's (90 right, 180 straight on, 270 left, from its
- * number as a four-way ring's), unit 1 m, 3 km. Pure: no allocation, no I/O; host-tested (test_alt_card_host.c). */
+ * 11 U-turn, 34 roundabout), a roundabout's angle as Android Auto's (90 right, 180 straight on, 270 left) only where
+ * its icon shows the way (a ring with a number has none: its number in exit_no), unit 1 m, 3 km. Pure: no allocation, no I/O; host-tested (test_alt_card_host.c). */
 #ifndef CP_ALT_CARD_H
 #define CP_ALT_CARD_H
 #include <stdint.h>
@@ -390,12 +390,6 @@ static int ac_parse_distance(const char* s, struct ac_result* r)
 
 /* ---- the icon ---- */
 
-/* a roundabout's angle from its exit number (as a four-way ring's: 1 right, 2 straight on, 3 left, 4 back) */
-static int ac_ring_angle(int exit_no)
-{
-    return exit_no == 1 ? 90 : exit_no == 3 ? 270 : exit_no >= 4 ? 360 : 180;
-}
-
 static int ac_label_type(const char* l, struct ac_result* r)
 {
     if (l[0] == 'R') {   /* a roundabout without its number: R180 passed straight on, R90 to the right */
@@ -442,8 +436,8 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
             const int t = ac_match1(ACT_RING, ks[i], 2, &diff);
             r->type = 34;
             r->exit_no = t >= 0 && diff <= AC_MATCH + 18 ? atoi(ac_tpl[t].label) : 0;
-            r->angle = ac_ring_angle(r->exit_no);
-            r->has_angle = 1;
+            r->angle = 0;       /* the ring shows its number, not where the exit lies: no angle (nbt_cluster draws */
+            r->has_angle = 0;   /* its own ring with the number; owner 2026-12-19, until then 1 right, 2 on, 3 left) */
             return 1;
         }
     }
@@ -543,7 +537,8 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
             (diff > AC_MATCH && !(ac_tpl[t].src && diff <= AC_LOOSE && ac.margin >= 15))) {
             if (!started)
                 continue;   /* a sign or a symbol before the street (a road's shield) */
-            lab[ng] = "?";
+            lab[ng] = "";   /* not known (Waze's " \xe2\x80\xa2 " or an arrow between two streets): left out, its place
+                             * still apart from the next letter (owner 2026-12-19: no "?" in the cluster) */
             ++unknown;
         } else {
             lab[ng] = ac_tpl[t].label;
@@ -599,8 +594,20 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
         if (prev_x1 >= 0 && c->x0 - prev_x1 >= 8)
             ac_put(out, &len, sizeof(out), " ");
         const char* acc = ac_accent(lab[g], over[g], under[g]);
-        ac_put(out, &len, sizeof(out), acc ? acc : !strcmp(lab[g], "|") ? "i" : lab[g]);
+        if (len && out[len - 1] == ' ' && !lab[g][0])
+            ;   /* an unknown glyph after a space: nothing */
+        else
+            ac_put(out, &len, sizeof(out), acc ? acc : !strcmp(lab[g], "|") ? "i" : lab[g]);
         prev_x1 = c->x1;
+    }
+    while (len && out[len - 1] == ' ')   /* an unknown glyph last: no space after the street */
+        out[--len] = 0;
+    for (int i = 0, j = 0;; ++i) {   /* two spaces where an unknown glyph stood between them: one */
+        if (out[i] == ' ' && j && out[j - 1] == ' ')
+            continue;
+        out[j++] = out[i];
+        if (!out[i])
+            break;
     }
     if (letters && unknown * 4 <= letters)
         strcpy(r->road, out);

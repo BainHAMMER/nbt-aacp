@@ -48,12 +48,29 @@ Waze joins several streets with " • " ("Bd. Iuliu Maniu • DN7"): the cluster
 `nav-street-segment` in `NbtAndroidAutoRT` holding a number (2, 3, ...) shows that one instead (the last if there are
 fewer; 0 all of them; read once, at the first street after nbt_cluster starts).
 
-The lanes are drawn as BMW's lane row; a roundabout's exit number (Waze's ring, Android Auto's maneuver, the iPhone's
-route guidance: nav.state's `exitno=`) shows on a 6WA with BMW's shapes beside the far view's small roundabout and in
-the middle of the near view's ring.
+The lanes are drawn as BMW's lane row (BMW's own shapes from its guidance files: the lanes to take marked, at most 8
+lanes, a window of 8 round the ones to take when there are more). A roundabout is our own ring with its exit number in
+the middle (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's `exitno=`), with its exit
+arm only where the phone gives the angle (Waze does not), never BMW's pictures (owner 2026-12-19).
 
-The phone sends the maneuver, its distance and the street, nothing else. There is no speed limit in it, so the
-cluster's speed limit display cannot be fed from the phone.
+Streets: as many words as fit, then the next one cut with a point if 3 of its letters fit ("Str. Iuliu Hatieg." in a
+6WA's 18 characters); symbols the cluster cannot show (" • ", », arrows) are left out, the words after them kept.
+
+### Trying a plain 6WA's layout parked
+
+The web page's Cluster tab (Advanced > Enable web server, `nbt_remote`):
+
+- What the cluster shows: the phone's guidance; Demo (our scenes, 6 s each: a right turn with lanes, a left turn, two
+  roundabouts with their numbers, a U-turn, straight on, speed signs, the alert, long streets with " • " and »); or
+  Manual, exactly what is set: the turn, a roundabout's exit number, the distance as written ("200 m", "1.2 km",
+  "0.3 mi", "500 ft"), the street, up to 8 lanes (each its direction and whether to take it), the speed limit and the
+  alert. Kept in RAM (`/fs/ram3/nbt-cluster-demo`): after a restart the phone's guidance again.
+- The layout of a 6WA's drawing: the picture's move and size (the lane row stays where BMW puts it), the speed sign's
+  and the alert's centre and radius (radius 0 hides one). Kept in the package folder (`cluster-6wa-tune`) when a slider is let go; "Revert to defaults" removes it and
+  nbt_cluster uses its built-in values again. The page shows what nbt_cluster uses (`/fs/ram3/nbt-cluster-layout`).
+
+nbt_cluster reads both every 100 ms while the demo is on, else every 2 s; its log says `[cluster] 6WA layout: ...` and
+`[cluster] demo: ...`.
 
 ## When it shows and when it steps aside
 

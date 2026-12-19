@@ -20,8 +20,8 @@ int main(void)
     check("each key frame (one each 2 s)", sn_gap_ms(0, 0, 0) == 1500 && sn_gap_ms(0, 1, 0) == 1500 &&
                                                 sn_gap_ms(0, 0, 0) < SN_SIGN_KEY_MS_TEST);
     /* readback */
-    check("readback: to confirm (no key frame to ask for)", sn_gap_ms(1, 0, 1) == 250);
-    check("readback: else a second", sn_gap_ms(0, 0, 1) == 1000 && sn_gap_ms(0, 1, 1) == 1000);
+    check("readback: to confirm (no key frame to ask for)", sn_gap_ms(1, 0, 1) == 150);
+    check("readback: else every 500 ms", sn_gap_ms(0, 0, 1) == 500 && sn_gap_ms(0, 1, 1) == 500);
     printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;
 }

@@ -2486,8 +2486,9 @@ static void* sn_thread(void* arg)
         int pic = 0, got_chroma = 0;
         if (work == SN_WORK_HW) {
             if (need && !g_quit) {
-                const int sli_confirm = g_sli.hits == 1 && g_sli.cand != g_sli.limit;
-                const int want_full = sn_rb_want_full_frame(sign, sli_confirm, now_ms(), last_sli_ms, SN_RB_SLI_MS);
+                /* the sign needs the colour: every read the whole picture (the luma-only reads in between were the
+                 * turn card's, read off the AltScreen now) */
+                const int want_full = sign;
                 pic = sn_readback_surface(rb_surf, rb_w, rb_h, want_full, &got_chroma, &rb_st);
             } else {
                 sn_hw_release_taken();

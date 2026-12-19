@@ -152,11 +152,99 @@ const char* const kNav = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kAaState = "/fs/ram3/nbt-aa-state";
 const char* const kNavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off";
 const char* const kWaze = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav";
+// A plain 6WA's drawing (g_wide6wa), tried live in the car (owner 2026-12-19: the arrows too far left, over the car's own
+// sign column, and a little big; where the speed sign and the alert go), from nbt_remote's Cluster page:
+//   cluster-6wa-tune (kept, in the package folder), any of "dx=N dy=N scale=P" (the picture, ours or BMW's, in 0x09 /
+//     0x0A moved by dx, dy and scaled P % about x 71, y 80, the middle of BMW's pictures; not the lane row), "sign=X,Y,R" and "alert=X,Y,R"
+//     (their centres and radii; R 0 hides it). Without the file (the page's "Revert to defaults" removes it): the built-in
+//     values below, the only place they are written. A change draws everything again.
+//   /fs/ram3/nbt-cluster-layout: the values in use, written here when they change (and at the start), for the page.
+//   /fs/ram3/nbt-cluster-demo (RAM: gone after a restart): "mode=demo" our scenes, 6 s each, instead of the phone's; or
+//     "mode=manual" and type= exitno= dist= ("200 m", "1.2 km", "0.3 mi", "500 ft", "100 yd") street= lanes= ("1o,1h")
+//     speed= alert=, shown as they are. No file: the phone's guidance.
+// Both are read every 100 ms while the demo file says demo or manual, else every 2 s.
+const char* const kTuneFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa-tune";
+const char* const kLayoutFile = "/fs/ram3/nbt-cluster-layout";
+const char* const kDemoFile = "/fs/ram3/nbt-cluster-demo";
+struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR; unsigned version; std::string text; };
+const Tune6wa kTuneDefault = { 0, 0, 1, 175, 34, 25, 175, 88, 16, 0, "" };
+Tune6wa g_tune = kTuneDefault;
+bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
+void writeLayout(bool saved) {
+    char b[200];
+    const int n = snprintf(b, sizeof(b), "dx=%g\ndy=%g\nscale=%g\nsign=%g,%g,%g\nalert=%g,%g,%g\nsaved=%d\n", g_tune.dx,
+                           g_tune.dy, g_tune.scale * 100, g_tune.signX, g_tune.signY, g_tune.signR, g_tune.alertX,
+                           g_tune.alertY, g_tune.alertR, saved ? 1 : 0);
+    const std::string tmp = std::string(kLayoutFile) + ".tmp";
+    if (FILE* f = fopen(tmp.c_str(), "w")) {
+        const bool ok = fwrite(b, 1, (size_t)n, f) == (size_t)n;
+        if (fclose(f) == 0 && ok) rename(tmp.c_str(), kLayoutFile);
+    }
+}
+void readTune() {
+    static bool written = false;
+    char b[256] = "";
+    FILE* f = fopen(kTuneFile, "r");
+    if (f) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
+    if (written && g_tune.text == b) return;
+    Tune6wa t = kTuneDefault;
+    t.version = g_tune.version + 1;
+    t.text = b;
+    double v1, v2, v3;
+    const char* p;
+    if ((p = strstr(b, "dx=")) != 0) t.dx = atof(p + 3);
+    if ((p = strstr(b, "dy=")) != 0) t.dy = atof(p + 3);
+    if ((p = strstr(b, "scale=")) != 0 && atof(p + 6) >= 30 && atof(p + 6) <= 150) t.scale = atof(p + 6) / 100.0;
+    if ((p = strstr(b, "sign=")) != 0 && sscanf(p + 5, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.signX = v1; t.signY = v2; t.signR = v3; }
+    if ((p = strstr(b, "alert=")) != 0 && sscanf(p + 6, "%lf,%lf,%lf", &v1, &v2, &v3) == 3) { t.alertX = v1; t.alertY = v2; t.alertR = v3; }
+    g_tune = t;
+    writeLayout(f != 0);
+    written = true;
+    printf("[cluster] 6WA layout: dx %.0f dy %.0f scale %.0f %%, sign %.0f,%.0f r %.0f, alert %.0f,%.0f r %.0f%s\n", t.dx, t.dy,
+           t.scale * 100, t.signX, t.signY, t.signR, t.alertX, t.alertY, t.alertR, f ? "" : " (built in)");
+}
+// the Cluster page's demo (kDemoFile): mode 0 none (the phone's), 1 our scenes, 2 exactly what the page set
+struct Demo { int mode, type, exitNo, unit, limit; bool alert; long long dist; std::string distText, street, lanes, text; };
+Demo g_demo = { 0, 0, 0, 0, 0, false, -1, "", "", "", "" };
+void readDemo() {
+    char b[600] = "";
+    if (FILE* f = fopen(kDemoFile, "r")) { const size_t n = fread(b, 1, sizeof(b) - 1, f); b[n] = 0; fclose(f); }
+    if (g_demo.text == b) return;
+    Demo d = { 0, 0, 0, 0, 0, false, -1, "", "", "", b };
+    for (char* line = b; line && *line;) {
+        char* end = strchr(line, '\n');
+        if (end) *end = 0;
+        const char* v = strchr(line, '=');
+        if (v) {
+            const std::string key(line, v - line);
+            ++v;
+            if (key == "mode") d.mode = !strcmp(v, "demo") ? 1 : !strcmp(v, "manual") ? 2 : 0;
+            else if (key == "type") d.type = atoi(v);
+            else if (key == "exitno") d.exitNo = atoi(v);
+            else if (key == "street") d.street = v;
+            else if (key == "lanes") d.lanes = v;
+            else if (key == "speed") d.limit = atoi(v);
+            else if (key == "alert") d.alert = atoi(v) != 0;
+            else if (key == "dist") {   // "200 m", "1.2 km", "0,3 mi", "500 ft", "100 yd": the number as written, its unit
+                std::string num;
+                const char* u = v;
+                while (*u == ' ') ++u;
+                while ((*u >= '0' && *u <= '9') || *u == '.' || *u == ',') { num += *u == ',' ? '.' : *u; ++u; }
+                while (*u == ' ') ++u;
+                const double x = atof(num.c_str());
+                static const struct { const char* name; int unit; double m; } kUnits[] = {
+                    {"km", 3, 1000}, {"mi", 5, 1609.344}, {"ft", 6, 0.3048}, {"yd", 7, 0.9144}, {"m", 1, 1} };
+                for (size_t i = 0; i < sizeof(kUnits) / sizeof(kUnits[0]) && !num.empty(); ++i)
+                    if (!strcmp(u, kUnits[i].name)) { d.unit = kUnits[i].unit; d.dist = (long long)(x * kUnits[i].m + 0.5); d.distText = num; break; }
+            }
+        }
+        line = end ? end + 1 : 0;
+    }
+    printf("[cluster] demo: %s\n", d.mode == 1 ? "our scenes" : d.mode == 2 ? "as the page sets it" : "off, the phone's guidance");
+    g_demo = d;
+}
 const char* const kLanesFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud-lanes";
 const char* const kStreetNameFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name";
-// which of the streets Waze joins with " • " the street line shows (ctext::segment): its first line a number, 1 the first
-// (no file: the first), 2 the second, 0 all of them; read once at start
-const char* const kStreetSegmentFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-segment";
 const char* const kSpeedFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
 // A 6WA whose HUD shows the cluster's own 05/06 (BainHAMMER's F34, mmsa-tech's F25 X3, discussions 67 / 69): with iDrive's
@@ -646,6 +734,10 @@ void polyline(const std::vector<Pt>& p, int type) {
     std::vector<uint8_t> b; put16(b, g_inst); put16(b, g_item++); b.push_back((uint8_t)type); b.push_back((uint8_t)p.size());
     for (size_t i = 0; i < p.size(); ++i) {
         int x = p[i].x, y = p[i].y;
+        if (g_tuneXf && (g_inst == k6waWideA || g_inst == k6waWideB)) {   // cluster-6wa-tune (the wide area's only)
+            x = (int)floor(71 + (x - 71) * g_tune.scale + g_tune.dx + 0.5);
+            y = (int)floor(80 + (y - 80) * g_tune.scale + g_tune.dy + 0.5);
+        }
         if (g_xf) {   // 6WA cluster geometry -> HUD surface (see k6waHudA)
             x = (int)floor((x - k6waCx) * g_hudScale + g_hudCx + 0.5);
             y = (int)floor((y - k6waCy) * g_hudScale + g_hudCy + 0.5);
@@ -828,11 +920,15 @@ void gvSet(unsigned inst, int k, uint16_t fkt, int v) {
 // one element's items into its area, emptied first, each after its setters in BMW's order (gv_shapes.hpp). A 6WA's
 // controller (CIcHudComm_TF1_3) draws into the hidden area of a pair, emptied after the last swap, from item 0, and
 // sends a circle as a one-point line as wide as the circle, in the line colour of its fill (0x85147a5 ... 0x8514d57)
-void gvDraw(unsigned inst, const gv::Items& v) {
+// fixedFrom: the items from it on are not moved by cluster-6wa-tune (the lane row stays where BMW puts it, owner
+// 2026-12-19: only the picture is moved)
+void gvDraw(unsigned inst, const gv::Items& v, size_t fixedFrom = (size_t)-1) {
+    const bool tune = g_tuneXf;
     if (!g_6wa) clearInst(inst);
     g_inst = inst; g_item = g_6wa ? 0 : 0x80; g_gvRaw = true;
     for (size_t i = 0; i < v.size(); ++i) {
         const gv::Item& it = v[i];
+        if (i == fixedFrom) g_tuneXf = false;
         if (it.kind == gv::kFill) { gvSet(inst, 2, 0x219, 0); gvSet(inst, 0, 0x21B, it.colour); polyline(it.p, 3); continue; }
         // a 6WA draws filled polygons only (car 2026-12-18: a roundabout's big symbol showed its fills alone, its
         // circles as small squares, none of its lines; the far view, fills only, was whole): a line as one band a
@@ -869,7 +965,7 @@ void gvDraw(unsigned inst, const gv::Items& v) {
         put16(b, it.p[0].x); put16(b, it.p[0].y); put16(b, it.size); b.resize(b.size() + 8);   // C09, angles 0 and 0
         send(0xC09, b);
     }
-    g_inst = kDraw; g_gvRaw = false;
+    g_inst = kDraw; g_gvRaw = false; g_tuneXf = tune;
 }
 // the manoeuvre as the view's small symbol
 gv::Items gvSymbolOf(const gv::Display& d, int aa, bool hasAngle, long long angle) {
@@ -1373,9 +1469,14 @@ void hudSign(int limit, bool alert) {
 enum BadgePlace { kOn6wa, kOn6waLeft, kOn6waWide, kOnMirror, kOnColourHud };
 void badges(BadgePlace at, bool lanes, int limit, bool alert) {
     if (at == kOn6waWide) {
-        // x 150..200 (owner 2026-12-18: at x 146 BMW's arrows reaching x 141 touched it; BMW's bar starts about x 200)
-        if (limit > 0) vectorSign(175, 34, 25, limit, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);   // 64 sides (owner)
-        if (alert) vectorAlert(175, 88, 16, false, k6waRed, k6waBlack, k6waWhite);
+        // x 150..200 (owner 2026-12-18: at x 146 BMW's arrows reaching x 141 touched it; BMW's bar starts about x 200),
+        // unless cluster-6wa-tune puts them elsewhere; never moved with the drawing
+        const bool xf = g_tuneXf;
+        g_tuneXf = false;
+        if (limit > 0 && g_tune.signR > 0)
+            vectorSign(g_tune.signX, g_tune.signY, g_tune.signR, limit, false, k6waRed, k6waBlack, k6waWhite, 32, 0.19);   // 64 sides (owner)
+        if (alert && g_tune.alertR > 0) vectorAlert(g_tune.alertX, g_tune.alertY, g_tune.alertR, false, k6waRed, k6waBlack, k6waWhite);
+        g_tuneXf = xf;
     } else if (at == kOn6wa || at == kOn6waLeft) {
         const double x = at == kOn6wa ? 119 : 30;
         if (limit > 0) vectorSign(x, 36, 26, limit, false);
@@ -1437,23 +1538,11 @@ std::string roadShield(const std::string& s) {
     return "";
 }
 // the road for a street line: with nav-street-name ("Prefer street names to road numbers") its street name over a road
-// number, "Road 45 / Pärnu mnt" -> "Pärnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56)
-// and of the streets Waze joins with " • " the one nav-street-segment names (the first without it)
-int streetSegment() {
-    static int n = -1;
-    if (n < 0) {
-        n = 1;
-        if (FILE* f = fopen(kStreetSegmentFile, "r")) {
-            int v;
-            if (fscanf(f, "%d", &v) == 1 && v >= 0) n = v;
-            fclose(f);
-        }
-    }
-    return n;
-}
+// number, "Road 45 / Pärnu mnt" -> "Pärnu mnt" (ctext::preferStreet, Rainer Tok's, discussion 56). Streets Waze joins
+// with " • " stay whole: the mark is left out and as many words as fit are shown (ctext::fitStreet, owner 2026-12-19;
+// before, only the first street, or the one nav-street-segment named)
 std::string streetOf(const std::string& road) {
-    const std::string r = ctext::segment(road, streetSegment());
-    return access(kStreetNameFlag, F_OK) == 0 ? ctext::preferStreet(r) : r;
+    return access(kStreetNameFlag, F_OK) == 0 ? ctext::preferStreet(road) : road;
 }
 // "A 66 Frankfurt" -> "Frankfurt" when the shield shows the number
 std::string withoutShield(const std::string& road, const std::string& sh) {
@@ -1977,6 +2066,7 @@ int main(int argc, char** argv) {
     unsigned curHudBuf = k6waHudB;    // 6WA HUD: the same with 0x07/0x08
     int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
     bool drawnAlert = false, hudAlert = false, drawnModern3d = false, drawnBigLanes3d = false;
+    unsigned drawnTune = 0;
     std::string shownStreet = "\x01", shownHudStreet, shown6waStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
     int lastBar = -1; unsigned lastBmw = 0;
     // BMW's own shapes: the view kind drawn (gv::kFar ...), the HUD's guiding step sent, when the destination was reached,
@@ -1993,7 +2083,41 @@ int main(int argc, char** argv) {
         const long long t = nowMs();
         Nav n;
         bool haveNav;
-        if (demo) {                                       // keep right onto the motorway, 2 of 4 lanes, counting down
+        {   // the Cluster page's files: every 100 ms while its demo is on, else every 2 s
+            static long long next = 0;
+            if (t >= next) {
+                readDemo();
+                if (g_6wa) readTune();
+                next = t + (g_demo.mode ? 100 : 2000);
+            }
+        }
+        const bool liveDemo = !demo && g_demo.mode != 0;
+        if (liveDemo && g_demo.mode == 2) {   // exactly what the page set
+            n = Nav(); haveNav = true; n.mtime = (long)time(0);
+            n.status = 1; n.type = g_demo.type; n.exitNo = g_demo.exitNo; n.hasAngle = false; n.angle = 0; n.type2 = -1;
+            n.unit = g_demo.unit; n.dist = g_demo.dist; n.distText = g_demo.distText;
+            n.road = g_demo.street; n.lanes = g_demo.lanes; n.speedLimit = g_demo.limit; n.alert = g_demo.alert;
+        } else if (liveDemo) {   // our scenes, 6 s each, counting down
+            static const struct { int type, exitNo; bool hasAngle; long long angle; int limit; bool alert; long long dist;
+                                  const char* road; const char* lanes; } kScenes[] = {
+                {8, 0, false, 0, 50, true, 300, "Str. Iuliu Hatieganu", "1o,1h,1h"},
+                {7, 0, false, 0, 30, false, 80, "Pope\xc8\x99" "ti Leordeni \xe2\x80\xa2" " DJ401", ""},
+                {34, 2, false, 0, 50, false, 400, "Bd. Theodor Pallady", ""},
+                {34, 3, false, 0, 50, true, 40, "Calea V\xc4\x83" "c\xc4\x83" "re\xc8\x99" "ti", ""},
+                {11, 0, false, 0, 70, false, 150, "Splaiul Unirii", "8h,1o,1o"},
+                {0, 0, false, 0, 90, true, 900, "\xc8\x98" "os. Olteni\xc8\x9b" "ei \xc2\xbb" " Centru", ""},
+            };
+            static const int kCount = (int)(sizeof(kScenes) / sizeof(kScenes[0]));
+            static long long since = t;
+            const long long el = t - since;
+            const int i = (int)(el / 6000 % kCount);
+            n = Nav(); haveNav = true; n.mtime = (long)time(0);
+            n.status = 1; n.type = kScenes[i].type; n.exitNo = kScenes[i].exitNo; n.hasAngle = kScenes[i].hasAngle;
+            n.angle = kScenes[i].angle; n.unit = 1; n.type2 = -1;
+            n.dist = kScenes[i].dist - (el % 6000) / 1000 * (kScenes[i].dist >= 100 ? 10 : 5);
+            char d[16]; snprintf(d, sizeof(d), "%lld", n.dist); n.distText = d;
+            n.road = kScenes[i].road; n.lanes = kScenes[i].lanes; n.speedLimit = kScenes[i].limit; n.alert = kScenes[i].alert;
+        } else if (demo) {                                // keep right onto the motorway, 2 of 4 lanes, counting down
             n = Nav(); haveNav = true; n.mtime = (long)time(0);
             n.status = 1; n.type = 4; n.hasAngle = false; n.angle = 0; n.unit = 1; n.type2 = -1;
             n.dist = 800 - ((t - t0) / 1000 * 25) % 800;
@@ -2004,7 +2128,7 @@ int main(int argc, char** argv) {
         const bool fresh = haveNav && time(0) - n.mtime < 15;   // the phone updates the position about every second while it guides
         const bool bmw = t < g_bmwUntil;
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
-        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning()) &&
+        const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || liveDemo || aaRunning()) &&
                           access(kNavOff, F_OK) != 0 && (!n.screen || access(kWaze, F_OK) == 0);
         if (g_hudDev) {
             // where the guidance goes (hud.on mode); auto: the HUD once it answered, the cluster only when it is gone
@@ -2115,17 +2239,19 @@ int main(int argc, char** argv) {
         }
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
-            // BMW's shapes need an exit angle. An ordinal alone cannot tell us which way to point.
-            const int exitNumber = (big == 32 || big == 34) && !n.hasAngle && n.exitNo >= 1 && n.exitNo <= 19
-                                       ? n.exitNo : 0;
+            // a roundabout: our own ring with its exit number in the middle (as Waze shows it), its exit arm only where the
+            // phone gives the angle; never BMW's pictures, whose near views look pixelated in the 6WA and whose exit arm
+            // was a guess from the number (owner 2026-12-19; PR 133 for a number without an angle)
+            const bool ownRing = isRoundabout(big);
+            const int exitNumber = ownRing && n.exitNo >= 1 && n.exitNo <= 19 ? n.exitNo : 0;
             const long long ang = n.hasAngle ? n.angle : -999;
             const int where = speedWhere();
-            if (where && n.status == 1 && n.screen && !demo) readSpeed(n);   // only while the Waze reader guides
+            if (where && n.status == 1 && n.screen && !demo && !liveDemo) readSpeed(n);   // only while the Waze reader guides
             // with BMW's shapes, BMW's view of the manoeuvre (gv_shapes.hpp): its phase by the distance, the view by it
             int btype; unsigned bout;
             gv::fromAa(big, n.hasAngle, n.angle, btype, bout);
             const int ph = gv::phase(n.dist, btype == 3);
-            const int kind = !exitNumber && (g_gv[0].ok || g_gv[1].ok) ? gvKind(btype, bout, ph, t, arrivedAt) : gv::kFar;
+            const int kind = !ownRing && (g_gv[0].ok || g_gv[1].ok) ? gvKind(btype, bout, ph, t, arrivedAt) : gv::kFar;
             const unsigned d3 = gv::sideStreets(big, n.exits);
             if (kind != drawnKind) printf("%9.3f [cluster] BMW's view %d (phase %d, %lld m)\n", nowMs() / 1000.0, kind, ph, n.dist);
             // the distance as BMW's guidance writes it (ctext::bmwDistance) in the phone's measurement system: its units
@@ -2152,7 +2278,7 @@ int main(int argc, char** argv) {
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || laneText != drawnLanes ||
                                      n.exitNo != drawnExitNo ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind ||
-                                     modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d;
+                                     modern3d != drawnModern3d || bigLanes3d != drawnBigLanes3d || g_tune.version != drawnTune;
                 const bool due = g_hud && t - lastRefresh >= k6waRefreshMs;   // the re-send after a Check Control (above)
                 if (due) {   // a distance or unit that is hidden (there is none) stays so, and is shown with its next text
                     lastRefresh = t;
@@ -2161,6 +2287,7 @@ int main(int argc, char** argv) {
                     if (!shownUnit.empty()) { shownUnit = "\x01"; visible(k6waHudUnit, true); }
                 }
                 if (changed || due) {
+                    g_tuneXf = g_wide6wa;   // cluster-6wa-tune moves and scales what goes into the wide area (polyline)
                     const unsigned nextBuf = g_wide6wa ? (cur6waBuf == k6waWideA ? k6waWideB : k6waWideA)
                                                        : (cur6waBuf == layout.drawA) ? layout.drawB : layout.drawA;
                     if (changed) printf("%9.3f [cluster] 6WA arrow: type %d (%lld m, buf %02X)\n", nowMs() / 1000.0, big,
@@ -2184,7 +2311,7 @@ int main(int argc, char** argv) {
                         hud3d::renderScene(nextBuf, big, n.hasAngle, n.angle, n.exits, lanes,
                                            here ? limit : 0, here && alert, bigLanes3d);
                         g_inst = kDraw;
-                    } else if (!exitNumber && g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
+                    } else if (!ownRing && g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
                         gv::Items v, a, numberOn;   // numberOn: the far view's small symbol, or the near view's items
                         if (kind == gv::kFar) {
                             v = gv::compass(g_gv[0]);
@@ -2199,16 +2326,17 @@ int main(int argc, char** argv) {
                         }
                         // a roundabout's exit number (Waze's ring, Android Auto's, the iPhone's) with its angle: beside the
                         // far view's small roundabout, in the middle of the big symbol's ring (user 2026-12-18); without an
-                        // angle our own ring with the number instead of BMW's pictures (exitNumber above, PR 133)
+                        // angle; roundabouts no longer come here (ownRing above: our ring with its number)
                         gv::NumberAt at = { 0, 0, 0, false };
                         const bool numberHere = n.exitNo > 0 && n.exitNo < 100 && isRoundabout(big) &&
                                                 (kind == gv::kFar || kind == gv::kLg) &&
                                                 gv::exitNumberAt(numberOn, kind == gv::kFar, at);
+                        const size_t laneFrom = v.size();   // the lane row is not moved by cluster-6wa-tune
                         if (g_wide6wa && !lanes.empty()) {   // BMW's lane row in its strip, with the picture (one gvDraw:
                             const gv::Items l = gvLaneItems(g_gv[0], lanes);   // a 6WA's items count from 0 in it)
                             v.insert(v.end(), l.begin(), l.end());
                         }
-                        gvDraw(nextBuf, v);
+                        gvDraw(nextBuf, v, laneFrom);
                         if (layout.dec && (kind != gv::kFar || drawnKind != gv::kFar)) gvPair(layout.dec, curDec, a);
                         if (layout.lane) gvPair(layout.lane, curLane, gvLaneItems(g_gv[0], lanes));
                         // where BMW's frame lies, to see whether it meets our sign (x 93..145, y 10..90 with the alert)
@@ -2242,13 +2370,13 @@ int main(int argc, char** argv) {
                                     printf("[cluster] exit number %d at %.0f,%.0f (%s)\n", n.exitNo, at.x, at.y,
                                            at.centred ? "in the ring" : "beside the symbol");
                             }
-                            if (lanesHere) laneRow(lanes, row);
+                            if (lanesHere) { const bool tune = g_tuneXf; g_tuneXf = false; laneRow(lanes, row); g_tuneXf = tune; }
                             badges(colourHud ? kOnColourHud : g_wide6wa ? kOn6waWide : kOn6waLeft, !lanes.empty(), here ? limit : 0,
                                    here && alert);
                             g_inst = kDraw;
                         }
                     } else {
-                        if (exitNumber && g_gv[0].ok && !g_hud05) {
+                        if (ownRing && g_gv[0].ok && !g_hud05) {
                             if (layout.dec && drawnKind != gv::kFar) gvPair(layout.dec, curDec, gv::Items());
                             if (layout.lane) gvPair(layout.lane, curLane, gv::Items());
                             colour(nextBuf, gv::fillIndex(0xFFFFFFFFu));
@@ -2257,9 +2385,12 @@ int main(int argc, char** argv) {
                         clearInst(nextBuf);
                         g_xf = g_hud05;   // hud-6wa-05: at the HUD's size (above)
                         drawManeuver(st, big, n.hasAngle, n.angle, n.exits, exitNumber);
-                        if (!lanes.empty()) laneRow(lanes, row);
+                        if (!lanes.empty()) { const bool tune = g_tuneXf; g_tuneXf = false; laneRow(lanes, row); g_tuneXf = tune; }
                         g_xf = false;
-                        badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6wa, !lanes.empty(), here ? limit : 0, here && alert);
+                        // a plain 6WA's wide area (our roundabout ring there since 2026-12-19): the sign in colour where the
+                        // BMW pictures' branch puts it (cluster-6wa-tune), not the single-colour one of a 6WA without them
+                        badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : g_wide6wa ? kOn6waWide : kOn6wa, !lanes.empty(),
+                               here ? limit : 0, here && alert);
                     }
                     swapInst(cur6waBuf, nextBuf);
                     if (g_wide6wa) { visible(nextBuf, true); visible(cur6waBuf, false); }   // the swap alone not tried on this pair
@@ -2280,6 +2411,8 @@ int main(int argc, char** argv) {
                         curHudBuf = nextHud;
                     }
                     g_inst = kDraw;
+                    g_tuneXf = false;
+                    drawnTune = g_tune.version;
                     drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExit = exitNumber; drawnLanes = laneText; drawnLimit = limit; drawnAlert = alert;
                     drawnExitNo = n.exitNo;
                     drawnWhere = where; drawnKind = kind; drawnModern3d = modern3d; drawnBigLanes3d = bigLanes3d;
@@ -2344,7 +2477,7 @@ int main(int argc, char** argv) {
                                n.type2, n.road2.c_str());
                         OneTerminal cluster(false);
                         if (g_gv[0].ok && kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3);
-                        else if (g_gv[0].ok && !exitNumber) {   // under BMW's arrow (show), drawn again after a near view
+                        else if (g_gv[0].ok && !ownRing) {   // under BMW's arrow (show), drawn again after a near view
                             if (drawnExit || drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gv::compass(g_gv[0])); }
                             gvSymbol(g_gv[0], big, n.hasAngle, n.angle);
                         } else {
@@ -2364,7 +2497,7 @@ int main(int argc, char** argv) {
                         else {
                             if (g_gv[1].ok && drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); }
                             visible(kDraw, false);
-                            if (g_gv[1].ok && !exitNumber) gvDraw(kDraw, gv::compass(g_gv[1]));   // BMW's arrow at the HUD's size
+                            if (g_gv[1].ok && !ownRing) gvDraw(kDraw, gv::compass(g_gv[1]));   // BMW's arrow at the HUD's size
                             else {
                                 if (g_gv[1].ok) visible(kSymbol, false);
                                 carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
@@ -2374,7 +2507,7 @@ int main(int argc, char** argv) {
                                 hudFlush();
                             }
                             visible(kDraw, true);
-                            if (g_gv[1].ok && arrow && !exitNumber) gvSymbol(g_gv[1], big, n.hasAngle, n.angle);
+                            if (g_gv[1].ok && arrow && !ownRing) gvSymbol(g_gv[1], big, n.hasAngle, n.angle);
                         }
                         // the sign and the alert beside the arrow's box (hudSign), after the arrow is shown. With bitmaps
                         // (hud.on) the sign is in the HUD's own top-line picture instead (topPicture)
