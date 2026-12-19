@@ -71,10 +71,11 @@ switched on.
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
   street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
   added as a known icon: host.
-- CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. Its turns read together go to the
-  iPhone as one report (they were two messages a step), and the event connection is sent on outside the session
-  lock with a 3 s limit: a send the iPhone did not take held that lock for ever, the iPhone stopped its picture and
-  the session ended, its end hanging (car 2026-12-19). A backlog of unanswered messages is logged: host.
+- CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. While the iPhone has more than 4
+  messages unanswered, turns are held and added up, then sent as one report when it has caught up (car 2026-12-19:
+  sent at once, two messages a step, the iPhone fell 129 behind in 7 s, stopped reading and ended the session). The
+  event connection is sent on outside the session lock with a 3 s limit: a send the iPhone did not take held that
+  lock for ever and the session's end hung. A backlog of unanswered messages is logged: host.
 - Wireless CarPlay on a still screen: the picture no longer blinks off. The iPhone's empty message each second goes on
   to nbt_decoder as a keep-alive that keeps its last picture; the key frames asked for to keep it are gone (one
   answer over 5 s hid the picture: 6 times in 7 minutes, car 2026-12-19): host.

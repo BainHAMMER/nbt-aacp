@@ -1478,6 +1478,17 @@ void airplay_night_poll(void)
     say("airplay: night mode %s (%s)", n ? "on" : "off", why);
 }
 
+/* the current session's event messages the iPhone has not answered yet (cp_input.c holds turns while it is behind) */
+int airplay_event_backlog(void)
+{
+    int r = 0;
+    pthread_mutex_lock(&g_m);
+    if (g_cur && g_cur->ev_s >= 0)
+        r = (int)(g_cur->ev_cseq - g_cur->ev_answered);
+    pthread_mutex_unlock(&g_m);
+    return r;
+}
+
 int airplay_connected(void)
 {
     int r;

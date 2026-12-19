@@ -1,7 +1,7 @@
 /* nbt_carplay host test: the key lines of input.fifo as knob HID reports (cp_input.c's line()).
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Kammelleon
- * Copyright (C) 2026 Valentin Radu (the turns read together, 2026-12-19)
+ * Copyright (C) 2026 Valentin Radu (the turns read together, held while the iPhone is behind, 2026-12-19)
  *
  *   gcc -std=gnu99 -Wall -Wextra -Isrc/carplay src/carplay/test_input_host.c -lpthread -o test_input
  *   ./test_input        (exit 0 = every check passed)
@@ -48,6 +48,8 @@ void audio_media_skip(void) {}
 void airplay_siri(void) {}
 void airplay_request_ui(const char* url) { (void)url; }
 int airplay_connected(void) { return 1; }
+static int g_backlog;   /* the iPhone's unanswered event messages, as the test sets them */
+int airplay_event_backlog(void) { return g_backlog; }
 int file_read(const char* path, void* buf, unsigned max) { (void)path; (void)buf; (void)max; return -1; }
 
 static void check(const char* what, int ok)
@@ -84,12 +86,12 @@ int main(void)
     }
     g_count = 0;
     line("R 65536 2");
-    wheel_flush();
+    wheel_flush(0);
     check("turn 2: one report with wheel 2, then rest",
           g_count == 2 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0));
     g_count = 0;
     line("R 65536 -1");
-    wheel_flush();
+    wheel_flush(0);
     check("turn -1: wheel -1, then rest", g_count == 2 && knob_is(0, 0, 0, 0, -1) && knob_is(1, 0, 0, 0, 0));
     g_count = 0;
     line("K 23 1");
@@ -107,20 +109,20 @@ int main(void)
     g_count = 0;
     for (i = 0; i < 5; i++)
         line("R 65536 1");
-    wheel_flush();
+    wheel_flush(0);
     check("five turns in one read: one report of 5, then rest",
           g_count == 2 && knob_is(0, 0, 0, 0, 5) && knob_is(1, 0, 0, 0, 0));
     g_count = 0;
     line("R 65536 1");
     line("R 65536 -1");
-    wheel_flush();
+    wheel_flush(0);
     check("one up and one down in one read: nothing sent", g_count == 0);
     g_count = 0;
     line("R 65536 1");
     line("R 65536 1");
     line("K 23 1");
     line("R 65536 -1");
-    wheel_flush();
+    wheel_flush(0);
     line("K 23 0");
     check("turns, a push, a turn: 2 and rest first, then the push, -1 and rest",
           g_count == 6 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0) && knob_is(2, 1, 0, 0, 0) &&
@@ -128,19 +130,46 @@ int main(void)
     g_count = 0;
     line("R 65536 100");
     line("R 65536 100");
-    wheel_flush();
+    wheel_flush(0);
     check("200 steps: 127, 73, then rest",
           g_count == 3 && knob_is(0, 0, 0, 0, 127) && knob_is(1, 0, 0, 0, 73) && knob_is(2, 0, 0, 0, 0));
     g_opt.knob_invert = 1;
     g_count = 0;
     for (i = 0; i < 5; i++)
         line("R 65536 1");
-    wheel_flush();
+    wheel_flush(0);
     check("inverted: one report of -5, then rest", g_count == 2 && knob_is(0, 0, 0, 0, -5) && knob_is(1, 0, 0, 0, 0));
     g_opt.knob_invert = 0;
     g_count = 0;
-    wheel_flush();
+    wheel_flush(0);
     check("nothing read: nothing sent", g_count == 0);
+    /* the iPhone behind (more than WHEEL_BACKLOG unanswered): turns held and added up, sent once it caught up */
+    g_backlog = 10;
+    g_count = 0;
+    line("R 65536 1");
+    wheel_flush(0);
+    line("R 65536 1");
+    line("R 65536 1");
+    wheel_flush(0);
+    check("iPhone behind: turns held", g_count == 0);
+    g_backlog = 2;
+    wheel_flush(0);
+    check("caught up: one report of 3, then rest", g_count == 2 && knob_is(0, 0, 0, 0, 3) && knob_is(1, 0, 0, 0, 0));
+    g_backlog = 10;
+    g_count = 0;
+    line("R 65536 1");
+    wheel_flush(0);
+    line("K 23 1");
+    check("iPhone behind, a push: the turn first, then the push",
+          g_count == 3 && knob_is(0, 0, 0, 0, 1) && knob_is(1, 0, 0, 0, 0) && knob_is(2, 1, 0, 0, 0));
+    line("K 23 0");
+    g_count = 0;
+    line("R 65536 2");
+    wheel_flush(0);
+    usleep((WHEEL_HOLD_MS + 50) * 1000);
+    wheel_flush(0);
+    check("iPhone behind for WHEEL_HOLD_MS: sent anyway", g_count == 2 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0));
+    g_backlog = 0;
     printf(g_bad ? "FAILED: %d\n" : "all as intended\n", g_bad);
     return g_bad != 0;
 }

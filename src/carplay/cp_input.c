@@ -4,9 +4,11 @@
  *
  * nbt_knob writes one line per event into input.fifo, as for Android Auto: "R 65536 <delta>" (turn) and
  * "K <Android key code> <1 down | 0 up>". Here they become HID reports over AirPlay's event connection:
- *   turn -> knob wheel: the turns read together as one report of their steps added up (127 at most a report), then a
- *   rest report (2026-12-19: until then one report and one rest a step; turned fast, the event connection fell
- *   behind the knob: car 2026-12-19, cp_airplay.c event_send); NBT_KNOB_INVERT / --knob-invert turns it around
+ *   turn -> knob wheel: the turns as one report of their steps added up (127 at most a report), then a rest report;
+ *   held while the iPhone has more than WHEEL_BACKLOG event messages unanswered (airplay_event_backlog), added up
+ *   meanwhile, and sent once it has caught up, or after WHEEL_HOLD_MS (car 2026-12-19: one report and one rest a step
+ *   left the iPhone 129 messages behind in 7 s of fast turning; it stopped reading and ended the session);
+ *   NBT_KNOB_INVERT / --knob-invert turns it around
  *   tilt up / down / left / right (19-22) -> knob y -127 / +127, x -127 / +127 for TILT_MS, then rest (a nudge)
  *   push (23) -> knob select held while pressed; BACK (4) -> knob back; HOME (3) -> knob home
  *   media keys: PLAY_PAUSE 85, PLAY 126, PAUSE 127, NEXT 87, PREVIOUS 88 -> the media HID (1 play, 2 pause,
@@ -27,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <unistd.h>
 #include "cp.h"
 
@@ -76,11 +79,22 @@ static void phone(unsigned code)
 
 /* the turns read so far and not sent yet: sent by wheel_flush, at the end of what one read gave and before any key */
 static int g_wheel;
+static long long g_wheel_held;   /* since when turns wait for the iPhone (0: none wait) */
+enum { WHEEL_BACKLOG = 4, WHEEL_HOLD_MS = 1000, WHEEL_POLL_MS = 40 };
 
-static void wheel_flush(void)
+/* force: a key follows (the turns go first, in their order) */
+static void wheel_flush(int force)
 {
     if (!g_wheel)
         return;
+    if (!force && airplay_event_backlog() > WHEEL_BACKLOG) {
+        const long long now = ms_now();
+        if (!g_wheel_held)
+            g_wheel_held = now;
+        if (now - g_wheel_held < WHEEL_HOLD_MS)
+            return;   /* the iPhone is behind: added up until it catches up (input_thread asks again) */
+    }
+    g_wheel_held = 0;
     while (g_wheel) {
         const int step = g_wheel > 127 ? 127 : g_wheel < -127 ? -127 : g_wheel;
         knob(0, 0, step);
@@ -97,7 +111,7 @@ static void line(const char* l)
         g_wheel += g_opt.knob_invert ? -value : value;
         return;
     }
-    wheel_flush();   /* a key after turns: the turns first, in their order */
+    wheel_flush(1);   /* a key after turns: the turns first, in their order */
     if (sscanf(l, "K %u %d", &code, &value) != 2)
         return;
     if (value && (code == 85 || code == 126 || code == 127 || code == 87 || code == 88))
@@ -241,6 +255,19 @@ static void* input_thread(void* arg)
             skipping = 1;
             n = 0;
         }
+        if (g_wheel) {   /* turns waiting for the iPhone: asked again every WHEEL_POLL_MS until a line comes */
+            fd_set rd;
+            struct timeval tv = {0, WHEEL_POLL_MS * 1000};
+            FD_ZERO(&rd);
+            FD_SET(fd, &rd);
+            if (select(fd + 1, &rd, 0, 0, &tv) == 0) {
+                if (airplay_connected())
+                    wheel_flush(0);
+                else
+                    g_wheel = 0;
+                continue;
+            }
+        }
         r = read(fd, buf + n, sizeof(buf) - 1 - n);
         if (r < 0 && errno == EINTR)
             continue;
@@ -258,7 +285,7 @@ static void* input_thread(void* arg)
             p = e + 1;
         }
         if (airplay_connected())
-            wheel_flush();
+            wheel_flush(0);
         else
             g_wheel = 0;
         n = (unsigned)(buf + n - p);
