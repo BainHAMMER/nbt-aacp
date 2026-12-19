@@ -992,6 +992,37 @@ void gvDraw(unsigned inst, const gv::Items& v, size_t fixedFrom = (size_t)-1, bo
     g_inst = kDraw; g_gvRaw = false; g_tuneXf = tune;
 }
 // the manoeuvre as the view's small symbol
+// a roundabout near, in a plain 6WA's wide area (owner 2026-12-19: BMW's near view's red ring "awful"): BMW's far view's
+// small roundabout drawn large, ours: three grey arcs of the ring, each ending in an arrowhead, the way round the
+// traffic goes (anticlockwise, clockwise where it drives on the left), the exit number in the middle (white, 26 high).
+// Ring radius 42 at 96,64: clear of the car's own signs on the left (x 53), our sign and alert on the right (x 146) and
+// the lane row (y 128); the arcs as BMW's (10..100, 135..220, 255..340 degrees), the ring 0.31 of the radius thick
+const double kOwnRingX = 96, kOwnRingY = 64, kOwnRingR = 42;
+gv::Items ownRing(bool clockwise) {
+    gv::Items out;
+    const double cx = kOwnRingX, cy = kOwnRingY, R = kOwnRingR, t = R * 0.31, Ri = R - t, Rm = (R + Ri) / 2;
+    const double arcs[3][2] = { { 10, 100 }, { 135, 220 }, { 255, 340 } };
+    const uint32_t grey = 0xC0C0C0FFu;   // BMW's small symbol's grey
+    for (int k = 0; k < 3; ++k) {
+        std::vector<carrow::V> band, head;
+        const double a0 = arcs[k][0], a1 = arcs[k][1];
+        for (int i = 0; i <= 12; ++i) { const double a = (a0 + (a1 - a0) * i / 12) * M_PI / 180; band.push_back(carrow::mk(cx + R * cos(a), cy - R * sin(a))); }
+        for (int i = 12; i >= 0; --i) { const double a = (a0 + (a1 - a0) * i / 12) * M_PI / 180; band.push_back(carrow::mk(cx + Ri * cos(a), cy - Ri * sin(a))); }
+        const double e = a1 * M_PI / 180, w = t * 0.55, tip = e + t * 1.15 / Rm;
+        head.push_back(carrow::mk(cx + (R + w) * cos(e), cy - (R + w) * sin(e)));
+        head.push_back(carrow::mk(cx + Rm * cos(tip), cy - Rm * sin(tip)));
+        head.push_back(carrow::mk(cx + (Ri - w) * cos(e), cy - (Ri - w) * sin(e)));
+        for (int part = 0; part < 2; ++part) {
+            const std::vector<carrow::V>& q = part ? head : band;
+            gv::Item it; it.kind = gv::kFill; it.rgba = grey; it.colour = gv::fillIndex(grey); it.line = 0; it.size = 0;
+            for (size_t i = 0; i < q.size(); ++i)
+                it.p.push_back(P(clockwise ? 2 * cx - q[i].x : q[i].x, q[i].y));
+            out.push_back(it);
+        }
+    }
+    return out;
+}
+
 gv::Items gvSymbolOf(const gv::Display& d, int aa, bool hasAngle, long long angle) {
     int type; unsigned out;
     gv::fromAa(aa, hasAngle, angle, type, out);
@@ -1037,7 +1068,10 @@ void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLan
 gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned d3);
 int gvKind(int type, unsigned out, int phase, long long t, long long& since) {
     since = type == 3 && phase == 4 ? (since ? since : t) : 0;
-    const int k = since && t - since < gv::kArrivedMs ? gv::kDra : gv::viewOf(type, phase);
+    int k = since && t - since < gv::kArrivedMs ? gv::kDra : gv::viewOf(type, phase);
+    // straight on near, in a plain 6WA's wide area: the near view's straight arrow, alone (owner 2026-12-19: BMW keeps
+    // its far view there, the same as far away)
+    if (k == gv::kFar && type == 11 && phase >= 3 && g_wide6wa) k = gv::kLg;
     for (int d = 0; d < 2; ++d) {
         if (g_gv[d].ok && !g_gvNear[d][k].ok) return gv::kFar;
         if (g_gv[d].ok && k == gv::kLg && gvNearItems(g_gvNear[d][k], type, out, 0).empty()) return gv::kFar;
@@ -2401,8 +2435,8 @@ int main(int argc, char** argv) {
                         st.y1 = row.yTop - row.head - 2;
                         if (changed) printf("[cluster] lanes %s\n", laneText.c_str());
                     }
-                    if (g_wide6wa && !colourHud) {   // a plain 6WA's wide area: our own drawing (the destination's flag) 30 px
-                        st.x0 = 62; st.x1 = 138;        // right of BMW's old box, nearer its middle (owner 2026-12-19); the
+                    if (g_wide6wa && !colourHud) {   // a plain 6WA's wide area: our own drawing (the destination's flag) 20 px
+                        st.x0 = 52; st.x1 = 128;        // right of BMW's old box, nearer its middle (owner 2026-12-19); the
                     } else if (here && (limit || alert)) {   // badges lie right of x 146 there. Else kept clear of them (badges())
                         if (!colourHud) st.x1 = 90;            // 6WA: sign r = 26 at x 119 starts at x 93
                         else if (!lanes.empty()) st.x0 = 58;   // colour HUD, alert above sign: r = 14 at x 40.5 ends at x 54.5
@@ -2421,6 +2455,7 @@ int main(int argc, char** argv) {
                         g_inst = kDraw;
                     } else if (!ownShape && g_gv[0].ok && !g_hud05) {   // BMW's frame, then our lane row (where BMW's has no pair) and badges
                         gv::Items v, a, numberOn;   // numberOn: the far view's small symbol, or the near view's items
+                        bool ringNumber = false;    // a near roundabout: our ring, the number in its middle (ownRing)
                         if (kind == gv::kFar) {
                             v = gv::compass(g_gv[0]);
                             const gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
@@ -2430,45 +2465,28 @@ int main(int argc, char** argv) {
                             // without it, its ring with the exit number in the middle (owner 2026-12-19)
                             const gv::Display& d = g_gvNear[0][kind];
                             const gv::Items w = gvNearItems(d, btype, bout, d3);
-                            const bool ringOnly = isRoundabout(big);
+                            const bool ringOnly = isRoundabout(big) && g_wide6wa;
                             for (size_t i = 0; i < w.size(); ++i) {
                                 const bool arrowPart = gv::guidingArrow(w[i], d.view);
                                 if (ringOnly && arrowPart) continue;
                                 (layout.dec && arrowPart ? a : v).push_back(w[i]);
                             }
                             numberOn = w;
-                            if (ringOnly && g_wide6wa) {
-                                // the ring alone (BMW's red rings, the black middle, the stub you come in by and the one
-                                // you leave by) 1.2 times as big, about the ring's left edge and the bottom of the stub
-                                // you come in by (53,126 in BMW's near view 1401): it grows right and up into the arrow's
-                                // room, off the car's own signs on the left, the lane row and our sign (owner 2026-12-19). Without the exit's angle (Waze) no stub to leave by: BMW's
-                                // would point straight on; the number says which exit
-                                gv::Items ring;
-                                for (size_t i = 0; i < v.size(); ++i) {
-                                    gv::Item it = v[i];
-                                    if (!n.hasAngle && it.kind == gv::kStroke) {
-                                        int lowest = 0;
-                                        for (size_t k = 0; k < it.p.size(); ++k) if (it.p[k].y > lowest) lowest = it.p[k].y;
-                                        if (lowest < 120) continue;   // not the stub you come in by (to y 126)
-                                    }
-                                    for (size_t k = 0; k < it.p.size(); ++k) {
-                                        it.p[k].x = (int)floor(53 + (it.p[k].x - 53) * 1.2 + 0.5);
-                                        it.p[k].y = (int)floor(126 + (it.p[k].y - 126) * 1.2 + 0.5);
-                                    }
-                                    it.size = (int)floor(it.size * 1.2 + 0.5);
-                                    ring.push_back(it);
-                                }
-                                v = ring;
-                                numberOn = ring;
+                            if (ringOnly && g_wide6wa) {   // our own roundabout instead (ownRing below)
+                                v.clear();
+                                const gv::Items r = ownRing(big == 32 || big == 33 || big == 43 || big == 44);
+                                v.insert(v.end(), r.begin(), r.end());
+                                ringNumber = true;
                             }
                         }
                         // a roundabout's exit number (Waze's ring, Android Auto's, the iPhone's): beside the far view's small
                         // roundabout, in the middle of the near view's ring (user 2026-12-18; the near view without its
                         // arrow since 2026-12-19)
                         gv::NumberAt at = { 0, 0, 0, false };
+                        if (ringNumber) { at.x = kOwnRingX; at.y = kOwnRingY; at.h = 26; at.centred = true; }
                         const bool numberHere = n.exitNo > 0 && n.exitNo < 100 && isRoundabout(big) &&
-                                                (kind == gv::kFar || kind == gv::kLg) &&
-                                                gv::exitNumberAt(numberOn, kind == gv::kFar, at);
+                                                (ringNumber || ((kind == gv::kFar || kind == gv::kLg) &&
+                                                                gv::exitNumberAt(numberOn, kind == gv::kFar, at)));
                         const size_t laneFrom = v.size();   // the lane row is not moved by cluster-6wa-tune
                         if (g_wide6wa && !lanes.empty()) {   // BMW's lane row in its strip, with the picture (one gvDraw:
                             const gv::Items l = gvLaneItems(g_gv[0], lanes);   // a 6WA's items count from 0 in it)

@@ -51,11 +51,11 @@ switched on.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
   characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
   are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
-- Roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near, BMW's ring
-  without its arrow, 1.2 times as big, the exit number in its middle (the exit's stub only with its angle, which Waze
-  does not give). Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
-- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot, nearer the middle; on the
-  right, mirrored: host.
+- Roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near (from 320 m)
+  our own roundabout, BMW's small one drawn large (three arcs with arrowheads), the exit number in its middle. Straight
+  on near: BMW's near view's arrow alone, no longer the same picture as far away. Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
+- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot, 20 px nearer the middle; on
+  the right, mirrored: host.
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
 - The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
