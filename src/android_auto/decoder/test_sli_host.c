@@ -389,6 +389,11 @@ static void test_pulse(void)
         check(label, run_pulse(1100, 200, 60, txt, three ? 22 : 26, 50, 4, 1) == kSpeeds[i]);
     }
     check("pulse: a red disc without digits not read", run_pulse(1100, 200, 60, "", 0, 0, 0, 0) == 0);
+    /* only Waze's corner (sli_x0_pct, sli_y1_pct): red with white digits elsewhere on the map is no limit (car log
+     * 2026-12-19: 90 read as 50 and 5 just after recalculations) */
+    check("pulse: a disc on the left of the map not read", run_pulse(300, 120, 40, "50", 17, 34, 3, 0) == 0);
+    check("pulse: a disc low on the right not read", run_pulse(1100, 380, 40, "50", 17, 34, 3, 0) == 0);
+    check("pulse: the same disc in Waze's corner read", run_pulse(1100, 90, 40, "50", 17, 34, 3, 0) == 50);
 }
 
 int main(void)

@@ -590,6 +590,14 @@ static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, c
  * Its digits go into a patch inverted to the usual sign's (dark on white) for sli_classify_digit. */
 #define SLI_RED(X, Y) sli_is_red(yp[(Y) * ystride + (X)], up[((Y) >> 1) * uvstride + ((X) >> 1)], vp[((Y) >> 1) * uvstride + ((X) >> 1)])
 #define SLI_WHITE(X, Y) sli_is_white(yp[(Y) * ystride + (X)], up[((Y) >> 1) * uvstride + ((X) >> 1)], vp[((Y) >> 1) * uvstride + ((X) >> 1)])
+/* where the sign and the pulse are looked for, in percent of the picture: from sli_x0_pct of its width on, down to
+ * sli_y1_pct of its height. Waze on CarPlay, the only one read since the AltScreen (sn_waze_guiding: its card in
+ * nav.state), draws its sign in the top right corner, beside its speedometer (x 1059, y 47 of 1280 x 480, the owner's
+ * screenshot 2026-12-19); the whole picture was searched, and red with white digits elsewhere on the map read as a
+ * limit (car log 2026-12-19: 90 read as 50 and 5 just after recalculations, the map moving). The host tests of other
+ * layouts set 0 / 100 */
+static int sli_x0_pct = 65, sli_y1_pct = 45;
+
 static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride, int w, int h,
                           int x_aspect_q8, int* out_conf)
 {
@@ -600,8 +608,9 @@ static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, con
     static uint8_t patch[WX * WY], seen[WX * WY];
     static int q[WX * WY];   /* positions up to 57 024: an int (a short wrapped past 32 767) */
     int done[32][4], ndone = 0;
-    for (int y = 6; y < h - 40; y += 3)
-        for (int x = 8; x < w - 8; x += 4) {
+    const int py1 = h * sli_y1_pct / 100 < h - 40 ? h * sli_y1_pct / 100 : h - 40, px0 = w * sli_x0_pct / 100 > 8 ? w * sli_x0_pct / 100 : 8;
+    for (int y = 6; y < py1; y += 3)
+        for (int x = px0; x < w - 8; x += 4) {
             if (!SLI_RED(x, y) || SLI_RED(x, y - 3))
                 continue;
             int skip = 0, run = 0;   /* a disc's top: red at least 12 px down (map lines and pins are thinner) */
@@ -763,8 +772,8 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
 
     int best_speed = 0, best_conf = 0, best_cx = 0, best_cy = 0, best_ry = 0;
     int tried[32][4], ntried = 0;
-    const int y_min = 24, y_max = act_h - 8;
-    const int x_min = 12, x_max = w - 12;
+    const int y_min = 24, y_max = act_h * sli_y1_pct / 100 < act_h - 8 ? act_h * sli_y1_pct / 100 : act_h - 8;
+    const int x_min = w * sli_x0_pct / 100 > 12 ? w * sli_x0_pct / 100 : 12, x_max = w - 12;
 
     for (int y = y_min; y < y_max; y += 2) {
         for (int x = x_min; x < x_max; x += 3) {
