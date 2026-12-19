@@ -278,7 +278,7 @@ function Mic_Show(text) {
 async function Mic_Start() {
     if (!window.isSecureContext || !navigator.mediaDevices) {
         const https = "https://" + window.location.hostname + ":" + (window.location.port || 80) + window.location.pathname + window.location.search;
-        if (confirm("[[Browsers give the microphone only to https pages. Open this page over https? The browser asks once whether to trust the car's certificate.]]")) window.location.href = https;
+        if (await Ui_Confirm("[[Browsers give the microphone only to https pages. Open this page over https? The browser asks once whether to trust the car's certificate.]]")) window.location.href = https;
         return;
     }
     try {

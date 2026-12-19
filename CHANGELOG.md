@@ -46,6 +46,8 @@ switched on.
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
   cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
+- The web page's messages and questions (reboot, replace files, install, the menu's confirmations, the microphone's
+  https) in Bootstrap dialogs instead of the browser's alert / confirm boxes: host (drawn in a browser).
 - Live view: the steering wheel's PHONE too (our phone list, or answer / end the iPhone's call); a list moved from the
   page no longer closes with the HMI's own (which never saw the page's keys), only 5 s after the page's last key; the
   track list drawn as the cluster shows it, its three rows in place, the focus moving: host.
