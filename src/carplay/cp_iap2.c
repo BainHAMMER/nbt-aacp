@@ -981,6 +981,13 @@ static void nav_write(void)
     g_rg.written = ms_now();
 }
 
+/* the iPhone's own route guidance is in nav.state (status=1 written by nav_write): the AltScreen's card reader
+ * (cp_alt.c) leaves nav.state to it, owner 2026-12-19 */
+int iap2_nav_active(void)
+{
+    return g_rg.active;
+}
+
 static void manoeuvre(const unsigned char* p, unsigned n)
 {
     unsigned l, i, at = 0, len = 0;

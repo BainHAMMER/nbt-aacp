@@ -5,6 +5,7 @@
  * Without arguments: cards drawn from the reader's own templates (cp_alt_tpl.h) where the iPhone draws them at 1280 x 200
  * (icon at x 36, distance at x 106, street at x 27, the bar from row 134 with lanes in the middle and the next turn at
  * the right), and pictures that are no card.
+ * cp_alt_pub.h: when readings go into nav.state (settling, the iPhone's own guidance first, kept fresh, cleared).
  * With a recording (1280 x 200 luma frames, ffmpeg -pix_fmt gray) and its reviewed readings (frame, then the fields
  * as local/alt/tools/run.c prints them): every listed frame read again and compared. Recordings stay in local/.
  *
@@ -15,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cp_alt_card.h"
+#include "cp_alt_pub.h"
 
 static int g_n, g_bad;
 static void check(const char* what, int ok)
@@ -182,9 +184,59 @@ static void test_recording(const char* frames, const char* expected)
     fclose(e);
 }
 
+static struct ac_result card(int type, const char* dist, const char* road)
+{
+    struct ac_result r;
+    memset(&r, 0, sizeof(r));
+    r.status = 1;
+    r.type = type;
+    r.unit = 1;
+    r.type2 = -1;
+    strcpy(r.dist_text, dist);
+    r.dist_m = atol(dist);
+    strcpy(r.road, road);
+    return r;
+}
+
+static void test_publish(void)
+{
+    struct alt_pub p;
+    struct ac_result none, a = card(8, "380", "Str. Fetesti"), b = card(8, "370", "Str. Fetesti"),
+                           half = card(8, "370", "Str. Fe");
+    memset(&p, 0, sizeof(p));
+    memset(&none, 0, sizeof(none));
+    none.type2 = -1;
+    check("publish: nothing before a reading", !alt_pub_tick(&p, 0, 0));
+    alt_pub_reading(&p, &a, 1000);
+    check("publish: not before 300 ms", !alt_pub_tick(&p, 1200, 0));
+    check("publish: after 300 ms", alt_pub_tick(&p, 1300, 0) && alt_same(&p.shown, &a) && p.ours);
+    check("publish: not again", !alt_pub_tick(&p, 1400, 0));
+    alt_pub_reading(&p, &half, 1500);   /* a card sliding: a picture each 33 ms, none stands */
+    alt_pub_reading(&p, &b, 1533);
+    check("publish: a reading that did not stand is not written", !alt_pub_tick(&p, 1700, 0) && alt_same(&p.shown, &a));
+    check("publish: the one that stood", alt_pub_tick(&p, 1833, 0) && alt_same(&p.shown, &b));
+    check("publish: kept fresh every 5 s", !alt_pub_tick(&p, 6000, 0) && alt_pub_tick(&p, 6833, 0));
+    check("publish: the iPhone's own guidance first", !alt_pub_tick(&p, 7000, 1) && !p.ours);
+    alt_pub_reading(&p, &a, 7100);
+    check("publish: nothing while it guides", !alt_pub_tick(&p, 8000, 1) && !alt_pub_tick(&p, 20000, 1));
+    check("publish: ours again when it stops", alt_pub_tick(&p, 20100, 0) && alt_same(&p.shown, &a) && p.ours);
+    alt_pub_reading(&p, &none, 21000);
+    check("publish: no card clears ours", alt_pub_tick(&p, 21300, 0) && !p.shown.status && !p.ours);
+    check("publish: and is not written again", !alt_pub_tick(&p, 30000, 0));
+    check("publish: the end clears nothing of others", !alt_pub_end(&p));
+
+    memset(&p, 0, sizeof(p));   /* no card first: another source's nav.state is not touched */
+    alt_pub_reading(&p, &none, 0);
+    check("publish: no card at first writes nothing", !alt_pub_tick(&p, 500, 0));
+    alt_pub_reading(&p, &a, 600);
+    check("publish: then a card", alt_pub_tick(&p, 900, 0));
+    check("publish: the end clears ours", alt_pub_end(&p));
+}
+
 int main(int argc, char** argv)
 {
     test_drawn();
+    test_publish();
     if (argc >= 3)
         test_recording(argv[1], argv[2]);
     printf("%d checks, %d failed\n", g_n, g_bad);

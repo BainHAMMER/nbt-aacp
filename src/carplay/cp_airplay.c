@@ -248,7 +248,7 @@ struct session {
     pthread_t ntp_rx, ntp_tx;
     int ntp_on;
     /* streams */
-    int screen, audio[3], mic_pending, mic_call;
+    int screen, alt, audio[3], mic_pending, mic_call;   /* alt: the AltScreen (111, cp_alt.c) */
     struct net_addr mic_to;
     unsigned char mic_key[32];
     int mic_rate, mic_channels, mic_frames, mic_codec;
@@ -268,6 +268,7 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur and event sen
 static struct session* g_cur;
 static int g_sessions;
 static int g_open;
+static int g_alt;                                           /* /info declared the AltScreen (cp_alt.c) */
 static const struct iap2_carplay* g_wireless;              /* wireless: the iAP2 tunnel's CarPlay parameters */
 
 /* ---- encrypted frames: {u16 LE length, ciphertext, 16-byte tag}, AAD = the length, nonce = counter ---- */
@@ -780,6 +781,7 @@ static void oem_icon(struct bp* d)
 
 static struct bp* info_plist(void)
 {
+    struct bp* displays;
     struct bp* d = bp_dict();
     struct bp *modes, *list, *disp, *area, *safe;
     const int w = g_opt.wireless;
@@ -862,6 +864,7 @@ static struct bp* info_plist(void)
     bp_add(list, bp_str("vocoderInfo"));
     bp_add(list, bp_str("enhancedRequestCarUI"));
     list = bp_set(d, "displays", bp_array());
+    displays = list;
     disp = bp_add(list, bp_dict());
     bp_set(disp, "uuid", bp_str(MAIN_UUID));
     bp_set(disp, "type", bp_int(110));
@@ -912,6 +915,10 @@ static struct bp* info_plist(void)
     if (!g_opt.rounded)   /* square corners: the screen masks its own (see above) */
         bp_set(disp, "cornerMasks", bp_bool(1));
     say("airplay: /info corners: %s", g_opt.rounded ? "rounded (Prefer rounded corners)" : "square (cornerMasks)");
+    g_alt = alt_wanted();   /* the second screen with the turn card, read for the cluster (cp_alt.c) */
+    if (g_alt)
+        alt_display(displays);
+    say("airplay: /info AltScreen (turn card for the cluster): %s", g_alt ? "1280x200 declared" : "not declared");
     list = bp_set(d, "hidDevices", bp_array());
     bp_add(list, hid_device(HID_KNOB, "BMW iDrive Controller", KNOB_DESCRIPTOR, sizeof(KNOB_DESCRIPTOR)));
     bp_add(list, hid_device(HID_MEDIA, "BMW Media Keys", MEDIA_DESCRIPTOR, sizeof(MEDIA_DESCRIPTOR)));
@@ -1332,6 +1339,23 @@ void airplay_siri(void)
 void airplay_key_frame(void)
 {
     send_simple("forceKeyFrame", 0);
+}
+
+/* the AltScreen's: forceKeyFrame and showUI with its uuid, as ChairPlay (GPL-3.0, upstream showClusterUrl) sends them */
+void airplay_alt_key_frame(void)
+{
+    struct bp* p = bp_dict();
+    bp_set(p, "uuid", bp_str(ALT_UUID));
+    send_simple("forceKeyFrame", p);
+}
+
+void airplay_alt_show(const char* url)
+{
+    struct bp* p = bp_dict();
+    bp_set(p, "uuid", bp_str(ALT_UUID));
+    bp_set(p, "url", bp_str(url));
+    send_simple("showUI", p);
+    say("airplay: showUI %s on the AltScreen", url);
 }
 
 /* the iPhone is asked to show one of its CarPlay apps by its URL ("mobilephone:" for Phone, "maps:" for Maps; none:
@@ -1884,6 +1908,8 @@ static void setup_session(struct session* s, const struct bp* d, struct response
      * ChairPlay (GPL-3.0, read as the reference) does. The board keeps iAP2 on its own Bluetooth, as tested. */
     if (g_opt.wireless_local)
         bp_add(features, bp_str("iAPChannel"));
+    if (g_alt)   /* the second display of /info (ChairPlay enables it so) */
+        bp_add(features, bp_str("altScreen"));
     if (asked && asked->type == BP_ARRAY)
         for (i = 0; i < asked->n; ++i) {
             if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "viewAreas"))
@@ -1933,6 +1959,17 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             say("airplay: screen stream on port %u", port);
             if (g_opt.wireless)   /* wired: RECORD and its stage came first (cp.h) */
                 cp_step(STEP_SCREEN, "CarPlay: setting up the screen");
+        } else if (type == 111 && g_alt) {   /* the AltScreen: its turn card for the cluster (cp_alt.c) */
+            unsigned short port = 0;
+            if (alt_open(key, &port))
+                continue;
+            s->alt = 1;
+            {
+                struct bp* e = bp_add(streams, bp_dict());
+                bp_set(e, "type", bp_int(111));
+                bp_set(e, "dataPort", bp_int(port));
+            }
+            say("airplay: AltScreen stream on port %u", port);
         } else if (type >= 100 && type <= 102) {
             unsigned short dp = 0, cport = 0;
             const char* audio_type = bp_text(st, "audioType");
@@ -1999,6 +2036,8 @@ static void teardown(struct session* s, const struct bp* d)
     if (!list || list->type != BP_ARRAY || !list->n) {
         say("airplay: TEARDOWN of everything");
         screen_close();
+        alt_close();
+        s->alt = 0;
         audio_stream_close(-1);
         mic_stop();
         if (s->tunnel)
@@ -2013,6 +2052,9 @@ static void teardown(struct session* s, const struct bp* d)
         if (type == 110) {
             screen_close();
             s->screen = 0;
+        } else if (type == 111) {
+            alt_close();
+            s->alt = 0;
         } else if (type == 130 && s->tunnel) {
             tunnel_close();
             s->tunnel = 0;
@@ -2195,6 +2237,7 @@ static void session_end(struct session* s)
     if (current) {   /* only the session they belong to ends them (see g_cur) */
         mic_stop();
         screen_close();
+        alt_close();
         audio_stream_close(-1);
     }
     if (s->tunnel)

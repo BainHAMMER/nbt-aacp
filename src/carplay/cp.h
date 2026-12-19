@@ -196,6 +196,16 @@ extern volatile int g_call_status;
 
 /* ---- cp_screen.c ---- */
 
+struct bp;
+/* the iPhone's second screen (stream 111) with its turn card, read for the cluster (cp_alt.c) */
+#define ALT_UUID "3c9e5d27-8a41-4f6b-b2d0-7e15a9c4f803"
+void airplay_alt_key_frame(void);       /* forceKeyFrame for the AltScreen (cp_airplay.c) */
+void airplay_alt_show(const char* url); /* showUI on the AltScreen */
+int alt_wanted(void);                   /* declared in /info: built with it, and the Waze arrows on */
+void alt_display(struct bp* displays);  /* its display in /info's displays */
+int alt_open(const unsigned char key[32], unsigned short* port);
+void alt_close(void);
+int iap2_nav_active(void);              /* the iPhone's own route guidance is in nav.state (cp_iap2.c) */
 int screen_open(const unsigned char key[32], unsigned short* port);
 void screen_close(void);
 long long screen_last_message(void);   /* ms_now() of the iPhone's last screen message (one comes every second), 0 =
