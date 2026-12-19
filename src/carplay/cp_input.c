@@ -4,7 +4,9 @@
  *
  * nbt_knob writes one line per event into input.fifo, as for Android Auto: "R 65536 <delta>" (turn) and
  * "K <Android key code> <1 down | 0 up>". Here they become HID reports over AirPlay's event connection:
- *   turn -> knob wheel (one report per step, then a rest report); NBT_KNOB_INVERT / --knob-invert turns it around
+ *   turn -> knob wheel: the turns read together as one report of their steps added up (127 at most a report), then a
+ *   rest report (2026-12-19: until then one report and one rest a step; turned fast, the event connection fell
+ *   behind the knob: car 2026-12-19, cp_airplay.c event_send); NBT_KNOB_INVERT / --knob-invert turns it around
  *   tilt up / down / left / right (19-22) -> knob y -127 / +127, x -127 / +127 for TILT_MS, then rest (a nudge)
  *   push (23) -> knob select held while pressed; BACK (4) -> knob back; HOME (3) -> knob home
  *   media keys: PLAY_PAUSE 85, PLAY 126, PAUSE 127, NEXT 87, PREVIOUS 88 -> the media HID (1 play, 2 pause,
@@ -72,21 +74,30 @@ static void phone(unsigned code)
     airplay_hid(HID_PHONE, &r, 1);
 }
 
+/* the turns read so far and not sent yet: sent by wheel_flush, at the end of what one read gave and before any key */
+static int g_wheel;
+
+static void wheel_flush(void)
+{
+    if (!g_wheel)
+        return;
+    while (g_wheel) {
+        const int step = g_wheel > 127 ? 127 : g_wheel < -127 ? -127 : g_wheel;
+        knob(0, 0, step);
+        g_wheel -= step;
+    }
+    knob(0, 0, 0);
+}
+
 static void line(const char* l)
 {
     unsigned code;
     int value;
     if (sscanf(l, "R %u %d", &code, &value) == 2) {
-        if (g_opt.knob_invert)
-            value = -value;
-        while (value) {
-            const int step = value > 127 ? 127 : value < -127 ? -127 : value;
-            knob(0, 0, step);
-            value -= step;
-        }
-        knob(0, 0, 0);
+        g_wheel += g_opt.knob_invert ? -value : value;
         return;
     }
+    wheel_flush();   /* a key after turns: the turns first, in their order */
     if (sscanf(l, "K %u %d", &code, &value) != 2)
         return;
     if (value && (code == 85 || code == 126 || code == 127 || code == 87 || code == 88))
@@ -246,6 +257,10 @@ static void* input_thread(void* arg)
                 line(p);
             p = e + 1;
         }
+        if (airplay_connected())
+            wheel_flush();
+        else
+            g_wheel = 0;
         n = (unsigned)(buf + n - p);
         memmove(buf, p, n);
     }

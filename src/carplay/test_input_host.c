@@ -1,12 +1,15 @@
 /* nbt_carplay host test: the key lines of input.fifo as knob HID reports (cp_input.c's line()).
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Kammelleon
+ * Copyright (C) 2026 Valentin Radu (the turns read together, 2026-12-19)
  *
  *   gcc -std=gnu99 -Wall -Wextra -Isrc/carplay src/carplay/test_input_host.c -lpthread -o test_input
  *   ./test_input        (exit 0 = every check passed)
  *
  * Checks what a tilt sends (the end of the axis in its direction, the rest report TILT_MS later, nothing on the
- * release), and that turns, the push and BACK send what they did.
+ * release), and that turns, the push and BACK send what they did. Turns go out at the end of what one read of
+ * input.fifo gave (wheel_flush, as input_thread does): added up into one report (at most 127 a report) and one rest,
+ * a key after turns sending the turns first, inverted with --knob-invert.
  */
 #include "cp_input.c"
 
@@ -81,10 +84,12 @@ int main(void)
     }
     g_count = 0;
     line("R 65536 2");
+    wheel_flush();
     check("turn 2: one report with wheel 2, then rest",
           g_count == 2 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0));
     g_count = 0;
     line("R 65536 -1");
+    wheel_flush();
     check("turn -1: wheel -1, then rest", g_count == 2 && knob_is(0, 0, 0, 0, -1) && knob_is(1, 0, 0, 0, 0));
     g_count = 0;
     line("K 23 1");
@@ -97,6 +102,45 @@ int main(void)
     line("K 4 1");
     line("K 4 0");
     check("BACK: back held, then released", g_count == 2 && knob_is(0, 4, 0, 0, 0) && knob_is(1, 0, 0, 0, 0));
+    /* the turns read together (the knob turned fast; car 2026-12-19: two messages a step left the event connection
+     * behind) */
+    g_count = 0;
+    for (i = 0; i < 5; i++)
+        line("R 65536 1");
+    wheel_flush();
+    check("five turns in one read: one report of 5, then rest",
+          g_count == 2 && knob_is(0, 0, 0, 0, 5) && knob_is(1, 0, 0, 0, 0));
+    g_count = 0;
+    line("R 65536 1");
+    line("R 65536 -1");
+    wheel_flush();
+    check("one up and one down in one read: nothing sent", g_count == 0);
+    g_count = 0;
+    line("R 65536 1");
+    line("R 65536 1");
+    line("K 23 1");
+    line("R 65536 -1");
+    wheel_flush();
+    line("K 23 0");
+    check("turns, a push, a turn: 2 and rest first, then the push, -1 and rest",
+          g_count == 6 && knob_is(0, 0, 0, 0, 2) && knob_is(1, 0, 0, 0, 0) && knob_is(2, 1, 0, 0, 0) &&
+              knob_is(3, 1, 0, 0, -1) && knob_is(4, 1, 0, 0, 0) && knob_is(5, 0, 0, 0, 0));
+    g_count = 0;
+    line("R 65536 100");
+    line("R 65536 100");
+    wheel_flush();
+    check("200 steps: 127, 73, then rest",
+          g_count == 3 && knob_is(0, 0, 0, 0, 127) && knob_is(1, 0, 0, 0, 73) && knob_is(2, 0, 0, 0, 0));
+    g_opt.knob_invert = 1;
+    g_count = 0;
+    for (i = 0; i < 5; i++)
+        line("R 65536 1");
+    wheel_flush();
+    check("inverted: one report of -5, then rest", g_count == 2 && knob_is(0, 0, 0, 0, -5) && knob_is(1, 0, 0, 0, 0));
+    g_opt.knob_invert = 0;
+    g_count = 0;
+    wheel_flush();
+    check("nothing read: nothing sent", g_count == 0);
     printf(g_bad ? "FAILED: %d\n" : "all as intended\n", g_bad);
     return g_bad != 0;
 }

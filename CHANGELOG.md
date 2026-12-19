@@ -71,6 +71,10 @@ switched on.
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
   street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
   added as a known icon: host.
+- CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. Its turns read together go to the
+  iPhone as one report (they were two messages a step), and the event connection is sent on outside the session
+  lock with a 3 s limit: a send the iPhone did not take held that lock for ever, the iPhone stopped its picture and
+  the session ended, its end hanging (car 2026-12-19). A backlog of unanswered messages is logged: host.
 - Waze's speed sign is looked for only in the top half of the picture (top right on the map, elsewhere on the home
   screen), not on the whole picture: red with white digits low on the map was read as a limit (90 as 50 and 5 right
   after recalculations): host.

@@ -240,6 +240,9 @@ struct session {
     int ev_listen, ev_s;
     struct cipher ev;
     unsigned ev_cseq;
+    int ev_busy;              /* event_send()s on this session right now (under g_m): it is freed only at 0 */
+    unsigned ev_answered;     /* the iPhone's answers to them (event_thread) */
+    long long ev_backlog_ms;  /* when the backlog was last logged */
     pthread_t ev_thread;
     int ev_thread_on;
     /* timing */
@@ -260,7 +263,14 @@ struct session {
     volatile int closing;
 };
 
-static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur and event sends */
+static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur, g_open, g_sessions, a session's ev_s / ev_busy */
+/* The event connection's sending (its sealing counter and the socket), ours and our answers: taken before g_m, never
+ * while g_m is held. Until 2026-12-19 event_send sent while holding g_m, with no time limit: a send the iPhone did not
+ * take (the knob turned fast, two messages a step, over Wi-Fi) held g_m, and with it the control connection's requests
+ * (is_current), so the iPhone stopped its picture and the session ended, its end hanging (car 2026-12-19, 19:32) */
+static pthread_mutex_t g_ev_tx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_ev_idle = PTHREAD_COND_INITIALIZER;   /* a session's ev_busy went down (session_thread waits) */
+#define EV_SEND_MS 3000   /* an event message the iPhone has not taken in this long: the event connection is broken */
 /* The current session: the last one that finished pair-verify (2026-12-03; before, the last connection, also one that
  * only asked for /info). The screen, the audio streams and the microphone belong to the whole process: only the
  * current session sets them up (SETUP of streams), tears them down (TEARDOWN) or ends them with its own end; a SETUP of
@@ -1192,40 +1202,63 @@ static void auth_setup(const struct request* q, struct response* a)
 
 /* ---- the event connection ---- */
 
-/* a command to the current session's iPhone over the event connection (any thread); takes command */
+/* a command to the current session's iPhone over the event connection (any thread); takes command. Sent outside g_m
+ * (g_ev_tx), at most EV_SEND_MS: a message not taken by then leaves a part of a frame on the wire, so the connection
+ * is shut down (event_thread ends it, the session goes on without it until it ends) rather than waiting for ever */
 static int event_send(struct bp* command)
 {
     char head[200];
     unsigned char *body, *plain, *wire;
-    unsigned bn, wn;
-    int k, r = -1;
+    unsigned bn, wn, sent;
+    int k, fd, r = -1;
     struct session* s;
     body = bp_encode(command, &bn);
     bp_free(command);
     if (!body)
         return -1;
-    pthread_mutex_lock(&g_m);   /* the session is not freed while this is held (session_end) */
+    pthread_mutex_lock(&g_ev_tx);
+    pthread_mutex_lock(&g_m);
     s = g_cur;
     if (!s || s->ev_s < 0) {
         pthread_mutex_unlock(&g_m);
+        pthread_mutex_unlock(&g_ev_tx);
         free(body);
         return -1;
     }
+    fd = s->ev_s;
+    ++s->ev_busy;   /* the session is not freed until this send is over (session_thread) */
     k = snprintf(head, sizeof(head), "POST /command RTSP/1.0\r\nContent-Type: " PLIST
                                      "\r\nContent-Length: %u\r\nCSeq: %u\r\n\r\n",
                  bn, ++s->ev_cseq);
+    sent = s->ev_cseq;
+    pthread_mutex_unlock(&g_m);
+    /* the backlog: messages the iPhone has not answered yet, logged at most once in 5 s from 20 on */
+    if (sent - s->ev_answered >= 20 && ms_now() - s->ev_backlog_ms >= 5000) {
+        s->ev_backlog_ms = ms_now();
+        say("airplay: event connection: %u messages not answered yet", sent - s->ev_answered);
+    }
     plain = (unsigned char*)malloc((unsigned)k + bn);
     if (plain) {
         memcpy(plain, head, (unsigned)k);
         memcpy(plain + k, body, bn);
         wire = seal_frames(&s->ev, plain, (unsigned)k + bn, &wn);
         if (wire) {
-            r = net_send(s->ev_s, wire, (int)wn);
+            const long long t0 = ms_now();
+            r = net_send(fd, wire, (int)wn);
+            if (r) {
+                say("airplay: event connection: a message not taken in %lld ms (%u not answered): shut down",
+                    ms_now() - t0, sent - s->ev_answered);
+                net_shutdown(fd);
+            }
             free(wire);
         }
         free(plain);
     }
+    pthread_mutex_lock(&g_m);
+    --s->ev_busy;
+    pthread_cond_broadcast(&g_ev_idle);
     pthread_mutex_unlock(&g_m);
+    pthread_mutex_unlock(&g_ev_tx);
     free(body);
     return r;
 }
@@ -1252,6 +1285,7 @@ static void* event_thread(void* arg)
     hkdf512(s->shared, 32, "Events-Salt", "Events-Write-Encryption-Key", s->ev.key_write, 32);
     hkdf512(s->shared, 32, "Events-Salt", "Events-Read-Encryption-Key", s->ev.key_read, 32);
     s->ev.n_read = s->ev.n_write = 0;
+    net_send_timeout(c, EV_SEND_MS);
     pthread_mutex_lock(&g_m);
     s->ev_s = c;
     pthread_mutex_unlock(&g_m);
@@ -1270,7 +1304,9 @@ static void* event_thread(void* arg)
             break;
         }
         while ((used = parse_request(plain, pn, &q)) > 0) {
-            if (strncmp(q.method, "RTSP/", 5) && strncmp(q.method, "HTTP/", 5)) {   /* a request, not an answer */
+            if (!strncmp(q.method, "RTSP/", 5) || !strncmp(q.method, "HTTP/", 5))
+                ++s->ev_answered;   /* the iPhone's answer to one of ours (event_send's backlog) */
+            else {   /* a request, not an answer */
                 struct response a;
                 unsigned char* wire;
                 unsigned wn;
@@ -1285,13 +1321,14 @@ static void* event_thread(void* arg)
                 if (wire) {
                     unsigned sealed_n;
                     unsigned char* sealed;
-                    pthread_mutex_lock(&g_m);
+                    pthread_mutex_lock(&g_ev_tx);
                     sealed = seal_frames(&s->ev, wire, wn, &sealed_n);
                     if (sealed) {
-                        net_send(c, sealed, (int)sealed_n);
+                        if (net_send(c, sealed, (int)sealed_n))
+                            say("airplay: event connection: our answer not taken in %d ms", EV_SEND_MS);
                         free(sealed);
                     }
-                    pthread_mutex_unlock(&g_m);
+                    pthread_mutex_unlock(&g_ev_tx);
                     free(wire);
                 }
             }
@@ -1304,10 +1341,12 @@ static void* event_thread(void* arg)
         }
     }
     say("airplay: event connection closed");
+    pthread_mutex_lock(&g_ev_tx);   /* no send on it any more (event_send holds g_ev_tx while it sends) */
     pthread_mutex_lock(&g_m);
     s->ev_s = -1;
     pthread_mutex_unlock(&g_m);
     net_close(c);
+    pthread_mutex_unlock(&g_ev_tx);
     return 0;
 }
 
@@ -2323,6 +2362,10 @@ static void* session_thread(void* arg)
         }
     }
     session_end(s);
+    pthread_mutex_lock(&g_m);   /* an event_send still on this session (at most EV_SEND_MS) */
+    while (s->ev_busy)
+        pthread_cond_wait(&g_ev_idle, &g_m);
+    pthread_mutex_unlock(&g_m);
     /* the secrets (SRP, K, the shared secret, the control / event / microphone keys) are wiped before the memory goes
      * back (2026-12-03, as the GPL fork of this code did); the buffers after them are not */
     mbedtls_platform_zeroize(s, offsetof(struct session, raw));
