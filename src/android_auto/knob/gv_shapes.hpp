@@ -601,8 +601,10 @@ inline int xw(const Display& s, int e) { return (unsigned)s.lane[1 + 4 * e] >> 2
 inline void entry(const Display& s, int e, double x, double y, Items& out) {   // kind 2: an image, origin at (x, y)
     if ((s.lane[1 + 4 * e] & 0xFFFF) == 2) image(s.m, (unsigned)s.lane[2 + 4 * e] >> 24, carrow::mk(x, y), false, s.hud, out);
 }
-inline Items lanes(const Display& s, const std::vector<bool>& take) {
+// rowEnd: the row's right end instead of the view's (laneX1), -1 the view's own
+inline Items lanes(const Display& s, const std::vector<bool>& take, int rowEnd = -1) {
     Items out;
+    const int laneX1 = rowEnd >= 0 ? rowEnd : s.laneX1;
     const std::vector<int>& L = s.lane;
     const size_t n0 = take.size();
     if (!n0 || L.empty()) return out;
@@ -622,10 +624,10 @@ inline Items lanes(const Display& s, const std::vector<bool>& take) {
         if (f + 16 != C - 1) { none[at + 8] = true; rec[at + 7] = false; flags[at + 7] |= 0x40; }
         if (f != 0) { none[at] = true; rec[at] = false; flags[at] |= 0x80; }
     }
-    int pitch = (s.laneX1 - s.laneX0 - left - right) / (int)n;
+    int pitch = (laneX1 - s.laneX0 - left - right) / (int)n;
     if (pitch < (int)(h3 & 0xFFFF)) pitch = h3 & 0xFFFF;
     if (pitch > (int)(h3 >> 16)) pitch = h3 >> 16;
-    const int x = s.laneX0 + left + ((s.laneX1 - s.laneX0 - left - right - pitch * (int)n) >> 1);   // centred (load)
+    const int x = s.laneX0 + left + ((laneX1 - s.laneX0 - left - right - pitch * (int)n) >> 1);   // centred (load)
     const double y = s.laneY0 + (int16_t)((unsigned)L[6] >> 16);
     if (L[7]) {   // the background first (FUN_081c1280): the lanes' width, from y - top to y + bottom (record int 5)
         const int w = (pitch * (int)n >> 1) * 2, top = (int16_t)(L[5] & 0xFFFF), bottom = (int16_t)((unsigned)L[5] >> 16);

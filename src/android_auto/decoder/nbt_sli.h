@@ -538,6 +538,30 @@ static int sli_read_circle(const uint8_t* yp, int ystride, const uint8_t* up, co
     return value;
 }
 
+/* Waze's report card (a pothole, police, a hazard ahead: "Still there" / "Not there", owner's screenshot 2026-12-19):
+ * its "Still there" button, a band of vivid blue (Y 109, U 200, V 60 there) at least a fifth of the picture wide in
+ * its left half, in 20 rows or more below the turn card. Nothing else of Waze's night map passed (the route's cyan has
+ * U 157, the water U 158 / V 104); the "Not there" button, a dark blue, does not either */
+static int sli_detect_card(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride, int w, int h)
+{
+    int rows = 0;
+    for (int y = h * 3 / 10; y < h - 4; y += 2) {
+        int run = 0, best = 0;
+        for (int x = 4; x < w / 2; x += 2) {
+            const int yv = yp[y * ystride + x], uv = up[(y >> 1) * uvstride + (x >> 1)], vv = vp[(y >> 1) * uvstride + (x >> 1)];
+            if (yv >= 60 && yv <= 170 && uv >= 180 && vv <= 90) {
+                run += 2;
+                if (run > best)
+                    best = run;
+            } else
+                run = 0;
+        }
+        if (best >= w / 5)
+            ++rows;
+    }
+    return rows >= 10;   /* every other row: 20 rows */
+}
+
 /* Check for a vivid Waze camera / hazard orange-amber circular alert badge in the top-left alert banner area */
 static int sli_detect_alert(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
                             int w, int h, int sign_cx, int sign_cy, int sign_ry)
@@ -723,10 +747,14 @@ static int sli_read_pulse(const uint8_t* yp, int ystride, const uint8_t* up, con
 
 /* Analyze a YUV 4:2:0 frame with explicit horizontal pixel aspect ratio x_aspect_q8 (256 = 1:1 square pixels,
  * as on all CarPlay resolutions including 1280x480 and 800x480 split800; 410 = 1.6x anamorphic Android Auto) */
+/* 1: the last read's limit was Waze's pulse (the new limit, pulsing as it changes): sli_track shows the alert with it */
+static int sli_pulse_read;
+
 static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t* up, const uint8_t* vp, int uvstride,
                                   int w, int h, int x_aspect_q8, int* out_alert)
 {
     *out_alert = 0;
+    sli_pulse_read = 0;
     if (w < 400 || h < 240)
         return 0;
     if (x_aspect_q8 <= 0)
@@ -870,8 +898,10 @@ static int sli_analyze_yuv_aspect(const uint8_t* yp, int ystride, const uint8_t*
     if (!best_speed) {   /* none of the usual sign: Waze's speeding pulse */
         int conf = 0;
         best_speed = sli_read_pulse(yp, ystride, up, vp, uvstride, w, act_h, x_aspect_q8, &conf);
+        sli_pulse_read = best_speed > 0;
     }
-    *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry);
+    *out_alert = sli_detect_alert(yp, ystride, up, vp, uvstride, w, act_h, best_cx, best_cy, best_ry) ||
+                 sli_detect_card(yp, ystride, up, vp, uvstride, w, act_h);
     return best_speed;
 }
 
@@ -905,11 +935,13 @@ static void sli_write_state(int limit, int alert)
 
 /* what nbt_cluster is given, from each read: a new limit counts once read twice in a row with no other limit between
  * (even when none is shown yet, so a single bad frame never latches for 9-12 s), and stays 9 s after it was last read;
- * the alert as read. Written at every read (nbt_cluster takes the file for 12 s), logged only on a change. sli_track's
- * state is the reader thread's; zeroed when the sign is turned off. */
+ * the alert as read, and for 4 s after a read of Waze's pulse (owner 2026-12-19: so the driver notices the new limit; the
+ * hold bridges the reads, 500 ms apart, that catch the pulse between its beats). Written at every read (nbt_cluster
+ * takes the file for 12 s), logged only on a change. sli_track's state is the reader thread's; zeroed when the sign is
+ * turned off. */
 static struct {
     int limit, alert, cand, hits;
-    long long seen;
+    long long seen, pulse_until;
 } g_sli;
 
 static void sli_track(int speed, int alert, long long now)
@@ -932,7 +964,9 @@ static void sli_track(int speed, int alert, long long now)
         }
     } else if (g_sli.limit && now - g_sli.seen > 9000)
         g_sli.limit = g_sli.cand = g_sli.hits = 0;
-    g_sli.alert = alert > 0;
+    if (speed > 0 && sli_pulse_read)
+        g_sli.pulse_until = now + 4000;
+    g_sli.alert = alert > 0 || now < g_sli.pulse_until;
     sli_write_state(g_sli.limit, g_sli.alert);
     if (g_sli.limit != limit || g_sli.alert != was)
         say("speed limit sign: %d km/h, alert %d", g_sli.limit, g_sli.alert);

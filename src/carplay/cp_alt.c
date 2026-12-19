@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include "cp.h"
@@ -160,6 +161,7 @@ struct reader {
     unsigned params_n, nal_len;
     uint8_t grid[(ALT_W / 2) * (ALT_H / 2)];   /* the last picture read, every other pixel of every other row */
     int have_grid, on, keys_asked;
+    int unknown_run, unknown_saved;   /* readings in a row with an icon not known; its picture kept in this run (alt_keep) */
     long long checked, last_read_ms;
     unsigned long long frames, decoded, read, read_us;
 };
@@ -252,6 +254,33 @@ static void config(struct reader* rd, const unsigned char* b, unsigned n)
  * these samples by far more than ALT_SAME_LEVEL. */
 #define ALT_SAME_LEVEL 24
 #define ALT_SAME_COUNT 6
+/* a card whose icon the reader does not know (Waze's destination flag, ...: owner 2026-12-19): its picture's luma as
+ * snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the first free NN, as its sn-NN.pgm, none once all
+ * 16 are there: to be brought home and made known icons (scripts/alt_card_templates.py). Kept when two readings in a row
+ * had it (one alone is a card's animation), once in each run of them */
+#ifndef ALT_KEEP_DIR
+#define ALT_KEEP_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/snapshots"   /* nbt_decoder.c's RT_DIR "/snapshots" */
+#endif
+static void alt_keep(const AVFrame* f)
+{
+    char path[sizeof(ALT_KEEP_DIR) + 16];
+    int i = 0;
+    mkdir(ALT_KEEP_DIR, 0755);
+    do
+        snprintf(path, sizeof(path), ALT_KEEP_DIR "/alt-%02d.pgm", i);
+    while (access(path, F_OK) == 0 && ++i < 16);
+    FILE* out = i < 16 ? fopen(path, "wb") : 0;
+    if (!out) {
+        say("altscreen: an icon not known, its picture NOT kept (%s)", i < 16 ? "cannot write" : "16 kept already");
+        return;
+    }
+    fprintf(out, "P5 %d %d 255\n", ALT_W, ALT_H);
+    for (int row = 0; row < ALT_H; ++row)
+        fwrite(f->data[0] + (size_t)row * (size_t)f->linesize[0], 1, ALT_W, out);
+    fclose(out);
+    say("altscreen: an icon not known, the picture kept as %s", path);
+}
+
 static int luma_same(struct reader* rd, const AVFrame* f)
 {
     int changed = 0;
@@ -305,6 +334,15 @@ static void picture(struct reader* rd, unsigned n, int key)
     const long long t0 = us_now();
     ac_read(f->data[0], f->linesize[0], &r);
     rd->read_us += (unsigned long long)(us_now() - t0);
+    if (r.status && r.type == AC_UNKNOWN) {
+        if (++rd->unknown_run >= 2 && !rd->unknown_saved) {
+            rd->unknown_saved = 1;
+            alt_keep(f);
+        }
+    } else if (r.status) {
+        rd->unknown_run = rd->unknown_saved = 0;
+    } else
+        rd->unknown_run = 0;
     ++rd->read;
     rd->last_read_ms = ms_now();
     alt_pub_reading(&g_pub, &r, ms_now());

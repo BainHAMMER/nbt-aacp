@@ -133,6 +133,19 @@ static void test_drawn(void)
     text(ACT_DIST, "m", 158, 61, 255);
     check("a roundabout straight on", ac_read(g_y, AC_W, &r) == 1 && r.type == 34 && r.angle == 180 && !r.road[0]);
 
+    blank(0);   /* an icon none of ours (a cross): the card still read, its type AC_UNKNOWN (owner 2026-12-19: Waze's
+                 * destination flag sent nothing to the cluster) */
+    for (int yy = 40; yy < 96; ++yy)
+        for (int xx = 36; xx < 92; ++xx)
+            if ((xx >= 57 && xx < 71) || (yy >= 61 && yy < 75))
+                g_y[yy * AC_W + xx] = 255;
+    text(ACT_DIST, "3,6", 106, 92, 255);
+    text(ACT_DIST, "km", 175, 92, 255);
+    text(ACT_STREET, "DC36", 27, 149, 202);
+    check("an icon not known: read", ac_read(g_y, AC_W, &r) == 1 && r.status == 1);
+    snprintf(what, sizeof(what), "an icon not known: type %d dist %s %ld m road '%s'", r.type, r.dist_text, r.dist_m, r.road);
+    check(what, r.type == AC_UNKNOWN && !r.has_angle && !r.exit_no && r.dist_m == 3600 && !strcmp(r.road, "DC36"));
+
     blank(0);   /* white text without a distance (Proceed to route): no card */
     text(ACT_STREET, "Proceed to route", 521, 111, 255);
     check("text without a distance: no card", !ac_read(g_y, AC_W, &r));

@@ -51,12 +51,19 @@ switched on.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
   characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
   are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
-- Roundabouts: always BMW's arrow with the small roundabout on top and the exit number beside it, never its near
-  views (they looked pixelated in the 6WA); without an exit angle (Waze) the arrow goes straight through. Their lanes
-  are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
-- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot: host.
-- The speed sign is drawn last, over everything, with a black outline, the alert first (under the sign's edge where
-  they meet, as BMW's own signs); sharp turns' pictures at 95 %: host.
+- Roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near, BMW's ring
+  without its arrow, 1.2 times as big, the exit number in its middle (the exit's stub only with its angle, which Waze
+  does not give). Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
+- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot, nearer the middle; on the
+  right, mirrored: host.
+- The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
+  where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
+- The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
+- The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
+  street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
+  added as a known icon: host.
+- The alert also while Waze pulses a new speed limit (and 4 s after), and with Waze's report cards ("Still there" /
+  "Not there": a pothole, police, a hazard), found by their blue button; the amber badge as before: host.
 - The alert triangle's rim as three sides meeting in mitred corners (its base showed doubled), its "!" narrowing
   downwards with a round dot; the sign's digits round (curves in 15 degree steps), the 4 without its notch, no slit in
   the 8: host.

@@ -295,6 +295,49 @@ static void test_sli_track(void)
     check("track: clears after 9 s", g_sli.limit == 0);
 }
 
+/* the alert with Waze's pulse (owner 2026-12-19): on with a read of the pulse, held 4 s after the last one */
+static void test_pulse_alert(void)
+{
+    memset(&g_sli, 0, sizeof(g_sli));
+    sli_pulse_read = 1;
+    sli_track(50, 0, 20000);
+    check("pulse alert: on with the pulse", g_sli.alert == 1);
+    sli_pulse_read = 0;
+    sli_track(50, 0, 23900);
+    check("pulse alert: held 4 s", g_sli.alert == 1);
+    sli_track(50, 0, 24100);
+    check("pulse alert: off after 4 s", g_sli.alert == 0);
+    sli_track(50, 1, 24600);
+    check("pulse alert: Waze's own alert still shown", g_sli.alert == 1);
+    memset(&g_sli, 0, sizeof(g_sli));
+}
+
+/* Waze's report card (sli_detect_card): its "Still there" button's vivid blue on the night map, as the owner's
+ * screenshot (1280 x 480: the button at x 124..517, y 290..369); the route's cyan in the same place is no card */
+static void test_report_card(void)
+{
+    const int w = 1280, h = 480;
+    uint8_t* b = (uint8_t*)malloc((size_t)w * h * 3 / 2);
+    for (int pass = 0; pass < 3; ++pass) {
+        uint8_t *y = b, *u = b + w * h, *v = u + w * h / 4;
+        memset(y, 45, (size_t)w * h);   /* the night map: Y 45, U 135, V 122 */
+        memset(u, 135, (size_t)w * h / 4);
+        memset(v, 122, (size_t)w * h / 4);
+        const int by = pass == 2 ? 30 : 80;   /* pass 2: the button's blue, but only 15 rows high */
+        for (int yy = 290; yy < 290 + (pass == 2 ? 15 : by); ++yy)
+            for (int xx = 124; xx < 518; ++xx) {
+                y[yy * w + xx] = pass == 1 ? 103 : 109;
+                u[(yy >> 1) * (w / 2) + (xx >> 1)] = pass == 1 ? 157 : 200;
+                v[(yy >> 1) * (w / 2) + (xx >> 1)] = pass == 1 ? 73 : 60;
+            }
+        const int card = sli_detect_card(y, w, u, v, w / 2, w, h);
+        check(pass == 0 ? "report card: its blue button found" : pass == 1 ? "report card: the route's cyan is none"
+                                                                          : "report card: a thin blue band is none",
+              pass == 0 ? card == 1 : card == 0);
+    }
+    free(b);
+}
+
 /* Waze's speeding pulse (sli_read_pulse): a filled red disc with the new limit in white, no ring, about 2 s after the
  * limit drops under the speed. Drawn here as Waze's: the digits white where the glyph's ink is, red elsewhere. */
 static int run_pulse(int cx, int cy, int r, const char* text, int dw, int dh, int gap, int fade)
@@ -355,6 +398,8 @@ int main(void)
     test_negatives();
     test_sli_track();
     test_pulse();
+    test_pulse_alert();
+    test_report_card();
     printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;
 }

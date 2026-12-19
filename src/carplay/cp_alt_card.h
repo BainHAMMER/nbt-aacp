@@ -38,6 +38,8 @@
 #define AC_MATCH 26       /* accepted: at most this % of the ink differs from the template's */
 #define AC_LOOSE 34       /* or, a letter rendered from Inter (not seen in the recordings), this far and no other near */
 
+#define AC_UNKNOWN (-1)   /* ac_result.type: an icon not known (cp_alt.c keeps its picture, nbt_cluster draws no arrow) */
+
 struct ac_result {
     int status;           /* 1: a turn card was read */
     int type, angle, has_angle, unit, exit_no, type2;
@@ -454,9 +456,11 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
     }
     int diff;
     const int t = ac_match(ACT_ICON, parts, np, 3, &diff);
-    if (t >= 0 && diff <= AC_MATCH + 8)
-        return ac_label_type(ac_tpl[t].label, r);
-    return 0;
+    if (t >= 0 && diff <= AC_MATCH + 8 && ac_label_type(ac_tpl[t].label, r))
+        return 1;
+    r->type = AC_UNKNOWN;   /* an icon none of ours (Waze's destination flag, 2026-12-19): the card still counts */
+    r->angle = r->has_angle = r->exit_no = 0;
+    return 1;
 }
 
 /* ---- the street ---- */

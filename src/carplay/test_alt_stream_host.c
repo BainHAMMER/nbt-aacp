@@ -122,6 +122,7 @@ int net_recv(int s, void* b, int n, int timeout_ms)
     return (int)take;
 }
 
+#define ALT_KEEP_DIR "/tmp/nbt-alt-keep"   /* a card with an icon not known: its picture here, not in the car's folder */
 #include "cp_alt.c"
 
 void put32le(unsigned char* p, unsigned v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }

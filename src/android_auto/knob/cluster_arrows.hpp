@@ -246,7 +246,13 @@ inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string
             roundabout(o, s, exitDeg, exits, cw, hasAngle || !exitNumber, exitNumber);
             break;
         }
-        case 39: case 40: case 41: case 42: destination(o, s); break;
+        case 39: case 40: case 41: destination(o, s); break;
+        case 42: {   // on the right: the flag mirrored, its pole on the right (owner 2026-12-19)
+            destination(o, s);
+            for (size_t i = 0; i < o.size(); ++i)
+                for (size_t k = 0; k < o[i].p.size(); ++k) o[i].p[k].x = -o[i].p[k].x;
+            break;
+        }
         default: turn(o, s, 0); break;                        // straight, depart, name change, unknown
     }
     return o;

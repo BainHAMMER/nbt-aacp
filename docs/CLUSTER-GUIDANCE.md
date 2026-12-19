@@ -49,11 +49,14 @@ Waze joins several streets with " • " ("Bd. Iuliu Maniu • DN7"): the cluster
 fewer; 0 all of them; read once, at the first street after nbt_cluster starts).
 
 The lanes are drawn as BMW's lane row (BMW's own shapes from its guidance files: the lanes to take marked, at most 8
-lanes, a window of 8 round the ones to take when there are more). A roundabout is always BMW's far view, its arrow with the
+lanes, a window of 8 round the ones to take when there are more); in a plain 6WA's wide area the row ends at x 196, where
+BMW's bar starts, and 7 or 8 lanes are made smaller to fit x 0..196 (owner 2026-12-19). A roundabout far away is BMW's far view, its arrow with the
 small roundabout on top, the exit number (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's
-`exitno=`) beside it; without the exit's angle (Waze gives none) the arrow goes straight through. Never BMW's near views,
-pixelated in the 6WA. The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
-sign goes last, over everything, in a 2.5 px black outline, the alert before it; sharp turns at 95 % (owner 2026-12-19).
+`exitno=`) beside it; near, BMW's near view without its guiding arrow: the ring 1.2 times as big (grown right and up from
+its left edge and the bottom of the road in), the number in its middle, the stub of the exit only with the exit's angle
+(Waze gives none). The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
+sign goes last, over everything, in a 3.5 px black outline, the alert before it; sharp turns' near views at 95 % (owner
+2026-12-19).
 
 Streets: as many words as fit, then the next one cut with a point if 3 of its letters fit ("Str. Iuliu Hatieg." in a
 6WA's 18 characters); symbols the cluster cannot show (" • ", », arrows) are left out, the words after them kept.
@@ -139,7 +142,10 @@ part that is more than a road number (`ctext::preferStreet` in `cluster_text.hpp
 With `decoder.speedlimit` (opt-in, Features "Phone map speed limit": Off / Cluster and HUD / Cluster only / HUD only, the
 file's word `both` / `cluster` / `hud`, an empty file is both; Rainer Tok's, discussion 56) nbt_decoder writes the speed
 limit sign and alert badge it reads off Waze's map to `/fs/ram3/nbt-aa-speedlimit`, and while the Waze reader guides
-(`src=screen`) they show where the word says. Waze's only: with the Waze arrows on, never for Apple Maps or Google Maps. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
+(`src=screen`) they show where the word says. The alert: Waze's amber badge in the top left, its report card (a pothole,
+police, a hazard: the vivid blue of its "Still there" button, a fifth of the picture wide, 20 rows or more, in the left
+half below the turn card; the owner's screenshot, 2026-12-19), and Waze's pulse of a new limit, held 4 s after the last
+read of it (so the driver notices the new limit). Waze's only: with the Waze arrows on, never for Apple Maps or Google Maps. In the cluster: on a 6WB in the road sign picture 0x18 / 0x19 after the shield; on a 6WA as
 filled polygons after the arrow in its buffers, the sign at 119,36 (radius 26) and the alert at 119,77 (the arrow's box
 then ends at x 90). In the HUD: on a 6WB's (`hud.on`) as filled polygons after the arrow on its plane, the sign left of the arrow's
 box and the alert under it (x 9..45, y 34..98 of 176 x 116); in a 6WA's at 18,49 and 102,49 (also with `hud-6wa-05`), on
