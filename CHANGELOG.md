@@ -42,6 +42,15 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- **Waze's turn card off the iPhone's second screen.** With "Show Waze arrows from the CarPlay picture", nbt_carplay
+  gives the iPhone CarPlay's instrument-cluster screen (1280 x 200) with the turn card alone, and reads it: the arrow
+  or the roundabout with its number, the distance, the whole street with its Romanian letters, the lanes and the next
+  turn, whatever the main screen shows (another app, iDrive's own pages). Apple Maps and Google Maps still come first;
+  without that screen nothing is shown. The main picture is no longer read for the card. Host: a drive recorded
+  through ChairPlay (2929 pictures, 530 cards reviewed, all read right; 49 streets and 54 rings drawn with the
+  iPhone's font), the stream as the iPhone sends it through nbt_carplay's own code; not yet in a car.
+- Waze's speed sign: read off the main picture only while Waze guides, with one key frame every 2 s (was one every
+  second whenever the Waze arrows were on, guided or not): host.
 - 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
 - Route Simulation: a right click on the map picks where the drive starts (again: clears it); a left click is still
   the destination: host (the page's script checked, not tried in a browser).

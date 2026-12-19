@@ -25,23 +25,25 @@ photo and what the phone showed is all we need.
 | iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
 | Android (Android Auto) | Google Maps | |
 
-Waze on the iPhone: Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental) reads the
-turn card off the CarPlay picture, the arrow and the distance, as long as Waze is on screen (full screen or the
-Dashboard card). Apple Maps and Google Maps always come first. A card whose distance does not change while the car drives on
-(150 m; 300 m with 0.1 km steps) is not used: Waze has hung on the phone (car 2026-12-15).
+Waze on the iPhone: Features > "Show Waze arrows from the CarPlay picture" (off by default, experimental). With it
+on, nbt_carplay gives the iPhone a second screen, CarPlay's instrument-cluster screen (the "AltScreen", 1280 x 200), and
+asks for the turn card alone there (`src/carplay/cp_alt.c`). The navigation app draws on it the same card at every
+turn, whatever the main screen shows (another app, the CarPlay home, iDrive's own pages): the arrow, or the
+roundabout's ring with the exit's number; the distance; the street, with its Romanian letters, not cut off; and on a
+bar under it the lanes (white: the lanes to take) or the next turn. nbt_carplay decodes it on the CPU (it is small, and
+the iPhone sends a picture only when something changes) and reads it (`src/carplay/cp_alt_card.h`, templates recorded
+off Waze's card) into `nav.state`. A reading counts once it stood 300 ms: a card sliding in or out is not read half.
+Apple Maps and Google Maps send their own guidance and always come first. Ticked while the iPhone is connected, it
+starts with the next connection. Without the second screen (an iPhone that does not offer it) nothing is shown.
+Before 2026-12-19 the card was read off the main CarPlay picture, only while Waze was on screen.
 
-The card is found first (`nbt_waze_card.h`): full screen, Waze's black card at the top left; on the CarPlay Dashboard,
-its panel at x 786..1262, y 34..215, on a blurred wallpaper of any colour, light or dark. It is copied out as white ink
-on black, against each row's own background (its left and right padding), and the readers work on that copy: the arrow
-or the roundabout's ring with the exit's number, the distance, and the street, on one or two lines (`nbt_sn_street.h`).
-A name cut off at the card's edge, or by a card sliding or fading, is not read: the street line stays empty then.
 Waze joins several streets with " • " ("Bd. Iuliu Maniu • DN7"): the cluster shows the first; a file
 `nav-street-segment` in `NbtAndroidAutoRT` holding a number (2, 3, ...) shows that one instead (the last if there are
 fewer; 0 all of them; read once, at the first street after nbt_cluster starts).
 
-The lanes under Waze's card are read too (`nbt_waze_lanes.h`) and drawn as BMW's lane row; a roundabout's exit number
-(Waze's ring, Android Auto's maneuver: nav.state's `exitno=`) shows on a 6WA with BMW's shapes beside the far view's
-small roundabout and in the middle of the near view's ring.
+The lanes are drawn as BMW's lane row; a roundabout's exit number (Waze's ring, Android Auto's maneuver, the iPhone's
+route guidance: nav.state's `exitno=`) shows on a 6WA with BMW's shapes beside the far view's small roundabout and in
+the middle of the near view's ring.
 
 The phone sends the maneuver, its distance and the street, nothing else. There is no speed limit in it, so the
 cluster's speed limit display cannot be fed from the phone.

@@ -70,6 +70,22 @@ static inline int sn_other(void)
     return other;
 }
 
+/* nav.state is Waze's card as the AltScreen's reader writes it (cp_alt.c: src=screen, status=1), at most 15 s old */
+static inline int sn_waze_guiding(void)
+{
+    char text[600];
+    struct stat st;
+    const int fd = open(NAV_STATE, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    const ssize_t n = read(fd, text, sizeof(text) - 1);
+    text[n > 0 ? n : 0] = 0;
+    const int waze = fstat(fd, &st) == 0 && time(0) - st.st_mtime <= 15 && strstr(text, "status=1\n") &&
+                     strstr(text, "src=screen\n");
+    close(fd);
+    return waze;
+}
+
 enum {
     SN_RB_MODE_NV12 = 0,     /* NVVAVideoSurfaceGetBits mode 0: Y in plane 0, interleaved UV in plane 1 */
     SN_RB_MODE_YV12 = 1,     /* NVVAVideoSurfaceGetBits mode 1: Y in plane 0, V in plane 1, U in plane 2 */
@@ -120,12 +136,16 @@ static inline int sn_rb_want_full_frame(int sign_on, int sli_confirming, long lo
     return now_ms - last_sli_ms >= sli_period_ms;
 }
 
-/* nbt_carplay (cp_screen.c): whether to ask the iPhone for a key frame every second for the screen-nav reader.
- * Suppressed only when readback is enabled (decoder.snreadback) and has not fallen back (no decoder.snreadfail). */
-static inline int sn_cp_need_reader_keyframe(int screennav, int cluster_nav_off, int hw, int hwfail, int snreadback,
-                                             int snreadfail)
+/* nbt_carplay (cp_screen.c): whether to ask the iPhone for key frames (one each SN_SIGN_KEY_MS) for nbt_decoder's
+ * speed sign reader. Waze's turn card comes from the AltScreen now (cp_alt.c, 2026-12-19); the main screen is read
+ * for the sign alone, and only while the sign is on (decoder.speedlimit) and Waze guides (sn_waze_guiding): before,
+ * one a second whenever the Waze arrows were on, guided or not. Suppressed when readback is enabled
+ * (decoder.snreadback) and has not fallen back (no decoder.snreadfail). */
+#define SN_SIGN_KEY_MS 2000
+static inline int sn_cp_need_reader_keyframe(int screennav, int cluster_nav_off, int speedlimit, int waze_guiding,
+                                             int hw, int hwfail, int snreadback, int snreadfail)
 {
-    return screennav && !cluster_nav_off && hw && !hwfail && (!snreadback || snreadfail);
+    return screennav && !cluster_nav_off && speedlimit && waze_guiding && hw && !hwfail && (!snreadback || snreadfail);
 }
 
 /* Single-slot snapshot hand-off between the decode thread and the screen-nav reader thread.

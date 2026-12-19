@@ -102,9 +102,9 @@
            the Waze reader (nbt_decoder, nbt_carplay: off as well) -->
       <raAction id="1131"/>
       <!-- "Show Waze arrows from the CarPlay picture" (Advanced, user 2026-12-14): off by default, flag decoder.screennav
-           when ticked, read live by nbt_decoder (Waze's turn card read off the CarPlay picture into nav.state) and
-           nbt_carplay (a key frame every second for it with the car's hardware decoder); greyed out while the arrows
-           above are off (plugin) -->
+           when ticked, read by nbt_carplay at each connection (Waze's turn card read off the iPhone's second screen,
+           the AltScreen, into nav.state, cp_alt.c, 2026-12-19) and live by nbt_decoder (the speed sign, with "Phone
+           map speed limit"); greyed out while the arrows above are off (plugin) -->
       <raAction id="1134"/>
       <!-- "Charge iPhone with 500 mA" (user 2026-12-14): carplay.500ma, the ae03's offer (cp_iap2.c) -->
       <raAction id="2601"/>

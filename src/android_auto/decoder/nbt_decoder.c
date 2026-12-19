@@ -32,10 +32,11 @@
  *     window and the subpicture are changed by it and by the main thread, one at a time (g_ui). Only started when a
  *     new version is being checked as this program starts, and ends with the check; otherwise it and its lock do not
  *     exist and nothing of the notice runs
- *   screen-nav: with decoder.screennav only (Features: "Show Waze arrows from the CarPlay picture", and the arrows
- *     not off: no cluster-nav-off), reads Waze's turn card, and with decoder.speedlimit ("Phone map speed limit") its
- *     speed limit sign, off the picture ("the turn card read off the picture"); with --hw and decoder.snreadback reads
- *     directly from the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
+ *   screen-nav: with decoder.screennav (Features: "Show Waze arrows from the CarPlay picture", and the arrows not
+ *     off: no cluster-nav-off) and decoder.speedlimit ("Phone map speed limit"), reads Waze's speed limit sign off the
+ *     picture while Waze guides ("the speed sign read off the picture"; Waze's turn card is read off the iPhone's
+ *     second screen by nbt_carplay since 2026-12-19, cp_alt.c); with --hw and decoder.snreadback reads directly from
+ *     the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
  *   coming (decoder.stale). Hiding waits 400 ms (short page changes do not blink); the window is set again every 2 s.
@@ -1981,34 +1982,27 @@ static void layout_poll(void)
         fps_y());
 }
 
-/* ---- the turn card read off the picture (2026-12-14) ----
- * Navigation apps that give the iPhone no route guidance for the car (Waze): their turn card, read off the CarPlay
- * picture (nbt_screen_nav.h) into nav.state for nbt_cluster, with decoder.screennav in RT_DIR. Twice a second the luma
- * is copied for a thread of its own (the decoder never waits for it), at priority 8: below every thread of iDrive
- * (HmiMain3D 9 to 12, car 2026-12-14; at the decoder's 11 less 1 it ran beside iDrive's 10s: with the software decoder
- * the head unit restarted about 4.5 minutes after each start, cause not known).
- * With the car's hardware decoder (the default) there is no CPU picture:
+/* ---- the speed sign read off the picture (2026-12-14; the turn card until 2026-12-19) ----
+ * Waze gives the car's route guidance nothing: its turn card was read here off the CarPlay picture until 2026-12-19,
+ * and is read off the iPhone's second screen (AltScreen) by nbt_carplay now (cp_alt.c, owner 2026-12-19: the same card
+ * at every turn there, whatever the main screen shows), into nav.state with src=screen. What stays here is Waze's speed
+ * limit sign and alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14), which only the
+ * main screen shows: with the Waze arrows on (decoder.screennav), CarPlay, and only while Waze guides (sn_waze_guiding:
+ * nav.state is its AltScreen card), never for Apple Maps or Google Maps (owner 2026-12-15), into /fs/ram3/nbt-aa-speedlimit
+ * for nbt_cluster. Twice a second at most the picture goes to a thread of its own (the decoder never waits for it), at
+ * priority 8: below every thread of iDrive (HmiMain3D 9 to 12, car 2026-12-14). With the car's hardware decoder (the
+ * default) there is no CPU picture:
  * - with decoder.snreadback in RT_DIR (opt-in during car bring-up, nbt_sn_readback.h): the newest hardware-decoded
- *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma (and NV12 chroma, de-interleaved to
- *   planar U/V when the speed sign is on) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then
- *   releases the frame immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the
- *   symbol is missing or GetBits fails SN_RB_FAIL_LIMIT times in a row, decoder.snreadfail is written in RAM and the
- *   session falls back to the key-frame path below;
- * - otherwise (default while bringing up readback, or after fallback): the access unit of each key frame is handed over
- *   and the thread decodes it itself with FFmpeg (an IDR picture carries its SPS / PPS and needs no other); nbt_carplay
- *   asks the iPhone for one every second while decoder.screennav is there, and at once for the one that confirms a new
- *   reading (reader.key). The thread takes each one or every third (sn_gap_ms: near the turn or to confirm a reading,
- *   else every third), and decodes none while another source guides.
- * Over a still picture (no new one for a second, for at most a minute; CPU decoder path only) the last one is read
- * again. A reading counts once two in a row agree (or the second counts the distance down: sn_same), and is written on
- * a change and every 5 s; 4 s without one: status=0. Never over another source's guidance (cp_iap2.c: Apple or Google
- * Maps): what it writes says src=screen. decoder.screennavrec: the pictures' top half as read (PGM) into snapshots/
- * (in the logs' ZIP), every 30 s, on a new arrow and on a lost card, at most 16; none while another source guides.
- * The speed limit sign and the alert badge (decoder.speedlimit, nbt_sli.h, Rainer Tok's, discussion 56, 2026-12-14):
- * the same thread reads them off the same pictures, with their chroma (copied/de-interleaved only while the sign is
- * on), into /fs/ram3/nbt-aa-speedlimit for nbt_cluster. Only for Waze: with the reader on (CarPlay, decoder.screennav)
- * and while no other source guides; Apple Maps and Google Maps, CarPlay's or Android Auto's, get their own guidance
- * only (owner 2026-12-15). Nothing of it runs or is allocated without decoder.speedlimit. */
+ *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma and NV12 chroma (de-interleaved to
+ *   planar U/V) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then releases the frame
+ *   immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the symbol is missing or
+ *   GetBits fails SN_RB_FAIL_LIMIT times in a row, decoder.snreadfail is written in RAM and the session falls back to
+ *   the key-frame path below;
+ * - otherwise: the access unit of each key frame is handed over and the thread decodes it itself with FFmpeg (an IDR
+ *   picture carries its SPS / PPS and needs no other); nbt_carplay asks the iPhone for one every 2 s while Waze guides
+ *   and the sign is on (SN_SIGN_KEY_MS; before 2026-12-19 one a second whenever the Waze arrows were on, guided or not),
+ *   and at once for the one that confirms a new sign (reader.key, sn_gap_ms).
+ * Nothing of it runs or is allocated without decoder.speedlimit. */
 #include "nbt_sli.h"
 enum sn_work { SN_WORK_NONE = 0, SN_WORK_CPU = 1, SN_WORK_AU = 2, SN_WORK_HW = 3 };
 static struct {
@@ -2451,7 +2445,7 @@ static void* sn_thread(void* arg)
         while (!g_sn.busy)
             pthread_cond_wait(&g_sn.go, &g_sn.lock);
         g_sn.in_flight = 1;
-        const int card = g_sn.on;
+        const int card = 0;   /* Waze's turn card: the AltScreen's now (nbt_carplay, cp_alt.c, 2026-12-19) */
         const int sign = g_sn.sign;
         const enum sn_work work = g_sn.work;
         if (g_sn.rb_reset_streak) {
@@ -2484,8 +2478,9 @@ static void* sn_thread(void* arg)
             continue;
         }
         const long long t0 = now_us();
-        /* while Apple or Google Maps guide (sn_other) neither the card nor the sign is read: no decoding / readback */
-        const int other = card && sn_other(), need = card && !other;
+        /* the sign only while Waze guides (its AltScreen card in nav.state): not for Apple or Google Maps, and not
+         * without a route (before: whenever the Waze arrows were on) */
+        const int other = 0, need = sign && sn_waze_guiding();
         if (!need)
             prev_sig.valid = 0;
         int pic = 0, got_chroma = 0;
@@ -2617,8 +2612,8 @@ static void* sn_thread(void* arg)
             bytes = max_bytes = 0;
             sn_rb_stats_reset_window(&rb_st);
         }
-        g_sn.gap = sn_gap_ms(same == 1 || (sign && g_sli.hits == 1 && g_sli.cand != g_sli.limit), g_sn.showing,
-                             shown.dist_m, work == SN_WORK_AU && g_sn.gap, sn_readback_active());   /* still busy: uv and g_sli are the thread's */
+        g_sn.gap = sn_gap_ms(sign && g_sli.hits == 1 && g_sli.cand != g_sli.limit, work == SN_WORK_AU && g_sn.gap,
+                             sn_readback_active());   /* still busy: uv and g_sli are the thread's */
         if (!g_sn.gap)
             close(open("/fs/ram3/nbt-aa-native/reader.key", O_WRONLY | O_CREAT, 0644));   /* nbt_carplay's cp_screen */
         pthread_mutex_lock(&g_sn.lock);
@@ -2643,7 +2638,7 @@ static void* sn_thread(void* arg)
 static void sn_post_hw(const AVFrame* f)
 {
     const long long now = now_ms();
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < g_sn.gap || g_sn.thread < 0)
+    if (!g_sn.sign || now - g_sn.at < g_sn.gap || g_sn.thread < 0)
         return;
     const int handle = (int)(intptr_t)f->data[3];
     if (handle < 1 || handle > HW_HANDLES || !g_hw.surf[handle])
@@ -2687,7 +2682,7 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 {
     const long long now = now_ms();
     const int fresh = f || au;
-    if (!(g_sn.on || g_sn.sign) || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
+    if (!g_sn.sign || now - g_sn.at < (fresh || g_sn.gap > 1000 ? g_sn.gap : 1000) ||
         (fresh ? g_sn.thread < 0 : g_sn.thread <= 0) ||
         (!fresh && (now - g_win.last_picture > 60000 || g_hw.active || g_sn.dec || g_win.shown != 1)))
         return;   /* --hw: key frames or surface frames arrive on their own, and re-reading g_sn.y would agree with
@@ -2762,7 +2757,7 @@ static void settings_poll(long long now)
     }
     if (sign != g_sn.sign)
         say("speed limit sign %s", sign ? "on" : "off");
-    sn_readback_poll(sn_on || sign);
+    sn_readback_poll(sign);
     g_sn.sign = sign;
     g_sn.on = sn_on;
     pthread_mutex_lock(&g_sn.lock);

@@ -184,8 +184,9 @@ unsigned holdText(unsigned text) {
 //       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
 //       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Show navigation arrows in cluster / Head-Up Display
 //       (no cluster-nav-off: nbt_cluster draws nothing while it is there, and the Waze reader stops; user 2026-12-14),
-//       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_decoder reads Waze's turn card off the CarPlay
-//       picture for the cluster; greyed out while the arrows are off; user 2026-12-14), [ ] 6WA: layout with distance
+//       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_carplay reads Waze's turn card off the
+//       iPhone's second screen for the cluster, from the next connection, cp_alt.c; greyed out while the arrows are
+//       off; user 2026-12-14), [ ] 6WA: layout with distance
 //       and street * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws where BMW's own
 //       navigation does on some F10 / F11 / F15 6WAs, PR 10, discussions 40 / 56; greyed out while the arrows are off;
 //       2026-12-14), [ ] Show lane arrows in 6WA cluster / Head-Up Display (hud-lanes: nbt_cluster, live, draws the
