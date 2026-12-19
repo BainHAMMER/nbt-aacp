@@ -216,12 +216,14 @@ kind of list: the page says that it cannot read the file.
 ## Cluster
 
 nbt_cluster's demo and a 6WA's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
-`nbt_remote.cpp`): the phone's guidance, Demo (our scenes) or Manual (exactly the turn, exit number, distance, street,
-lanes, speed limit and alert set on the page, sent as they change), in `/fs/ram3/nbt-cluster-demo`, gone after a restart;
+`nbt_remote.cpp`): the phone's guidance, Demo (our scenes), Manual (exactly the turn, exit number and angle, distance,
+street, lanes, speed limit and alert set on the page, sent as they change) or Colours (the palette numbers 0x00..0x1F as
+squares in the picture's area, 8 a row from the top left, as `nbt_cluster --palette`), in `/fs/ram3/nbt-cluster-demo`,
+gone after a restart;
 the layout's sliders, kept in `cluster-6wa-tune` when let go, "Revert to defaults" removes it. The page shows the values
 nbt_cluster says it uses (`/fs/ram3/nbt-cluster-layout`). Details: [CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md).
 
-## Route Simulation
+## Route
 
 A drive played back to the iPhone while the car stands, so that Apple Maps, Waze and the cluster's guidance can be tried in the
 garage (`static/route_6D2A94F17C3B.js`; the same as `scripts/fake_drive.py`, [CARPLAY.md](CARPLAY.md)). With Settings > Features >
@@ -255,7 +257,7 @@ Built like the Apollo project's web UI:
 
 Forms are POSTed and come back as `/?p=<tab>&msg=<text>`. The page and the server talk over a WebSocket, JSON with
 `action`: `idrive_onButtonEvent` (`id`, `status`), `idrive_view` (`on`, `fps`), `idrive_ack` (`seq`) to the server,
-`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet, but for the Route Simulation's map and route.
+`idrive_error` back; the pictures are binary messages (`pictureMessage` in `nbt_remote.cpp`). Everything the page needs is on the car; it loads nothing from the internet, but for the Route tab's map and route.
 
 ## Test on a PC
 

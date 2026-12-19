@@ -1802,7 +1802,7 @@ Str oneLine(Str v, size_t n) {
 void clusterDemo(const Map& a) {
     const Map::const_iterator mode = a.find("mode");
     const Str file = CLUSTER_DEMO;
-    if (mode == a.end() || (mode->second != "demo" && mode->second != "manual")) {
+    if (mode == a.end() || (mode->second != "demo" && mode->second != "manual" && mode->second != "colours")) {
         unlink(file.c_str());
         say("cluster: demo off");
         return;
@@ -1817,12 +1817,12 @@ void clusterDemo(const Map& a) {
                 lanes += (k++ ? "," : "") + l.substr(i, 2);
                 ++i;
             }
-        const Str get[] = { "type", "exitno", "speed", "alert", "dist", "street" };
-        Str v[6];
-        for (int i = 0; i < 6; ++i) v[i] = a.count(get[i]) ? a.find(get[i])->second : Str();
+        const Str get[] = { "type", "exitno", "speed", "alert", "dist", "street", "angle" };
+        Str v[7];
+        for (int i = 0; i < 7; ++i) v[i] = a.count(get[i]) ? a.find(get[i])->second : Str();
         out += "type=" + clamped(v[0], 0, 46) + "\nexitno=" + clamped(v[1], 0, 19) + "\nspeed=" + clamped(v[2], 0, 300) +
                "\nalert=" + (v[3] == "1" ? "1" : "0") + "\ndist=" + oneLine(v[4], 16) + "\nstreet=" + oneLine(v[5], 120) +
-               "\nlanes=" + lanes + "\n";
+               "\nlanes=" + lanes + "\nangle=" + (v[6].find_first_of("0123456789") == Str::npos ? Str() : clamped(v[6], 0, 360)) + "\n";
     }
     if (!writeFile(file, out)) say("cluster: the demo NOT written");
 }

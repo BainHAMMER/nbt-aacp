@@ -375,7 +375,7 @@ apps then guide as on the road: Apple Maps' guidance into the cluster, Waze's ar
 and the destination), at OSRM's speeds slowed before bends, and puts it on the car; `--stop` removes it. Should the car
 move, the playback stops at once. The log: `location: REPLAY: a drive of N points`, its progress every 30 s, the road's
 limit at each change where known, `the end of the drive`, `REPLAY over (...)`; never a position. With "Use the car's
-GPS" ticked only (the feed is off without it). The web page's Route Simulation ([REMOTE.md](REMOTE.md)) does the same with a
+GPS" ticked only (the feed is off without it). The web page's Route tab ([REMOTE.md](REMOTE.md)) does the same with a
 map; `nbt-aa-location-replay-factor` (0.1 to 20) makes the drive go on that much faster at once, and
 `nbt-aa-location-replay-status` has where it is, once a second, for the page (RAM only).
 

@@ -194,16 +194,35 @@ inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::str
     std::vector<V> ex; ex.push_back(at(c, exitDeg, R)); ex.push_back(at(c, exitDeg, R + 10));
     o.push_back(arrow(ex, s.shaft * 0.8, 20 * s.head, 16 * s.head, s.filled ? 3 : 2));
 }
+// the destination: a chequered flag on its pole, as Waze shows it (owner 2026-12-19; a pennant until then): the flag's
+// 4 x 3 squares, the white ones filled (the black ones are the display's own black), inside a thin frame so the flag
+// reads whole; outlines only on a display that draws lines (6WB)
 inline void destination(Shapes& o, const Style& s) {
+    const double px0 = -24, px1 = -18, top = -90, fx1 = px1 + 56, fy1 = top + 40, cw = (fx1 - px1) / 4, ch = (fy1 - top) / 3;
     if (s.filled) {
         Shape pole; pole.type = 3;
-        pole.p.push_back(mk(-14, 0)); pole.p.push_back(mk(-9, 0)); pole.p.push_back(mk(-9, -88)); pole.p.push_back(mk(-14, -88));
+        pole.p.push_back(mk(px0, 0)); pole.p.push_back(mk(px1, 0)); pole.p.push_back(mk(px1, top)); pole.p.push_back(mk(px0, top));
         o.push_back(pole);
-    } else o.push_back(line(mk(-12, 0), mk(-12, -88)));
-    Shape flag; flag.type = 3;
-    const double x = s.filled ? -9 : -12;
-    flag.p.push_back(mk(x, -88)); flag.p.push_back(mk(x + 44, -71)); flag.p.push_back(mk(x, -54));
-    o.push_back(flag);
+        const double f = 1.5;   // the frame's width
+        o.push_back(band(mk(px1, top + f / 2), mk(fx1, top + f / 2), f / 2));
+        o.push_back(band(mk(px1, fy1 - f / 2), mk(fx1, fy1 - f / 2), f / 2));
+        o.push_back(band(mk(fx1 - f / 2, top), mk(fx1 - f / 2, fy1), f / 2));
+    } else {
+        o.push_back(line(mk((px0 + px1) / 2, 0), mk((px0 + px1) / 2, top)));
+        Shape frame; frame.type = 2;
+        frame.p.push_back(mk(px1, top)); frame.p.push_back(mk(fx1, top)); frame.p.push_back(mk(fx1, fy1));
+        frame.p.push_back(mk(px1, fy1)); frame.p.push_back(mk(px1, top));
+        o.push_back(frame);
+    }
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c) {
+            if ((r + c) % 2) continue;   // the white squares: top left, then every other
+            Shape q; q.type = s.filled ? 3 : 2;
+            const double x = px1 + c * cw, y = top + r * ch;
+            q.p.push_back(mk(x, y)); q.p.push_back(mk(x + cw, y)); q.p.push_back(mk(x + cw, y + ch)); q.p.push_back(mk(x, y + ch));
+            if (!s.filled) q.p.push_back(mk(x, y));
+            o.push_back(q);
+        }
 }
 
 // Android Auto's maneuver numbers (what nav.state carries; CarPlay's are mapped onto them) -> the shapes

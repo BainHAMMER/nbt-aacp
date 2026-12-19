@@ -51,13 +51,20 @@ switched on.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
   characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
   are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
-- Roundabouts: our own ring with the exit number in the middle, as Waze shows it, instead of BMW's pictures (their
-  near views looked pixelated in the 6WA); Waze's ring has no exit arm (its number only), Apple Maps' and Android
-  Auto's keep theirs: host.
+- Roundabouts: always BMW's arrow with the small roundabout on top and the exit number beside it, never its near
+  views (they looked pixelated in the 6WA); without an exit angle (Waze) the arrow goes straight through. Their lanes
+  are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
+- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot: host.
+- The speed sign is drawn last, over everything, with a black outline, the alert first (under the sign's edge where
+  they meet, as BMW's own signs); sharp turns' pictures at 95 %: host.
+- The alert triangle's rim as three sides meeting in mitred corners (its base showed doubled), its "!" narrowing
+  downwards with a round dot; the sign's digits round (curves in 15 degree steps), the 4 without its notch, no slit in
+  the 8: host.
 - Waze's speed sign on the fast path (decoder.snreadback): read every 500 ms, a new one confirmed after 150 ms (was
   1000 / 250 ms), each read the whole picture: host.
-- The web page's Cluster tab: a demo of our scenes or exactly what is set (turn, exit number, distance, street, lanes,
-  speed limit, alert), not kept after a restart; and a 6WA's layout (the drawing's move and size, the speed sign's and
+- The web page's Cluster tab: a demo of our scenes, exactly what is set (every turn nbt_cluster knows, exit number
+  and angle, distance, street, lanes, speed limit, alert) or a colour test (the 32 colour numbers as squares, to see
+  each by day and by night), not kept after a restart; and a 6WA's layout (the drawing's move and size, the speed sign's and
   the alert's place and size), kept until "Revert to defaults" (docs/CLUSTER-GUIDANCE.md): host (the page drawn in a
   browser), not yet in a car.
 - **Waze's turn card off the iPhone's second screen.** With "Show Waze arrows from the CarPlay picture", nbt_carplay
@@ -70,7 +77,7 @@ switched on.
 - Waze's speed sign: read off the main picture only while Waze guides, with one key frame every 2 s (was one every
   second whenever the Waze arrows were on, guided or not): host.
 - 6WA: the speed sign 4 px further right (x 150..200): BMW's arrows reaching x 141 touched it: not yet seen in the car.
-- Route Simulation: a right click on the map picks where the drive starts (again: clears it); a left click is still
+- Route (the tab was "Route Simulation"): a right click on the map picks where the drive starts (again: clears it); a left click is still
   the destination: host (the page's script checked, not tried in a browser).
 - Waze's speeding pulse (the new limit as a big red disc for 2 to 3 s) is read as the speed sign, so a lower limit
   counts at once: host (drawn discs 49 and 120 px high, 30 to 130).

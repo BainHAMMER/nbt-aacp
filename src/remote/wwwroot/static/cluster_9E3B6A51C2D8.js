@@ -36,7 +36,9 @@ function Cluster_Demo() {
     const d = { mode: mode };
     if (mode == "manual") {
         d.type = Cluster_Value("clusterType");
-        d.exitno = d.type == "34" ? Cluster_Value("clusterExit") : "0";
+        const ring = d.type == "34" || d.type == "32";
+        d.exitno = ring ? Cluster_Value("clusterExit") : "0";
+        d.angle = ring ? Cluster_Value("clusterAngle") : "";
         d.dist = Cluster_Value("clusterDist");
         d.street = Cluster_Value("clusterStreet");
         d.speed = Cluster_Value("clusterSpeed") || "0";
@@ -106,7 +108,8 @@ function Cluster_Show() {
     document.getElementById("clusterSaved").textContent = L.saved === undefined ? "([[nbt_cluster has not said yet]])" :
         L.saved == "1" ? "([[kept]])" : "([[built in]])";
     const mode = (st.demo || {}).mode || "off";
-    const radio = document.getElementById(mode == "demo" ? "clusterModeDemo" : mode == "manual" ? "clusterModeManual" : "clusterModeOff");
+    const radio = document.getElementById(mode == "demo" ? "clusterModeDemo" : mode == "manual" ? "clusterModeManual" :
+                                          mode == "colours" ? "clusterModeColours" : "clusterModeOff");
     if (!radio.checked) { radio.checked = true; document.getElementById("clusterManual").classList.toggle("d-none", mode != "manual"); }
 }
 
@@ -115,7 +118,7 @@ Cluster_LanesShow();
 document.querySelectorAll('input[name="clusterMode"]').forEach((r) => r.addEventListener("change", Cluster_Demo));
 for (const id of ["clusterType", "clusterExit", "clusterSpeed", "clusterAlert"])
     document.getElementById(id).addEventListener("change", Cluster_Demo);
-for (const id of ["clusterDist", "clusterStreet", "clusterExit", "clusterSpeed"])
+for (const id of ["clusterDist", "clusterStreet", "clusterExit", "clusterAngle", "clusterSpeed"])
     document.getElementById(id).addEventListener("input", Cluster_DemoSoon);
 document.getElementById("clusterLaneAdd").addEventListener("click", () => {
     if (cluster_lanes.length < 8) { cluster_lanes.push([1, false]); Cluster_LanesShow(); Cluster_Demo(); }

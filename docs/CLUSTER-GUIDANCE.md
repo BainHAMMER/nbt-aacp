@@ -49,9 +49,11 @@ Waze joins several streets with " • " ("Bd. Iuliu Maniu • DN7"): the cluster
 fewer; 0 all of them; read once, at the first street after nbt_cluster starts).
 
 The lanes are drawn as BMW's lane row (BMW's own shapes from its guidance files: the lanes to take marked, at most 8
-lanes, a window of 8 round the ones to take when there are more). A roundabout is our own ring with its exit number in
-the middle (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's `exitno=`), with its exit
-arm only where the phone gives the angle (Waze does not), never BMW's pictures (owner 2026-12-19).
+lanes, a window of 8 round the ones to take when there are more). A roundabout is always BMW's far view, its arrow with the
+small roundabout on top, the exit number (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's
+`exitno=`) beside it; without the exit's angle (Waze gives none) the arrow goes straight through. Never BMW's near views,
+pixelated in the 6WA. The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
+sign goes last, over everything, in a 2.5 px black outline, the alert before it; sharp turns at 95 % (owner 2026-12-19).
 
 Streets: as many words as fit, then the next one cut with a point if 3 of its letters fit ("Str. Iuliu Hatieg." in a
 6WA's 18 characters); symbols the cluster cannot show (" • ", », arrows) are left out, the words after them kept.
