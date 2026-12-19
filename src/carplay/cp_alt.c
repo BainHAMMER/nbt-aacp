@@ -180,6 +180,12 @@ static void tick(struct reader* rd)
             say("altscreen: the Waze arrows are on: read again");
         rd->on = on;
     }
+    /* Waze computing its route: logged once each time it stands (the card shown stays, cp_alt_pub.h) */
+    static int waiting_said;
+    const int waiting = g_pub.have_pend && g_pub.pend.status == AC_WAITING && now - g_pub.pend_at >= ALT_SETTLE_MS;
+    if (rd->on && waiting && !waiting_said)
+        say("altscreen: Waze computes its route: %s", g_pub.have_shown && g_pub.shown.status == 1 ? "the last card kept" : "no card to keep");
+    waiting_said = waiting;
     if (rd->on && alt_pub_tick(&g_pub, now, iap2_nav_active())) {
         nav_write(&g_pub.shown);
         if (g_pub.shown.status)
@@ -334,12 +340,12 @@ static void picture(struct reader* rd, unsigned n, int key)
     const long long t0 = us_now();
     ac_read(f->data[0], f->linesize[0], &r);
     rd->read_us += (unsigned long long)(us_now() - t0);
-    if (r.status && r.type == AC_UNKNOWN) {
+    if (r.status == 1 && r.type == AC_UNKNOWN) {
         if (++rd->unknown_run >= 2 && !rd->unknown_saved) {
             rd->unknown_saved = 1;
             alt_keep(f);
         }
-    } else if (r.status) {
+    } else if (r.status == 1) {
         rd->unknown_run = rd->unknown_saved = 0;
     } else
         rd->unknown_run = 0;

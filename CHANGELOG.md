@@ -64,6 +64,10 @@ switched on.
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
 - The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
+- While Waze computes its route again ("Rerouting", "Proceed to route" on the AltScreen) the cluster keeps the card it
+  shows, as long as Waze does; it went blank at each recalculation. An empty AltScreen (the navigation ended) still
+  clears it: host (the recorded drive W1: every whole "Rerouting" / "Proceed to route" picture read so, the cards
+  unchanged).
 - The AltScreen's card with an icon we do not know (Waze's destination flag) is no longer dropped: its distance and
   street go to the cluster without an arrow, and its picture is kept as `snapshots/alt-NN.pgm` (at most 16) to be
   added as a known icon: host.

@@ -38,10 +38,11 @@
 #define AC_MATCH 26       /* accepted: at most this % of the ink differs from the template's */
 #define AC_LOOSE 34       /* or, a letter rendered from Inter (not seen in the recordings), this far and no other near */
 
+#define AC_WAITING 2   /* ac_result.status: "Rerouting" or "Proceed to route" (cp_alt_pub.h keeps the last card) */
 #define AC_UNKNOWN (-1)   /* ac_result.type: an icon not known (cp_alt.c keeps its picture, nbt_cluster draws no arrow) */
 
 struct ac_result {
-    int status;           /* 1: a turn card was read */
+    int status;           /* 1: a turn card was read; AC_WAITING: Waze has no route yet (ac_words), no card */
     int type, angle, has_angle, unit, exit_no, type2;
     long dist_m;
     char dist_text[12];
@@ -617,6 +618,73 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
         strcpy(r->road, out);
 }
 
+/* ---- Waze without its route ---- */
+
+/* the white words of a picture without a distance, lower case, a space where letters stand 8 px apart: Waze's
+ * "Rerouting" (a spinner under it) and "Proceed to route" while it computes the route again (W1, 2026-12-19: each
+ * between the old route's card and the new one's; navigation ended leaves the AltScreen empty). In the distance's
+ * font: its templates read most letters (P, r, o, c, e, d, t, u within 9 to 21), the street's the rest (R, n, i); a
+ * letter neither knows is "?" */
+static void ac_words(int strong, char* out, int cap)
+{
+    int ord[AC_MAXC], n = 0, votes[AC_H] = {0}, base = -1, len = 0, prev_x1 = -1;
+    out[0] = 0;
+    for (int k = 0; k < ac.nc; ++k) {
+        const struct ac_comp* c = &ac.c[k];
+        if (c->peak < strong || AC_CH(c) < 8 || AC_CH(c) > 30 || AC_CW(c) > 40)
+            continue;
+        if (AC_CH(c) >= 14)
+            ++votes[c->y1];
+        int j = n++;
+        while (j > 0 && ac.c[ord[j - 1]].x0 > c->x0) {
+            ord[j] = ord[j - 1];
+            --j;
+        }
+        ord[j] = k;
+    }
+    for (int yy = 1, most = 0; yy < AC_H; ++yy)   /* the baseline, as the street's */
+        if (votes[yy] + votes[yy - 1] > most) {
+            most = votes[yy] + votes[yy - 1];
+            base = yy;
+        }
+    for (int i = 0; i < n && base >= 0 && len < cap - 2; ++i) {
+        const struct ac_comp* c = &ac.c[ord[i]];
+        if (c->y1 < base - 24 || c->y0 > base + 8)
+            continue;   /* not this line */
+        int dd, ds;
+        const int td = ac_match1(ACT_DIST, ord[i], 2, &dd), ts = ac_match1(ACT_STREET, ord[i], 2, &ds);
+        const char* l = td >= 0 && dd <= 25 ? ac_tpl[td].label : ts >= 0 && ds <= 45 ? ac_tpl[ts].label : "?";
+        char ch = !strcmp(l, "STEM") ? 'i' : l[0] == '0' ? 'o' : l[0];
+        if (ch >= 'A' && ch <= 'Z')
+            ch = (char)(ch - 'A' + 'a');
+        if (prev_x1 >= 0 && c->x0 - prev_x1 >= 8)
+            out[len++] = ' ';
+        out[len++] = ch;
+        out[len] = 0;
+        prev_x1 = c->x1;
+    }
+}
+
+/* whether a and b are at most most letters apart (inserted, left out or changed) */
+static int ac_near(const char* a, const char* b, int most)
+{
+    int row[48], la = (int)strlen(a), lb = (int)strlen(b);
+    if (la > 46 || lb > 46 || abs(la - lb) > most)
+        return 0;
+    for (int j = 0; j <= lb; ++j)
+        row[j] = j;
+    for (int i = 1; i <= la; ++i) {
+        int diag = row[0];
+        row[0] = i;
+        for (int j = 1; j <= lb; ++j) {
+            const int up = row[j], v = diag + (a[i - 1] != b[j - 1]);
+            row[j] = v < up + 1 ? (v < row[j - 1] + 1 ? v : row[j - 1] + 1) : (up + 1 < row[j - 1] + 1 ? up + 1 : row[j - 1] + 1);
+            diag = up;
+        }
+    }
+    return row[lb] <= most;
+}
+
 /* ---- the bar ---- */
 
 static void ac_bar(struct ac_result* r)
@@ -668,7 +736,8 @@ static void ac_bar(struct ac_result* r)
     }
 }
 
-/* the card in a picture of the AltScreen (luma, 1280 x 200, stride): 1 and *r if a turn card was read */
+/* the card in a picture of the AltScreen (luma, 1280 x 200, stride): 1 and *r if a turn card was read; 0 else, with
+ * r->status AC_WAITING when Waze shows it is computing its route (ac_words) */
 static int ac_read(const uint8_t* y, int stride, struct ac_result* r)
 {
     memset(r, 0, sizeof(*r));
@@ -691,8 +760,15 @@ static int ac_read(const uint8_t* y, int stride, struct ac_result* r)
             peak = ac.c[k].peak;
     const int strong = peak * 88 / 100;   /* the distance's white; the street's grey is 0.76 of it */
     struct ac_line d;
-    if (!ac_distance(&d, strong) || !ac_parse_distance(d.text, r))
+    if (!ac_distance(&d, strong) || !ac_parse_distance(d.text, r)) {
+        char w[48];
+        ac_words(strong, w, sizeof(w));
+        memset(r, 0, sizeof(*r));
+        r->type2 = -1;
+        if (ac_near(w, "rerouting", 2) || ac_near(w, "proceed to route", 4))
+            r->status = AC_WAITING;   /* no card, the route is coming: the last card stays (cp_alt_pub.h) */
         return 0;
+    }
     if (!ac_icon(&d, r))
         return 0;
     ac_street(&d, strong, r);

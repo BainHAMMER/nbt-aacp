@@ -146,9 +146,19 @@ static void test_drawn(void)
     snprintf(what, sizeof(what), "an icon not known: type %d dist %s %ld m road '%s'", r.type, r.dist_text, r.dist_m, r.road);
     check(what, r.type == AC_UNKNOWN && !r.has_angle && !r.exit_no && r.dist_m == 3600 && !strcmp(r.road, "DC36"));
 
-    blank(0);   /* white text without a distance (Proceed to route): no card */
+    blank(0);   /* Waze computing its route (W1, 2026-12-19): no card, the route coming (the last card stays) */
     text(ACT_STREET, "Proceed to route", 521, 111, 255);
-    check("text without a distance: no card", !ac_read(g_y, AC_W, &r));
+    check("Proceed to route: no card, waiting for the route", !ac_read(g_y, AC_W, &r) && r.status == AC_WAITING);
+    blank(0);
+    {   /* the distance's font, as Waze's (its R, n and g only as the street's; no i of either: read without it) */
+        int x = text(ACT_STREET, "R", 149, 83, 255);
+        x = text(ACT_DIST, "erout", x, 83, 255);
+        text(ACT_STREET, "ng", x + 6, 83, 255);
+    }
+    check("Rerouting: no card, waiting for the route", !ac_read(g_y, AC_W, &r) && r.status == AC_WAITING);
+    blank(0);   /* other white text without a distance: no card, nothing kept */
+    text(ACT_STREET, "Head north", 521, 111, 255);
+    check("other text without a distance: no card", !ac_read(g_y, AC_W, &r) && !r.status);
 
     blank(0);   /* digits without a unit: no card */
     draw(find(ACT_ICON, "T7"), 36, 54, 255);
@@ -237,6 +247,23 @@ static void test_publish(void)
     check("publish: no card clears ours", alt_pub_tick(&p, 21300, 0) && !p.shown.status && !p.ours);
     check("publish: and is not written again", !alt_pub_tick(&p, 30000, 0));
     check("publish: the end clears nothing of others", !alt_pub_end(&p));
+
+    memset(&p, 0, sizeof(p));   /* Waze computing its route: the card shown stays, kept fresh, as long as it lasts */
+    struct ac_result wait = none;
+    wait.status = AC_WAITING;
+    alt_pub_reading(&p, &a, 0);
+    check("rerouting: a card", alt_pub_tick(&p, 300, 0));
+    alt_pub_reading(&p, &wait, 1000);
+    check("rerouting: the card stays", !alt_pub_tick(&p, 1300, 0) && alt_same(&p.shown, &a) && p.ours);
+    check("rerouting: kept fresh", alt_pub_tick(&p, 5300, 0) && alt_same(&p.shown, &a) && alt_pub_tick(&p, 10300, 0));
+    alt_pub_reading(&p, &b, 30000);
+    check("rerouting: the new route's card", alt_pub_tick(&p, 30300, 0) && alt_same(&p.shown, &b));
+    alt_pub_reading(&p, &wait, 31000);
+    alt_pub_reading(&p, &none, 32000);
+    check("rerouting, then the end: cleared", alt_pub_tick(&p, 32300, 0) && !p.shown.status && !p.ours);
+    memset(&p, 0, sizeof(p));
+    alt_pub_reading(&p, &wait, 0);
+    check("rerouting with no card shown: nothing written", !alt_pub_tick(&p, 500, 0) && !alt_pub_tick(&p, 9000, 0));
 
     memset(&p, 0, sizeof(p));   /* no card first: another source's nav.state is not touched */
     alt_pub_reading(&p, &none, 0);

@@ -8,8 +8,10 @@
  *     of one or two pictures); a still card sends nothing more, so the time decides, not a next picture
  *   - the iPhone's own route guidance (Apple Maps, Google Maps: cp_iap2.c, iap2_nav_active) wins (owner 2026-12-19):
  *     nothing is written while it guides, and the card again as soon as it stops
- *   - no card (none on the AltScreen, "Proceed to route") is written as status=0, but only over our own card: another
+ *   - no card (an empty AltScreen: the navigation ended) is written as status=0, but only over our own card: another
  *     source's nav.state is left alone
+ *   - Waze computing its route ("Rerouting", then "Proceed to route": AC_WAITING, between the old route's card and the
+ *     new one's, owner 2026-12-19) changes nothing: the card shown stays, kept fresh, for as long as Waze shows it
  *   - nbt_cluster shows the guidance only while nav.state is younger than 15 s: a card that stands is written again every
  *     ALT_KEEP_MS (as cp_iap2.c does) */
 #ifndef CP_ALT_PUB_H
@@ -55,11 +57,12 @@ static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
         return 0;
     }
     int write = 0;
-    if (p->have_pend && now - p->pend_at >= ALT_SETTLE_MS && (!p->have_shown || !alt_same(&p->pend, &p->shown))) {
+    const int waiting = p->have_pend && p->pend.status == AC_WAITING;   /* the card shown stays */
+    if (!waiting && p->have_pend && now - p->pend_at >= ALT_SETTLE_MS && (!p->have_shown || !alt_same(&p->pend, &p->shown))) {
         p->shown = p->pend;
         p->have_shown = 1;
         write = p->shown.status || p->ours;   /* no card: only over ours */
-    } else if (p->have_shown && p->shown.status && (was_other || (p->ours && now - p->written_at >= ALT_KEEP_MS)))
+    } else if (p->have_shown && p->shown.status == 1 && (was_other || (p->ours && now - p->written_at >= ALT_KEEP_MS)))
         write = 1;   /* back after the iPhone's guidance, or kept fresh */
     if (write) {
         p->written_at = now;

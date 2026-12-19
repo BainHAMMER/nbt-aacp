@@ -40,6 +40,8 @@ roundabout's ring with the exit's number; the distance; the street, with its Rom
 bar under it the lanes (white: the lanes to take) or the next turn. nbt_carplay decodes it on the CPU (it is small, and
 the iPhone sends a picture only when something changes) and reads it (`src/carplay/cp_alt_card.h`, templates recorded
 off Waze's card) into `nav.state`. A reading counts once it stood 300 ms: a card sliding in or out is not read half.
+While Waze computes its route again (it shows "Rerouting", then "Proceed to route", between the old route's card and
+the new one's) the card shown stays, for as long as it does; an empty AltScreen (the navigation ended) clears it.
 Apple Maps and Google Maps send their own guidance and always come first. Ticked while the iPhone is connected, it
 starts with the next connection. Without the second screen (an iPhone that does not offer it) nothing is shown.
 Before 2026-12-19 the card was read off the main CarPlay picture, only while Waze was on screen.
