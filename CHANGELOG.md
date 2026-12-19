@@ -76,6 +76,10 @@ switched on.
   sent at once, two messages a step, the iPhone fell 129 behind in 7 s, stopped reading and ended the session). The
   event connection is sent on outside the session lock with a 3 s limit: a send the iPhone did not take held that
   lock for ever and the session's end hung. A backlog of unanswered messages is logged: host.
+- Volume display: Settings > Features > "Volume display: BMW / Compact / Off" in place of the checkbox "Show volume
+  changes": Compact is a small CarPlay-style bar at the top of the picture (376x48, slides in and fades out, with an
+  icon for music, a call or a voice prompt), by RobertStaceyCodes (PR 148); an install with the checkbox unticked
+  shows Off: host (drawn on the PC), not yet in a car.
 - Wireless CarPlay on a still screen: the picture no longer blinks off. The iPhone's empty message each second goes on
   to nbt_decoder as a keep-alive that keeps its last picture; the key frames asked for to keep it are gone (one
   answer over 5 s hid the picture: 6 times in 7 minutes, car 2026-12-19): host.

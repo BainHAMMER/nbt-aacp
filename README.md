@@ -223,7 +223,7 @@ Options marked **\*** only take effect after the NBT reboots (**Advanced** > **R
 | Wireless: Android Auto instead of CarPlay | Wireless Android Auto instead of wireless CarPlay, from the next wireless session. A test: the phone needs Android Auto's *Start head unit server* ([docs/WIRELESS-ANDROID-AUTO.md](docs/WIRELESS-ANDROID-AUTO.md)). | Off |
 | Resume playback when connected | When the phone connects, the car switches to its sound and starts playing. | On |
 | Hold voice button for Siri / Android assistant | Holding the voice button on the steering wheel starts Siri or Google Assistant. Off: it stays BMW voice control. | On |
-| Show volume changes in CarPlay / Android Auto | Shows the volume on the picture when you change it. | On |
+| Volume display | How the volume shows on the picture when you change it: BMW (the car's own bar), Compact (a small bar at the top, as in CarPlay) or Off. | BMW |
 | Always mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: the music is muted during the prompt. | Off |
 | Steering wheel button shows Favourites first | With Bluetooth off, the <kbd>PHONE</kbd> button shows the iPhone's favourites first in the instrument cluster. | Off |
 | BMW app in CarPlay / Android Auto opens button 8 | The car icon in CarPlay / Android Auto presses favourite button 8 instead of opening iDrive's menu. | Off |

@@ -113,7 +113,7 @@ static inline void flagWrite(Flag f,bool on) {
 struct Box { unsigned action,model; Flag flag; bool tickedWhenSet; };
 const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,793,kFlagBackOff,false},
                     {713,794,kFlagPanelAuto,true},{714,795,kFlagLarge,true},{721,796,kFlagSw,true},
-                    {722,797,kFlag30,true},{723,798,kFlagFps,true},{724,799,kFlagNoVolume,false},
+                    {722,797,kFlag30,true},{723,798,kFlagFps,true},
                     {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
                     {736,788,kFlagRounded,true},{737,780,kFlagBtOn,true},{738,781,kFlagTelCp,true},
                     {739,782,kFlagFavFirst,true},{740,783,kFlagNavPhone,true},{741,784,kFlagBmwFav8,true},
@@ -152,15 +152,22 @@ const char* const kOverlayValues[]={"right","left"};                            
 const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
 const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
 const char* const kHudTopValues[]={"street","eta-dist","eta-time","off"};           // nbt_cluster: HUD top line
+const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
 const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
                          {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
                          {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
                          {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
                          {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
                          {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
-                         {"hud-top-mode","HUD top line",4,0,3413,3417,3405,207,kHudTopValues}};
+                         {"hud-top-mode","HUD top line",4,0,3413,3417,3405,207,kHudTopValues},
+                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,212,kVolumeValues}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+4;
+const int kChoiceSlots=3+3+3+2+2+4+4+3;
+// "Volume display" (2026-12-19, in place of the checkbox "Show volume changes in CarPlay / Android Auto", action 724):
+// BMW (the stock popup, no file), Compact (decoder.volpill: PR 148's top pill) or Off (decoder.novolume), page 64.
+// Two files, not one with the value: nbt_decoder reads each (every second), and an install that had the checkbox
+// unticked (decoder.novolume) shows Off. choiceGet / choiceSet keep exactly one of them (or none).
+const int kVolumeChoice=7;   // its index in kChoices
 const int kSpeedChoice=5;   // its index in kChoices
 // "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
 // or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
@@ -212,6 +219,7 @@ static inline Choice dpiChoice() {
 }
 static inline int choiceGet(const Choice& c) {
     char path[128];pkgPath(c.file,path,sizeof(path));
+    if(&c==&kChoices[kVolumeChoice])return flagSet(kFlagNoVolume)?2:access(path,F_OK)==0?1:0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
     read(fd,b,sizeof(b)-1);close(fd);
@@ -220,6 +228,10 @@ static inline int choiceGet(const Choice& c) {
 }
 static inline void choiceSet(const Choice& c,int i) {
     char path[128];pkgPath(c.file,path,sizeof(path));
+    if(&c==&kChoices[kVolumeChoice]){   // Off: decoder.novolume alone; Compact: decoder.volpill alone; BMW: neither
+        flagWrite(kFlagNoVolume,i==2);
+        if(i!=1){unlink(path);return;}
+    }
     if(i==c.def){unlink(path);return;}
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd<0)return;

@@ -140,6 +140,11 @@ GERMAN = {
     209: 'HUD-Kopfzeile: Ankunft + Zeit',
     210: 'HUD-Kopfzeile: Aus',
     211: 'HUD-Kopfzeile',
+    212: 'Lautstaerkeanzeige: BMW',
+    213: 'Lautstaerkeanzeige: Kompakt',
+    214: 'Lautstaerkeanzeige: Aus',
+    215: 'Lautstaerkeanzeige',
+    216: 'Lautstaerkeaenderungen in CarPlay / Android Auto anzeigen',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -263,6 +268,11 @@ ENGLISH = {
     209: 'HUD top line: ETA + time',
     210: 'HUD top line: Off',
     211: 'HUD top line',
+    212: 'Volume display: BMW',
+    213: 'Volume display: Compact',
+    214: 'Volume display: Off',
+    215: 'Volume display',
+    216: 'Show volume changes in CarPlay / Android Auto',
 }
 # The forwarded buttons' row in Advanced (user 2026-12-06; renamed 2026-12-08): 113 + mask, mask 1 MEDIA, 2 TEL,
 # 4 NAV (aa_entry_plugin.cpp kTxtRedirectFirst); its page's header on two grey lines, 121 and 122
