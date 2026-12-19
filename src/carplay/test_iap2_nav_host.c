@@ -109,6 +109,9 @@ int main(void)
     check("ring exit 19: its number", 46, 90, NONE, "exitno", "19");
     check("a roundabout without an exit (type 6): no number", 6, 90, NONE, "exitno", "0");
     check("a left turn: no number", 1, -90, NONE, "exitno", "0");
+    /* PR 133 (Yandex): a ring's exit without an angle: its number, no angle (nbt_cluster draws the number, no guess) */
+    check("ring exit 3 without an angle: its number", 30, NONE, NONE, "exitno", "3");
+    check("ring exit 3 without an angle: has_angle 0", 30, NONE, NONE, "has_angle", "0");
     check("left turn", 1, -90, NONE, "type", "7");
     /* off-ramps: Android Auto's off-ramp codes, not its on-ramps 13 / 14 */
     check("highway off-ramp left (22)", 22, NONE, NONE, "type", "21");
