@@ -31,6 +31,7 @@ int acp_cert(const unsigned char** cert, unsigned* n) { (void)cert; (void)n; ret
 int acp_sign(const unsigned char* c, unsigned cl, unsigned char* s, unsigned* sl) { (void)c; (void)cl; (void)s; (void)sl; return -1; }
 int airplay_sessions(void) { return 0; }
 void airplay_tunnel_ready(void) {}
+int airplay_event_backlog(void) { return 0; }   /* the iPhone answers at once here */
 void audio_call_state(int on) { (void)on; }
 void audio_set_playing(int playing) { (void)playing; }
 void audio_track_changed(void) {}

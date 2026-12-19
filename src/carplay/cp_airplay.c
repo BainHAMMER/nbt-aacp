@@ -270,7 +270,11 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;   /* g_cur, g_open, g_se
  * (is_current), so the iPhone stopped its picture and the session ended, its end hanging (car 2026-12-19, 19:32) */
 static pthread_mutex_t g_ev_tx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ev_idle = PTHREAD_COND_INITIALIZER;   /* a session's ev_busy went down (session_thread waits) */
-#define EV_SEND_MS 3000   /* an event message the iPhone has not taken in this long: the event connection is broken */
+/* an event message the iPhone has not taken in this long: the event connection is broken. 3 s until 2026-12-19 cut a
+ * stall the iPhone would have come out of (car 2026-12-19: throttled, 19 pictures a second, it stopped answering for
+ * 25 s; with the old code the same stall passed in another session): only the sending thread waits meanwhile, the
+ * session goes on, and the senders hold back while it is behind (cp_input.c turns, cp_iap2.c the car's position) */
+#define EV_SEND_MS 20000
 /* The current session: the last one that finished pair-verify (2026-12-03; before, the last connection, also one that
  * only asked for /info). The screen, the audio streams and the microphone belong to the whole process: only the
  * current session sets them up (SETUP of streams), tears them down (TEARDOWN) or ends them with its own end; a SETUP of

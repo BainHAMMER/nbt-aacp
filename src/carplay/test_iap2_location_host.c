@@ -92,6 +92,7 @@ int usb_gone(void) { return 0; }
 int acp_cert(const unsigned char** c, unsigned* n) { *c = (const unsigned char*)"cert"; *n = 4; return 0; }
 int acp_sign(const unsigned char* c, unsigned n, unsigned char* s, unsigned* sl) { (void)c; (void)n; s[0] = 1; *sl = 1; return 0; }
 void airplay_tunnel_ready(void) {}
+int airplay_event_backlog(void) { return 0; }   /* the iPhone answers at once here */
 int airplay_sessions(void) { return 0; }
 long long wifi_link_lease_ms(void) { return 0; }
 long long wifi_link_heard_ms(void) { return 0; }

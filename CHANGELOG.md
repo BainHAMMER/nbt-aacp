@@ -74,8 +74,11 @@ switched on.
 - CarPlay over Wi-Fi: the knob turned fast no longer freezes and ends the session. While the iPhone has more than 4
   messages unanswered, turns are held and added up, then sent as one report when it has caught up (car 2026-12-19:
   sent at once, two messages a step, the iPhone fell 129 behind in 7 s, stopped reading and ended the session). The
-  event connection is sent on outside the session lock with a 3 s limit: a send the iPhone did not take held that
-  lock for ever and the session's end hung. A backlog of unanswered messages is logged: host.
+  event connection is sent on outside the session lock: a send the iPhone did not take held that lock for ever and
+  the session's end hung. A backlog of unanswered messages is logged. While the iPhone is behind, the car's position
+  is held back too (4 sentences a second over the same connection), and a send it does not take is given up only
+  after 20 s (3 s cut a stall a throttled iPhone would have come out of; it ended the session 30 s later: car
+  2026-12-19): host.
 - Volume display: Settings > Features > "Volume display: BMW / Compact / Off" in place of the checkbox "Show volume
   changes": Compact is a small CarPlay-style bar at the top of the picture (376x48, slides in and fades out, with an
   icon for music, a call or a voice prompt), by RobertStaceyCodes (PR 148); an install with the checkbox unticked

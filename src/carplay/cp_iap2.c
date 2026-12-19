@@ -1124,10 +1124,25 @@ static void location_asked(struct link* l, const unsigned char* p, unsigned n)
 static void location_send(struct link* l)
 {
     static const unsigned BUSY = 8;   /* Bluetooth: packets still waiting for the iPhone's window: not this second's too */
+    /* the same over AirPlay's event connection (wireless iAP2): while the iPhone has more than BUSY messages unanswered,
+     * no sentence; the next second's newest go once it has caught up (car 2026-12-19: throttled, 19 pictures a second,
+     * it stopped answering for 25 s while the car's 4 sentences a second piled up, 107 messages, until a send was cut) */
+    static int skipping;
     char s[LOC_MAX][LOC_SENTENCE];
     unsigned char b[LOC_SENTENCE + 8];
     const unsigned n = location_due(l->name, &l->loc, s);
     unsigned i;
+    if (n && airplay_event_backlog() > (int)BUSY) {
+        if (!skipping)
+            say("iap2-%s: the iPhone is behind (%d messages unanswered): the car's position held back", l->name,
+                airplay_event_backlog());
+        skipping = 1;
+        return;
+    }
+    if (skipping) {
+        skipping = 0;
+        say("iap2-%s: the iPhone caught up: the car's position goes again", l->name);
+    }
     for (i = 0; i < n && l->queued < BUSY; ++i)
         csm_send(l, 0xfffb, b, prm_str(b, 0, 0, s[i]));
 }
