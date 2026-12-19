@@ -44,8 +44,8 @@ switched on.
 
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
-  roller (up, push, down) for those lists; the controller moved left, its turn buttons beside the cross's left arrow:
-  host (the page drawn in a browser), not yet in a car.
+  roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
+  cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
 - The cluster's lists leave emoji and symbols out ("Iubi ♥" showed as "Iubi ?"); "…" stays (BMW's own texts have it):
   host.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
