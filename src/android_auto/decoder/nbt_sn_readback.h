@@ -19,8 +19,12 @@
 #include <unistd.h>
 
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
-#define SN_READBACK_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback"
+#define SN_READBACK_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.snreadback-off"
 #define SN_READBACK_FAIL_FILE "/fs/ram3/nbt-aa-native/decoder.snreadfail"
+/* the speed sign read straight off the car's surface (readback, the fast path): on unless decoder.snreadback-off is
+ * in the package folder (owner 2026-12-19: on by default, it works; until then opt-in, decoder.snreadback). A failing
+ * surface still falls back to key frames by itself (decoder.snreadfail) */
+static inline int sn_readback_on(void) { return access(SN_READBACK_OFF, F_OK) != 0; }
 /* written by the HMI plugin: gear (2 = reverse) and parking assistant (1 = on screen) */
 #define GEAR_FILE "/fs/ram3/nbt-aa-gear"
 #define PDC_FILE "/fs/ram3/nbt-aa-pdc"
@@ -116,7 +120,7 @@ static inline enum sn_rb_state sn_rb_decide(int flag_exists, int has_symbol, int
 }
 
 /* Whether nbt_decoder needs g_nv_lock and surface readback active right now: ONLY when CarPlay hardware decoding is
- * running, decoder.snreadback is enabled and healthy, AND the Waze turn-card / speed-limit reader is actually on. */
+ * running, readback is on (no decoder.snreadback-off) and healthy, AND the Waze turn-card / speed-limit reader is actually on. */
 static inline int sn_rb_want_active(int flag_exists, int has_symbol, int failed, int reader_on, int carplay,
                                     int hw_active)
 {
@@ -140,7 +144,7 @@ static inline int sn_rb_want_full_frame(int sign_on, int sli_confirming, long lo
  * speed sign reader. Waze's turn card comes from the AltScreen now (cp_alt.c, 2026-12-19); the main screen is read
  * for the sign alone, and only while the sign is on (decoder.speedlimit) and Waze guides (sn_waze_guiding): before,
  * one a second whenever the Waze arrows were on, guided or not. Suppressed when readback is enabled
- * (decoder.snreadback) and has not fallen back (no decoder.snreadfail). */
+ * (no decoder.snreadback-off) and has not fallen back (no decoder.snreadfail). */
 #define SN_SIGN_KEY_MS 2000
 static inline int sn_cp_need_reader_keyframe(int screennav, int cluster_nav_off, int speedlimit, int waze_guiding,
                                              int hw, int hwfail, int snreadback, int snreadfail)

@@ -79,7 +79,10 @@ switched on.
 - The alert triangle's rim as three sides meeting in mitred corners (its base showed doubled), its "!" narrowing
   downwards with a round dot; the sign's digits round (curves in 15 degree steps), the 4 without its notch, no slit in
   the 8: host.
-- Waze's speed sign on the fast path (decoder.snreadback): read every 500 ms, a new one confirmed after 150 ms (was
+- The speed sign's fast path (readback, reading the car's decoded surface) is on by default: off only with
+  `decoder.snreadback-off` in the package folder; the old opt-in `decoder.snreadback` is ignored. It still falls back
+  to key frames by itself where the surface cannot be read (owner: it works fine): host.
+- Waze's speed sign on the fast path (readback): read every 500 ms, a new one confirmed after 150 ms (was
   1000 / 250 ms), each read the whole picture: host.
 - The web page's Cluster tab: a demo of our scenes, exactly what is set (every turn nbt_cluster knows, exit number
   and angle, distance, street, lanes, speed limit, alert) or a colour test (the 32 colour numbers as squares, to see

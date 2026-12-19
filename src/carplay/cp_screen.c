@@ -14,14 +14,14 @@
  * until it comes: one late answer was enough to pass the 5 s (car 2026-12-17: 3.9 s between pictures as a rule). For
  * nbt_decoder's speed sign reader (decoder.screennav, the Waze arrows, and decoder.speedlimit) with the car's hardware
  * decoder, one every 2 s (SN_SIGN_KEY_MS), only while Waze guides (its AltScreen card in nav.state, cp_alt.c) and only
- * when the reader cannot read the car's surface directly (decoder.snreadback absent, or decoder.snreadfail exists; then
+ * when the reader cannot read the car's surface directly (decoder.snreadback-off, or decoder.snreadfail exists; then
  * the reader CPU-decodes those key frames). Until 2026-12-19, one a second whenever the Waze arrows were on: the turn
  * card was read off this screen too; it comes off the AltScreen now.
  * screen_last_message(): when the last message came; wireless, nothing for 10 s means the iPhone left (nbt_carplay.c).
  * Page not on screen (/fs/ram3/nbt-aa-hidden for 0.5 s, with NBT_AA_BG_FOCUS=1 from native_service, user 2026-11-25):
  * the frames are not decrypted and not written, so nbt_decoder decodes nothing. Back on screen a key frame is asked for
  * (every second until it comes) and the frames go to the FIFO again from it. Except for the speed sign reader (its
- * key frames above, without decoder.snreadback) while Waze guides and neither the reverse gear nor the parking
+ * key frames above, with decoder.snreadback-off) while Waze guides and neither the reverse gear nor the parking
  * assistant is on: then one key frame each 2 s is asked for, decrypted and written marked (SN_MARK) for the reader
  * alone; nbt_decoder's hardware decoder and window get nothing of it.
  */
@@ -252,7 +252,7 @@ static void* screen_thread(void* arg)
         }
         /* nbt_decoder's speed sign reader (decoder.screennav and decoder.speedlimit) needs key frames on the car's
          * hardware decoder (decoder.hw, boot.sh; not after decoder.hwfail) only while Waze guides (sn_waze_guiding)
-         * and when it cannot read the car's surface directly (no decoder.snreadback, or decoder.snreadfail exists):
+         * and when it cannot read the car's surface directly (decoder.snreadback-off, or decoder.snreadfail exists):
          * one each 2 s, and one at once when it has a new sign to confirm (reader.key, sn_gap_ms). The page hidden: the
          * same, not while the camera can come */
         if (g_paused ? ms_now() - hidden_asked >= SN_SIGN_KEY_MS
@@ -265,7 +265,7 @@ static void* screen_thread(void* arg)
                 access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0 &&
                 access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0;
             const int sign = need_base && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit", F_OK) == 0;
-            const int rb_on = need_base && access(SN_READBACK_FLAG, F_OK) == 0;
+            const int rb_on = need_base && sn_readback_on();
             const int rb_fail = rb_on && access(SN_READBACK_FAIL_FILE, F_OK) == 0;
             const int need = sn_cp_need_reader_keyframe(need_base, 0, sign, sign && sn_waze_guiding(), need_base, 0,
                                                         rb_on, rb_fail);

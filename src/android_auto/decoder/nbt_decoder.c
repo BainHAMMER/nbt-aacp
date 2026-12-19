@@ -35,7 +35,7 @@
  *   screen-nav: with decoder.screennav (Features: "Show Waze arrows from the CarPlay picture", and the arrows not
  *     off: no cluster-nav-off) and decoder.speedlimit ("Phone map speed limit"), reads Waze's speed limit sign off the
  *     picture while Waze guides ("the speed sign read off the picture"; Waze's turn card is read off the iPhone's
- *     second screen by nbt_carplay since 2026-12-19, cp_alt.c); with --hw and decoder.snreadback reads directly from
+ *     second screen by nbt_carplay since 2026-12-19, cp_alt.c); with --hw and readback (on unless decoder.snreadback-off) reads directly from
  *     the car's decoded surface via NVVAVideoSurfaceGetBits (falling back to key frames if unavailable)
  * Window policy: shown while the Android Auto page is in front (no /fs/ram3/nbt-aa-hidden), the session runs
  *   (/fs/ram3/nbt-aa-state says state=running and is at most 5 s old; a stop counts after 1.5 s) and pictures keep
@@ -150,7 +150,7 @@ enum { DECODER_H264 = 3, HW_HANDLES = 20, HW_GIVE_UP = 10 };
 static void* nv_method(void* obj, int index) { return (*(void***)obj)[index]; }
 
 /* Serializes all libnmsdk INvVideo / NVVA calls (g_car.nv methods, sub_mixer, NVVAVideoSurfaceGetBits, nvvaMemfetch2D)
- * ONLY while hardware surface readback is active (g_nv_lock_on == 1: CarPlay + --hw + decoder.snreadback + Waze
+ * ONLY while hardware surface readback is active (g_nv_lock_on == 1: CarPlay + --hw + readback on + Waze
  * screennav/speedlimit on). CNvVideoKDWM executes every INvVideo call synchronously (QueueTaskAndWait) on one worker
  * thread and writes to NVVA's GPU DMA channel (device + 0x534) without internal locking (car 2026-12-16: unlocked
  * concurrent GetBits wedged VideoRenderFrame with 0x80190053 after ~17 s). When g_nv_lock_on == 0, nv_lock / nv_unlock
@@ -1992,7 +1992,7 @@ static void layout_poll(void)
  * for nbt_cluster. Twice a second at most the picture goes to a thread of its own (the decoder never waits for it), at
  * priority 8: below every thread of iDrive (HmiMain3D 9 to 12, car 2026-12-14). With the car's hardware decoder (the
  * default) there is no CPU picture:
- * - with decoder.snreadback in RT_DIR (opt-in during car bring-up, nbt_sn_readback.h): the newest hardware-decoded
+ * - with readback (the default since 2026-12-19; off with decoder.snreadback-off in RT_DIR, nbt_sn_readback.h): the newest hardware-decoded
  *   AVFrame is pinned in a single snapshot slot and the reader thread copies luma and NV12 chroma (de-interleaved to
  *   planar U/V) straight from the car's NVVA video surface via NVVAVideoSurfaceGetBits, then releases the frame
  *   immediately. No key frames are requested from the iPhone and no CPU H.264 decode runs. If the symbol is missing or
@@ -2023,13 +2023,13 @@ static struct {
     size_t au_n, au_cap;
     AVCodecContext* dec;    /* the thread's own decoder for those (opened by the main thread, as FFmpeg 2.8 wants) */
     AVFrame* pic;
-    /* --hw surface readback (decoder.snreadback): single snapshot slot + in-flight frame */
+    /* --hw surface readback (on unless decoder.snreadback-off): single snapshot slot + in-flight frame */
     struct sn_hw_slot hw_slot;
     AVFrame* hw_taken;      /* owned by sn_thread during GetBits, unref'd immediately after */
     int hw_reading;         /* 1 while sn_thread holds hw_taken / calls GetBits */
     int in_flight;          /* 1 while sn_thread is executing a work item (still using g_sn.y / g_sn.uv) */
     pthread_cond_t hw_done; /* signaled when hw_reading clears (for sn_hw_drain) */
-    volatile int rb_enabled;/* 1 when decoder.snreadback is active and usable */
+    volatile int rb_enabled;/* 1 when readback is on and usable */
     volatile int rb_failed; /* 1 after SN_RB_FAIL_LIMIT consecutive GetBits failures in this session */
     int rb_fail_file;       /* 1 if this process wrote decoder.snreadfail */
     int rb_reset_streak;    /* 1: sn_thread resets fail_streak on next wake (new session / re-enabled) */
@@ -2102,7 +2102,7 @@ static void sn_readback_session_reset(void)
         g_sn.rb_first_logged = 0;
         g_sn.rb_sign_logged = 0;
         unlink(SN_READBACK_FAIL_FILE);
-    } else if (access(SN_READBACK_FLAG, F_OK) == 0) {
+    } else if (sn_readback_on()) {
         sn_rb_write_fail_file();
     } else {
         unlink(SN_READBACK_FAIL_FILE);
@@ -2114,12 +2114,12 @@ static void sn_readback_session_reset(void)
  * on CarPlay hardware decoding, and keep decoder.snreadfail in sync for nbt_carplay */
 static void sn_readback_poll(int reader_on)
 {
-    const int flag = access(SN_READBACK_FLAG, F_OK) == 0;
+    const int flag = sn_readback_on();
     const enum sn_rb_state st = sn_rb_decide(flag, g_car.get_bits != 0, g_sn.rb_failed);
     const int want = sn_rb_want_active(flag, g_car.get_bits != 0, g_sn.rb_failed, reader_on, g_carplay, g_hw.active);
     if (st == SN_RB_OFF) {
         if (g_sn.rb_enabled)
-            say("screen-nav: readback off (decoder.snreadback removed): key frames again");
+            say("screen-nav: readback off (decoder.snreadback-off): key frames again");
         if (g_sn.rb_failed || g_sn.rb_fail_file || access(SN_READBACK_FAIL_FILE, F_OK) == 0) {
             unlink(SN_READBACK_FAIL_FILE);
             pthread_mutex_lock(&g_sn.lock);
@@ -2634,7 +2634,7 @@ static void* sn_thread(void* arg)
     return 0;
 }
 
-/* --hw with decoder.snreadback: pin the newest hardware-decoded frame in the single snapshot slot (latest wins)
+/* --hw with readback on: pin the newest hardware-decoded frame in the single snapshot slot (latest wins)
  * and wake the reader thread to read it back from the car's NVVA surface; never blocks on GetBits */
 static void sn_post_hw(const AVFrame* f)
 {
