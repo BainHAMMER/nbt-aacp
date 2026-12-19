@@ -394,8 +394,12 @@ function Cluster_List(g, L) {
         g.fillStyle = i < (L.signal || 0) ? "#f2f2e6" : "#55554a";
         g.fillRect(250 + i * 11, 40 - (i + 1) * 6, 7, (i + 1) * 6);
     }
+    // a list of up to 3 rows that is no selection list (the track list: next, the title, previous) does not scroll:
+    // each row keeps its place and the orange lines go round the one in focus (owner 2026-12-19); the others scroll,
+    // the focus in the middle
+    const fixed = L.e3 != 3 && rows.length <= 3, slots = [84, 124, 160], fy = fixed ? slots[f - 1] : 124;
     g.strokeStyle = "#e07020"; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x0 + 6, 96); g.lineTo(x1, 96); g.moveTo(x0 + 6, 134); g.lineTo(x1, 134); g.stroke();
+    g.beginPath(); g.moveTo(x0 + 6, fy - 28); g.lineTo(x1, fy - 28); g.moveTo(x0 + 6, fy + 10); g.lineTo(x1, fy + 10); g.stroke();
     const row = (r, y, inFocus) => {
         if (!r) return;
         const [text, ct, tf1, sym] = r;
@@ -403,9 +407,12 @@ function Cluster_List(g, L) {
         else if (sym == 1) Cluster_Text(g, "|◀", x0 + 8, y, inFocus ? 26 : 20, "left");
         if (text) Cluster_Text(g, text, x0 + 8, y, inFocus ? 26 : 20, "left", tf1 ? "#bdbdb0" : "#f2f2e6");
     };
-    row(rows[f - 2], 84, false);
-    row(rows[f - 1], 124, true);
-    row(rows[f], 160, false);
+    if (fixed) rows.forEach((r, i) => row(r, slots[i], i == f - 1));
+    else {
+        row(rows[f - 2], 84, false);
+        row(rows[f - 1], 124, true);
+        row(rows[f], 160, false);
+    }
     if (rows.length > 1 && L.e3 == 3) {   // a selection list's scroll bar (the phone list's; the track list has none)
         g.strokeStyle = "#8a8a80"; g.lineWidth = 1;
         g.strokeRect(x1 + 8, 62, 6, 100);
@@ -422,10 +429,10 @@ cbSocketOnMessage.push((event) => {
 // the steering wheel's roller: one step up or down a click, the push as long as it is held (700 ms: the long push)
 for (const b of document.querySelectorAll("[data-wheel]")) {
     const key = b.dataset.wheel;
-    if (key == "push") {
+    if (key == "push" || key == "phone") {
         let down = false;
-        const up = () => { if (down) { down = false; Idrive_Send("wheel", { key: "push", down: 0 }); } };
-        b.addEventListener("pointerdown", (e) => { if (e.button) return; down = true; Idrive_Send("wheel", { key: "push", down: 1 }); });
+        const up = () => { if (down) { down = false; Idrive_Send("wheel", { key: key, down: 0 }); } };
+        b.addEventListener("pointerdown", (e) => { if (e.button) return; down = true; Idrive_Send("wheel", { key: key, down: 1 }); });
         b.addEventListener("pointerup", up);
         b.addEventListener("pointerleave", up);
         b.addEventListener("pointercancel", up);

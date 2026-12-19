@@ -46,6 +46,9 @@ switched on.
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
   cross, as before), the cluster with the roller on the other: host (the page drawn in a browser), not yet in a car.
+- Live view: the steering wheel's PHONE too (our phone list, or answer / end the iPhone's call); a list moved from the
+  page no longer closes with the HMI's own (which never saw the page's keys), only 5 s after the page's last key; the
+  track list drawn as the cluster shows it, its three rows in place, the focus moving: host.
 - The cluster's lists leave emoji and symbols out ("Iubi ♥" showed as "Iubi ?"); "…" stays (BMW's own texts have it):
   host.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18

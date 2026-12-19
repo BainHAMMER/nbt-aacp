@@ -277,6 +277,9 @@ void event(int ev, int arg);
 }
 
 long long g_listUntil = 0;      // roller for iDrive's phone list until then
+// the last key from the car's steering wheel (PHONE, the roller) and from the web page's (nbt_remote): the HMI sees only
+// the car's, so its own list's close follows those alone (kl's step: ours then stays open, owner 2026-12-19)
+volatile long long g_carKeyMs = 0, g_webKeyMs = 0;
 unsigned g_listHoldMs = 4000;
 
 void onVoiceButton(const nbt::most::View& m);   // below, with the audio source
@@ -294,6 +297,7 @@ bool g_phoneListPressed = false;
 void onWheelVolume(const nbt::most::View& m);
 void wheelValue(uint16_t fkt, uint8_t v);
 void onWheel(const nbt::most::View& m, void*) {
+    if (m.fkt == 0x400 || m.fkt == 0xC30 || m.fkt == 0xC31) g_carKeyMs = nowMs();
     if (m.fkt == 0x512) { onVoiceButton(m); return; }                    // voice button (PTTButton1)
     if (m.fkt == 0x401) { onWheelVolume(m); return; }                    // steering wheel volume + / -
     // phone button (01 pressed, 00 released; a copy per HMI receiver): KEYCODE_HEADSETHOOK 79 for CarPlay, which
@@ -361,6 +365,22 @@ void onWheel(const nbt::most::View& m, void*) {
     }
     if (m.len < 1 || (m.fkt != 0xC30 && m.fkt != 0xC31)) return;
     wheelValue(m.fkt, m.data[0]);
+}
+// the web page's PHONE (01 pressed, 00 released): during the iPhone's call the hook key (answer / end over CarPlay), else
+// in the CarPlay-only call mode our phone list on the release, as the car's PHONE does (onWheel). Not iDrive's: the HMI
+// does not see it, so nothing of its Telephone menu to take off again; with Bluetooth on the phone list is iDrive's own
+void webPhone(uint8_t v) {
+    static bool down = false;
+    if (v == 1) {
+        down = true;
+        if (telCallNow()) wheelKeyLine(79, 1, "PHONE (web page)");
+        return;
+    }
+    if (v != 0 || !down) return;
+    down = false;
+    if (telCallNow()) { wheelKeyLine(79, 0, "PHONE (web page)"); return; }
+    if (telModeOn() && sessionRunning() && carPlaySession()) kl::event(kl::kPhone, 0);
+    else printf("[Wheel] PHONE from the web page: no list of ours (Bluetooth on, or no CarPlay session)\n");
 }
 // the roller's step (C30: 80 up, 7e down) or push (C31: 01 pressed, 00 released): the car's (onWheel), or the web page's
 // rocker (nbt_remote writes /fs/ram3/nbt-aa-wheel, read in the main loop)
@@ -3977,7 +3997,10 @@ void step(nbt::most::Client& most) {
         // the HMI's close cleared our track list too; sent again, it blinked back, more than once when the HMI opened and
         // closed its own again (SFGtoha and jacksonattwood, discussion 58, F15 6WA + HUD): it ends with the HMI's. The
         // phone lists the same (SFGtoha, discussion 58, 2026-12-16: recent calls blinked back 4-6 s after the last turn)
-        if ((g_cur.kind == kMedia || g_cur.kind == kRecents || g_cur.kind == kFavs) && hmiClosed) close(most, "with the HMI's");
+        // Unless the last key was the web page's: the HMI never saw it, so its close is the timer of the car's last key,
+        // not this list's end (owner 2026-12-19: the phone list scrolled from the page closed ~5 s after PHONE)
+        if ((g_cur.kind == kMedia || g_cur.kind == kRecents || g_cur.kind == kFavs) && hmiClosed && g_carKeyMs >= g_webKeyMs)
+            close(most, "with the HMI's");
         else show(most, "again, over the HMI's");
         return;
     }
@@ -4259,16 +4282,19 @@ int main(int argc, char** argv) {
                 if (bit) sendHmiKey(most, (uint8_t)bit, bit == 0x02 ? "BACK" : bit == 0x01 ? "MENU" : "key");
             }
         }
-        // the web page's steering wheel rocker (nbt_remote): lines "C30 80" / "C30 7e" / "C31 01" / "C31 00", taken whole
+        // the web page's steering wheel (nbt_remote): lines "C30 80" / "C30 7e" / "C31 01" / "C31 00" (the roller),
+        // "400 01" / "400 00" (PHONE), taken whole
         // (renamed first, so a line written meanwhile goes into a new file)
         if (!trace && flagHas("/fs/ram3/nbt-aa-wheel") && rename("/fs/ram3/nbt-aa-wheel", "/fs/ram3/nbt-aa-wheel.taken") == 0) {
             if (FILE* wf = fopen("/fs/ram3/nbt-aa-wheel.taken", "r")) {
                 char line[32];
                 unsigned f, v;
                 while (fgets(line, sizeof(line), wf))
-                    if (sscanf(line, "%x %x", &f, &v) == 2 && (f == 0xC30 || f == 0xC31)) {
+                    if (sscanf(line, "%x %x", &f, &v) == 2 && (f == 0xC30 || f == 0xC31 || f == 0x400)) {
                         printf("[Wheel] from the web page: %03X %02x\n", f, v);
-                        wheelValue((uint16_t)f, (uint8_t)v);
+                        g_webKeyMs = nowMs();
+                        if (f == 0x400) webPhone((uint8_t)v);
+                        else wheelValue((uint16_t)f, (uint8_t)v);
                     }
                 fclose(wf);
             }

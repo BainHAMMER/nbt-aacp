@@ -1896,12 +1896,14 @@ void message(Conn* c, const Str& text) {
         // the steering wheel's roller as the page's rocker: one step up / down, the push pressed / released; nbt_knob
         // takes them as the car's (its main loop reads the file, appended to here)
         const Str k = a["key"];
-        const char* line = k == "up" ? "C30 80\n" : k == "down" ? "C30 7e\n" : k == "push" ? (a["down"] == "1" ? "C31 01\n" : "C31 00\n") : 0;
+        const bool down = a["down"] == "1";
+        const char* line = k == "up" ? "C30 80\n" : k == "down" ? "C30 7e\n" : k == "push" ? (down ? "C31 01\n" : "C31 00\n") :
+                           k == "phone" ? (down ? "400 01\n" : "400 00\n") : 0;
         if (line) {
             const int fd = open(RAM3 "nbt-aa-wheel", O_WRONLY | O_CREAT | O_APPEND, 0644);
             const bool ok = fd >= 0 && write(fd, line, strlen(line)) == (ssize_t)strlen(line);
             if (fd >= 0) close(fd);
-            say("key: steering wheel %s%s", k.c_str(), ok ? (k == "push" ? (a["down"] == "1" ? " pressed" : " released") : "") : ": NOT written");
+            say("key: steering wheel %s%s", k.c_str(), ok ? (k == "push" || k == "phone" ? (down ? " pressed" : " released") : "") : ": NOT written");
         }
     } else if (m["action"] == "voice") {
         // as the steering wheel's voice button held (nbt_knob: SEARCH 84): Siri in CarPlay (cp_input.c, airplay_siri),

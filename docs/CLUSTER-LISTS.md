@@ -51,6 +51,12 @@ A long push again closes it. The overlay's second page is called "Vehicle" now (
 
 **Every list** closes 5 s after the last action (the track list and the call screens: see above).
 
+**From the web page** (Live view's steering wheel: PHONE, the roller up / down, its push): the same keys, which the HMI
+does not see. So while the last key was the page's, the HMI's close (the timer of the car's last key) does not close
+the track or phone list; it is sent again, and closes 5 s after the page's last key (owner 2026-12-19: scrolled from
+the page, the phone list closed ~5 s after PHONE). PHONE from the page opens our phone list (the CarPlay-only call
+mode), or answers / ends the iPhone's call; it does not go to iDrive.
+
 Without a list from the iPhone the phone list holds "Redial" (iAP2 InitiateCall, redial; car-tested 2026-12-03) and
 "Phone app" (CarPlay's Phone app, as the TEL option) and says the list is not available; with a list they are not
 shown. Car 2026-12-03: the iPhone answered nothing to the request numbered as remembered from Apple's specification.

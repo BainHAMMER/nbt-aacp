@@ -138,7 +138,7 @@ ways `nbt_knob` has for the driver's: tilts, OK and a short BACK to the phone, M
 a long BACK opens CarPlay / Android Auto, when that is on in the plugin's settings; so a short one goes out on its release. A key is down as long as it is held in the page; iDrive takes the time of a long
 press itself. A key is let go when its page goes away, and after 20 s at the latest.
 
-On the page: the iDrive controller on the left (the cross tilts, the round arrows either side of it turn, its buttons either side), the cluster with the steering wheel's roller on the right; the buttons, the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
+On the page: the iDrive controller on the left (the cross tilts, the round arrows either side of it turn, its buttons either side), the cluster with the steering wheel's PHONE and roller on the right; the buttons, the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
 Shift + up / down tilt up / down, Enter the push, Esc or Backspace BACK, M MENU, O OPTION, 1 MEDIA, 2 RADIO, 3 TEL, 4 NAV.
 
 **The steering wheel's roller** (up, push, down; held 0.7 s: the long push): `wheel` messages; `nbt_remote` appends
