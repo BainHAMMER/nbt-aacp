@@ -42,6 +42,12 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
+  went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
+  roller (up, push, down) for those lists; the controller moved left, its turn buttons beside the cross's left arrow:
+  host (the page drawn in a browser), not yet in a car.
+- The cluster's lists leave emoji and symbols out ("Iubi ♥" showed as "Iubi ?"); "…" stays (BMW's own texts have it):
+  host.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
   characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
   are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.

@@ -75,11 +75,11 @@ inline size_t find(const std::vector<unsigned>& s, const char* latin1) {   // la
 }
 
 // a symbol the clusters show as '?' (owner 2026-12-19, 6WA: Waze's " • " between two streets, its arrows and » as
-// "?"): « » ·, bullets, the ellipsis and the like, arrows, shapes, dingbats and other signs, private use, the
-// replacement mark. Letters of every script stay (Romanian, Cyrillic for PR 133's Yandex streets, CJK and Hangul), and
+// "?"): « » ·, bullets and the like (not the ellipsis: BMW's own HMI sends it to the cluster, "Dialling number…"),
+// arrows, shapes, dingbats and other signs (♥ came as '?', car 2026-12-19), private use, the replacement mark. Letters of every script stay (Romanian, Cyrillic for PR 133's Yandex streets, CJK and Hangul), and
 // the rest of Latin-1 (´ ° ...) and currency signs, which the 6WB showed (2026-12-12/13)
 inline bool symbol(unsigned c) {
-    return c == 0xAB || c == 0xBB || c == 0xB7 || c == 0xA6 || (c >= 0x2020 && c <= 0x206F) ||
+    return c == 0xAB || c == 0xBB || c == 0xB7 || c == 0xA6 || (c >= 0x2020 && c <= 0x206F && c != 0x2026) ||
            (c >= 0x2190 && c <= 0x2BFF) || (c >= 0x2E00 && c <= 0x2E7F) || (c >= 0xE000 && c <= 0xF8FF) ||
            (c >= 0xFE00 && c <= 0xFE0F) || c >= 0xFFF0;
 }

@@ -32,6 +32,7 @@
 #include "cluster_arrows.hpp"
 #include "cluster_detect.hpp"
 #include "gv_shapes.hpp"
+#include "cluster_scene.hpp"
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -520,8 +521,23 @@ void hudFlush() {
     }
     g_hudHeld.clear();
 }
+// what went to the cluster, for the web page's simulated cluster (cluster_scene.hpp): written to kSceneFile when it changed,
+// at most every 100 ms (sceneFlush, main loop); a few KB in RAM, read by nbt_remote only while a page shows Live view
+cscene::Scene g_scene;
+const char* const kSceneFile = "/fs/ram3/nbt-cluster-scene";
+void sceneFlush(long long now) {
+    static long long last = 0;
+    if (!g_scene.dirty() || now - last < 100) return;
+    last = now;
+    const std::string j = g_scene.json(g_wide6wa ? "6wa-wide" : g_6wa ? "6wa" : "6wb");
+    const std::string tmp = std::string(kSceneFile) + ".tmp";
+    if (FILE* f = fopen(tmp.c_str(), "w")) {
+        const bool ok = fwrite(j.data(), 1, j.size(), f) == j.size();
+        if (fclose(f) == 0 && ok) rename(tmp.c_str(), kSceneFile);
+    }
+}
 void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
-    if (g_outCluster || !g_hudDev) sendTo(kKombi, 0, fkt, data, tx, true);
+    if (g_outCluster || !g_hudDev) { sendTo(kKombi, 0, fkt, data, tx, true); g_scene.record(fkt, data); }
     if (g_hudDev && g_outHud && g_hudCollect && fkt == 0x21D && data.size() >= 6 &&
         ((unsigned)((data[0] << 8) | data[1]) == kDraw || (unsigned)((data[0] << 8) | data[1]) == kOther)) {
         g_hudHeld.push_back(data);   // mapped and sent by hudFlush()
@@ -2606,6 +2622,7 @@ int main(int argc, char** argv) {
             } else { printf("[cluster] handing the cluster to the iDrive navigation\n"); g_guidanceSent = false; }
             shown = false;
         }
+        sceneFlush(nowMs());
         usleep(100000);   // 100 ms poll: ~75 ms less average lag between nav.state / speedlimit and cluster update
     }
     if (shown && !(nowMs() < g_bmwUntil)) {

@@ -101,6 +101,7 @@
 //              NBT_KNOB_INVERT=1, NBT_KEY_<MENU|BACK|OPTIONS|COM|MEDIA|NAV|MAP>=keycode (0 = keep for iDrive)
 #include "most/client.hpp"
 #include "kombi_list.hpp"
+#include "cluster_scene.hpp"
 #include "car/ccs_config.hpp"
 #include "car/ccs_input.hpp"
 #include <dirent.h>
@@ -291,6 +292,7 @@ volatile bool g_cpOnly = false;
 // came ~100 ms before the HMI's "Connect telephone", sent on the release, and the cluster showed the HMI's)
 bool g_phoneListPressed = false;
 void onWheelVolume(const nbt::most::View& m);
+void wheelValue(uint16_t fkt, uint8_t v);
 void onWheel(const nbt::most::View& m, void*) {
     if (m.fkt == 0x512) { onVoiceButton(m); return; }                    // voice button (PTTButton1)
     if (m.fkt == 0x401) { onWheelVolume(m); return; }                    // steering wheel volume + / -
@@ -358,19 +360,23 @@ void onWheel(const nbt::most::View& m, void*) {
         return;
     }
     if (m.len < 1 || (m.fkt != 0xC30 && m.fkt != 0xC31)) return;
-    const uint8_t v = m.data[0];
+    wheelValue(m.fkt, m.data[0]);
+}
+// the roller's step (C30: 80 up, 7e down) or push (C31: 01 pressed, 00 released): the car's (onWheel), or the web page's
+// rocker (nbt_remote writes /fs/ram3/nbt-aa-wheel, read in the main loop)
+void wheelValue(uint16_t fkt, uint8_t v) {
     const long long t = nowMs();
     // the same message once per HMI receiver, ~1 ms apart: take the first copy only
-    if (m.fkt == g_wheelLastFkt && v == g_wheelLastVal && t - g_wheelLastMs < 40) return;
-    g_wheelLastFkt = m.fkt; g_wheelLastVal = v; g_wheelLastMs = t;
+    if (fkt == g_wheelLastFkt && v == g_wheelLastVal && t - g_wheelLastMs < 40) return;
+    g_wheelLastFkt = fkt; g_wheelLastVal = v; g_wheelLastMs = t;
     if (nowMs() < g_listUntil) {                                         // scrolling iDrive's phone list
-        if (m.fkt == 0xC30) g_listUntil = nowMs() + g_listHoldMs;
-        printf("[Wheel] %s %02x: phone list open, not for the phone\n", m.fkt == 0xC30 ? "roller" : "push", v);
+        if (fkt == 0xC30) g_listUntil = nowMs() + g_listHoldMs;
+        printf("[Wheel] %s %02x: phone list open, not for the phone\n", fkt == 0xC30 ? "roller" : "push", v);
         return;
     }
     // one step (up 0x80, down 0x7e) and the short push (on its release) go to the cluster's lists (kl, main thread),
     // which also send the media keys
-    if (m.fkt == 0xC30) {
+    if (fkt == 0xC30) {
         if (v != 0x80 && v != 0x7e && v != 0x7f) printf("[Wheel] roller value %02x: not one step, ignored\n", v);
         if (v == 0x80 || v == 0x7e) kl::event(kl::kTurn, v == 0x7e ? 1 : -1);
     } else {
@@ -3533,6 +3539,38 @@ uint8_t newId() {
     return id;
 }
 
+// the list as the cluster has it, for the web page's simulated cluster (nbt_remote, Live view; owner 2026-12-19):
+// {"open":1,"format":F,"phone":P,"signal":S,"e3":..,"e4":..,"e5":..,"focus":N,"active":N,"rows":[[text,ct,tf1,sym],..]}
+// with each text as it went (kombi::putText: symbols out, 25 characters), {"open":0} once closed. A few hundred bytes in
+// RAM at each list, move or close; nbt_remote reads it only while a page shows Live view.
+const char* const kListFile = "/fs/ram3/nbt-cluster-list";
+void listFile(bool open) {
+    const List& c = g_cur;
+    char b[160];
+    std::string o;
+    if (!open) o = "{\"open\":0}";
+    else {
+        snprintf(b, sizeof(b), "{\"open\":1,\"format\":%u,\"phone\":%u,\"signal\":%u,\"e3\":%u,\"e4\":%u,\"e5\":%u,\"focus\":%u,"
+                 "\"active\":%u,\"rows\":[", c.info.format, c.info.phone, c.info.signal, c.info.e3, c.info.e4, c.info.e5,
+                 c.focus, c.active);
+        o = b;
+        for (size_t i = 0; i < c.rows.size(); ++i) {
+            std::vector<uint8_t> u;
+            kombi::putText(u, c.rows[i].text);
+            std::string t;
+            for (size_t k = 0; k + 1 < u.size(); k += 2) cscene::utf8(t, (unsigned)(u[k] << 8 | u[k + 1]));
+            snprintf(b, sizeof(b), ",%u,%u,%u]", c.rows[i].ct, c.rows[i].tf1, c.rows[i].sym);
+            o += (i ? ",[" : "[") + cscene::jsonText(t) + b;
+        }
+        o += "]}";
+    }
+    const std::string tmp = std::string(kListFile) + ".tmp";
+    if (FILE* f = fopen(tmp.c_str(), "w")) {
+        const bool ok = fwrite(o.data(), 1, o.size(), f) == o.size();
+        if (fclose(f) == 0 && ok) rename(tmp.c_str(), kListFile);
+    }
+}
+
 // the whole list, under a new id, as the HMI: content (transmission type 1), position, info
 void show(nbt::most::Client& most, const char* why) {
     List& c = g_cur;
@@ -3540,6 +3578,7 @@ void show(nbt::most::Client& most, const char* why) {
     send(most, kombi::kContent, kombi::content(c.id, c.rows), 1);
     send(most, kombi::kPosition, kombi::position(c.id, (unsigned)c.rows.size(), c.active, c.focus), 0);
     send(most, kombi::kInfo, kombi::info(c.id, c.info), 0);
+    listFile(true);
     c.sentMs = nowMs();
     std::string t;
     for (size_t i = 0; i < c.rows.size(); ++i) {
@@ -3551,6 +3590,7 @@ void show(nbt::most::Client& most, const char* why) {
 }
 void position(nbt::most::Client& most) {
     send(most, kombi::kPosition, kombi::position(g_cur.id, (unsigned)g_cur.rows.size(), g_cur.active, g_cur.focus), 0);
+    listFile(true);
 }
 void close(nbt::most::Client& most, const char* why) {
     if (g_cur.kind == kNone) return;
@@ -3558,6 +3598,7 @@ void close(nbt::most::Client& most, const char* why) {
     send(most, kombi::kContent, kombi::content(id, std::vector<kombi::Row>()), 1);
     send(most, kombi::kPosition, kombi::position(id, 0, 0, 0), 0);
     send(most, kombi::kInfo, kombi::info(id, kombi::closedInfo((uint16_t)g_signal)), 0);
+    listFile(false);
     printf("[Cluster] %s closed (%s)\n", kKindName[g_cur.kind], why);
     g_cur.kind = kNone;
 }
@@ -4217,6 +4258,21 @@ int main(int argc, char** argv) {
                 const unsigned bit = (unsigned)strtoul(kb, 0, 16) & 0x7F;
                 if (bit) sendHmiKey(most, (uint8_t)bit, bit == 0x02 ? "BACK" : bit == 0x01 ? "MENU" : "key");
             }
+        }
+        // the web page's steering wheel rocker (nbt_remote): lines "C30 80" / "C30 7e" / "C31 01" / "C31 00", taken whole
+        // (renamed first, so a line written meanwhile goes into a new file)
+        if (!trace && flagHas("/fs/ram3/nbt-aa-wheel") && rename("/fs/ram3/nbt-aa-wheel", "/fs/ram3/nbt-aa-wheel.taken") == 0) {
+            if (FILE* wf = fopen("/fs/ram3/nbt-aa-wheel.taken", "r")) {
+                char line[32];
+                unsigned f, v;
+                while (fgets(line, sizeof(line), wf))
+                    if (sscanf(line, "%x %x", &f, &v) == 2 && (f == 0xC30 || f == 0xC31)) {
+                        printf("[Wheel] from the web page: %03X %02x\n", f, v);
+                        wheelValue((uint16_t)f, (uint8_t)v);
+                    }
+                fclose(wf);
+            }
+            unlink("/fs/ram3/nbt-aa-wheel.taken");
         }
         favouritesIfNeeded(most);
         auxPendingIfNeeded(most);

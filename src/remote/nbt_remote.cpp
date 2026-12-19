@@ -999,7 +999,8 @@ struct Conn {
     int file;                 // http: GET /download: the rest of it is still to be sent
     long long fileLeft;
     Str drive;                // ws: the Route Simulation's drive as its parts come (routeDrive)
-    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) {}
+    unsigned clusterSeen[2];  // ws: the simulated cluster's scene and list versions its page has (clusterWork)
+    Conn() : fd(-1), sent(0), ws(false), closing(false), view(false), fps(0), have(-1), sending(0), waits(false), keep(false), last(0), shell(0), sound(false), mic(false), sniffed(false), tls(0), statsMs(0), upload(0), job(0), file(-1), fileLeft(0) { clusterSeen[0] = clusterSeen[1] = 0; }
     ~Conn() { delete shell; delete upload; delete tls; if (file >= 0) close(file); }
 };
 std::vector<Conn*> g_conns;
@@ -1891,6 +1892,17 @@ void message(Conn* c, const Str& text) {
         const int key = atoi(a["key"].c_str());
         g_volume.press(key > 0 ? 1 : key < 0 ? -1 : 0);
         volumeWork(false);
+    } else if (m["action"] == "wheel") {
+        // the steering wheel's roller as the page's rocker: one step up / down, the push pressed / released; nbt_knob
+        // takes them as the car's (its main loop reads the file, appended to here)
+        const Str k = a["key"];
+        const char* line = k == "up" ? "C30 80\n" : k == "down" ? "C30 7e\n" : k == "push" ? (a["down"] == "1" ? "C31 01\n" : "C31 00\n") : 0;
+        if (line) {
+            const int fd = open(RAM3 "nbt-aa-wheel", O_WRONLY | O_CREAT | O_APPEND, 0644);
+            const bool ok = fd >= 0 && write(fd, line, strlen(line)) == (ssize_t)strlen(line);
+            if (fd >= 0) close(fd);
+            say("key: steering wheel %s%s", k.c_str(), ok ? (k == "push" ? (a["down"] == "1" ? " pressed" : " released") : "") : ": NOT written");
+        }
     } else if (m["action"] == "voice") {
         // as the steering wheel's voice button held (nbt_knob: SEARCH 84): Siri in CarPlay (cp_input.c, airplay_siri),
         // the Google Assistant in Android Auto
@@ -2137,6 +2149,41 @@ void gpuWatch(long long now) {
 void gpuWatch(long long) {}
 #endif
 // the keys held too long, the turn that ended, a picture that is due; how long poll may wait (-1: nothing to do)
+// ---- the simulated cluster in Live view (owner 2026-12-19) ----------------------------------------------------------------
+// nbt_cluster writes what it drew in the cluster (cluster_scene.hpp) to nbt-cluster-scene, nbt_knob its list to
+// nbt-cluster-list, in RAM, when they change. While a page shows Live view (its view), both are read every 100 ms and a
+// change goes to that page (cluster_scene / cluster_list); with nobody looking nothing is read.
+struct ClusterFeed { const char* path; const char* action; Str data; unsigned version; };
+ClusterFeed g_clusterFeeds[2] = { { RAM3 "nbt-cluster-scene", "cluster_scene", Str(), 0 },
+                                  { RAM3 "nbt-cluster-list", "cluster_list", Str(), 0 } };
+void clusterWork(long long now, long long* wait) {
+    static long long checked = 0;
+    bool any = false;
+    for (size_t i = 0; i < g_conns.size() && !any; ++i) any = g_conns[i]->ws && g_conns[i]->view;
+    if (!any) return;
+    if (now - checked >= 100) {
+        checked = now;
+        for (int f = 0; f < 2; ++f) {
+            Str d;
+            if (!readFile(g_clusterFeeds[f].path, &d)) d.clear();
+            if (d != g_clusterFeeds[f].data || !g_clusterFeeds[f].version) {
+                g_clusterFeeds[f].data = d;
+                ++g_clusterFeeds[f].version;
+            }
+        }
+    }
+    for (size_t i = 0; i < g_conns.size(); ++i) {
+        Conn* c = g_conns[i];
+        if (!c->ws || !c->view) { c->clusterSeen[0] = c->clusterSeen[1] = 0; continue; }
+        for (int f = 0; f < 2; ++f)
+            if (c->clusterSeen[f] != g_clusterFeeds[f].version) {
+                c->clusterSeen[f] = g_clusterFeeds[f].version;
+                wsSend(c, g_clusterFeeds[f].action, g_clusterFeeds[f].data.empty() ? Str("null") : g_clusterFeeds[f].data);
+            }
+    }
+    if (*wait < 0 || *wait > 100) *wait = 100;
+}
+
 long long housekeeping() {
     const long long now = nowMs();
     std::vector<ccs::Out> out;
@@ -2175,6 +2222,7 @@ long long housekeeping() {
     if (busy && (wait < 0 || wait > 100)) wait = 100;
     if ((g_volume.busy() || g_pdcResetAt) && (wait < 0 || wait > 20)) wait = 20;
     if (!g_conns.empty() && (wait < 0 || wait > 5000)) wait = 5000;
+    clusterWork(now, &wait);
     return wait;
 }
 int usage() {

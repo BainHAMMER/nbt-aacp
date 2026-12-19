@@ -138,8 +138,22 @@ ways `nbt_knob` has for the driver's: tilts, OK and a short BACK to the phone, M
 a long BACK opens CarPlay / Android Auto, when that is on in the plugin's settings; so a short one goes out on its release. A key is down as long as it is held in the page; iDrive takes the time of a long
 press itself. A key is let go when its page goes away, and after 20 s at the latest.
 
-On the page: the buttons (the cross tilts, the two round arrows beside it turn), the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
+On the page: the buttons (the cross tilts, the two round arrows above and below its left arrow turn), the mouse wheel over the picture (turn), and the keyboard: up / down turn, left / right tilt,
 Shift + up / down tilt up / down, Enter the push, Esc or Backspace BACK, M MENU, O OPTION, 1 MEDIA, 2 RADIO, 3 TEL, 4 NAV.
+
+**The steering wheel's roller** (up, push, down; held 0.7 s: the long push): `wheel` messages; `nbt_remote` appends
+them to `/fs/ram3/nbt-aa-wheel` as the roller's own values (C30 80 / 7e, C31 01 / 00), which `nbt_knob` takes in its main
+loop as the car's (`wheelValue`): the cluster's lists (calls, track, the overlay menu) answer them. iDrive's own lists
+do not: they get only the real roller.
+
+**The simulated instrument cluster** beside the controller: what `nbt_cluster` drew there, rebuilt from the commands
+that went to the cluster (`src/android_auto/knob/cluster_scene.hpp`: polygons, colours, texts, BMW's bar, shown / hidden,
+swapped), or `nbt_knob`'s list (its symbol, signal bars, the row in focus between the orange lines, the arrows, a selection
+list's scroll bar). Both write their state to RAM when it changes (`/fs/ram3/nbt-cluster-scene`, `nbt-cluster-list`, a
+few KB); `nbt_remote` reads them every 100 ms only while a page shows the picture and sends a change (`cluster_scene`,
+`cluster_list`). Placed as on a plain 6WA with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
+own gauges and traffic signs are not known (their column is outlined). Not pixel for pixel: the cluster's fonts and
+list layout are approximations.
 
 ## Statistics
 
