@@ -248,7 +248,8 @@ struct session {
     pthread_t ntp_rx, ntp_tx;
     int ntp_on;
     /* streams */
-    int screen, alt, audio[3], mic_pending, mic_call;   /* alt: the AltScreen (111, cp_alt.c) */
+    int screen, alt, audio[3], mic_pending, mic_call;   /* alt: the AltScreen's stream (111, cp_alt.c) is open */
+    int alt_decided, alt_on;   /* the session's SETUP decided on the AltScreen (altScreen enabled): /info follows it */
     struct net_addr mic_to;
     unsigned char mic_key[32];
     int mic_rate, mic_channels, mic_frames, mic_codec;
@@ -779,7 +780,7 @@ static void oem_icon(struct bp* d)
     say("airplay: /info the car's icon \"%s\"", label);
 }
 
-static struct bp* info_plist(void)
+static struct bp* info_plist(const struct session* s)
 {
     struct bp* displays;
     struct bp* d = bp_dict();
@@ -915,7 +916,10 @@ static struct bp* info_plist(void)
     if (!g_opt.rounded)   /* square corners: the screen masks its own (see above) */
         bp_set(disp, "cornerMasks", bp_bool(1));
     say("airplay: /info corners: %s", g_opt.rounded ? "rounded (Prefer rounded corners)" : "square (cornerMasks)");
-    g_alt = alt_wanted();   /* the second screen with the turn card, read for the cluster (cp_alt.c) */
+    /* the second screen with the turn card, read for the cluster (cp_alt.c): as the session's SETUP enabled it (the iPhone
+     * asks for /info after it, car 2026-12-19: a display declared there without altScreen enabled in SETUP, and the
+     * iPhone ended the session at RECORD, again and again); before a SETUP, by the setting */
+    g_alt = s && s->alt_decided ? s->alt_on : alt_wanted();
     if (g_alt)
         alt_display(displays);
     say("airplay: /info AltScreen (turn card for the cluster): %s", g_alt ? "1280x200 declared" : "not declared");
@@ -1908,8 +1912,18 @@ static void setup_session(struct session* s, const struct bp* d, struct response
      * ChairPlay (GPL-3.0, read as the reference) does. The board keeps iAP2 on its own Bluetooth, as tested. */
     if (g_opt.wireless_local)
         bp_add(features, bp_str("iAPChannel"));
-    if (g_alt)   /* the second display of /info (ChairPlay enables it so) */
-        bp_add(features, bp_str("altScreen"));
+    {   /* the AltScreen: decided here, /info follows (ChairPlay enables it here too): with the Waze arrows on and the
+         * iPhone offering it */
+        int offered = 0;
+        for (i = 0; asked && asked->type == BP_ARRAY && i < asked->n; ++i)
+            offered |= asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "altScreen");
+        s->alt_on = offered && alt_wanted();
+        s->alt_decided = 1;
+        g_alt = s->alt_on;
+        if (g_alt)
+            bp_add(features, bp_str("altScreen"));
+        say("airplay: AltScreen %s", g_alt ? "enabled" : !offered ? "not offered by the iPhone" : "not wanted (Waze arrows off)");
+    }
     if (asked && asked->type == BP_ARRAY)
         for (i = 0; i < asked->n; ++i) {
             if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "viewAreas"))
@@ -2174,7 +2188,7 @@ static void handle(struct session* s, const struct request* q, struct response* 
         return;
     }
     if (strstr(q->path, "/info")) {
-        struct bp* info = info_plist();
+        struct bp* info = info_plist(s);
         say("airplay: /info (%ux%u, view %ux%u, %u fps, %s-hand drive)", g_opt.width, g_opt.height, g_opt.width,
             g_opt.view_height > 0 && g_opt.view_height <= g_opt.height ? g_opt.view_height : g_opt.height, g_opt.fps,
             g_opt.right_hand_drive ? "right" : "left");
