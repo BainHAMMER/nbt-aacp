@@ -995,9 +995,9 @@ void gvDraw(unsigned inst, const gv::Items& v, size_t fixedFrom = (size_t)-1, bo
 // a roundabout near, in a plain 6WA's wide area (owner 2026-12-19: BMW's near view's red ring "awful"): BMW's far view's
 // small roundabout drawn large, ours: three grey arcs of the ring, each ending in an arrowhead, the way round the
 // traffic goes (anticlockwise, clockwise where it drives on the left), the exit number in the middle (white, 26 high).
-// Ring radius 42 at 96,64: clear of the car's own signs on the left (x 53), our sign and alert on the right (x 146) and
-// the lane row (y 128); the arcs as BMW's (10..100, 135..220, 255..340 degrees), the ring 0.31 of the radius thick
-const double kOwnRingX = 96, kOwnRingY = 64, kOwnRingR = 42;
+// Ring radius 42 at 86,64 (owner 2026-12-19: 10 px left of 96, which kept it clear of the car's own signs, x 53): clear
+// of our sign and alert on the right (x 146) and of the lane row (y 128); the arcs as BMW's (10..100, 135..220, 255..340 degrees), the ring 0.31 of the radius thick
+const double kOwnRingX = 86, kOwnRingY = 64, kOwnRingR = 42;
 gv::Items ownRing(bool clockwise) {
     gv::Items out;
     const double cx = kOwnRingX, cy = kOwnRingY, R = kOwnRingR, t = R * 0.31, Ri = R - t, Rm = (R + Ri) / 2;
