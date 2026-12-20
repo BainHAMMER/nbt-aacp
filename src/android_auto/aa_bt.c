@@ -1,0 +1,651 @@
+/* Automatic Wireless Android Auto trigger over NBT's stock WICOME Bluetooth stack.
+ *
+ * Protocol verified live on HU_NBT (QNX 6.5, librmssservice.so / libbssservice.so):
+ *   1. open("/dev/scp_pss", O_RDWR) opens a dedicated GCFRouter sub-channel (no dup() support).
+ *   2. CTRL REGS -> CTRL REGA (required for RESP/EVNT routing) -> CTRL REGF.
+ *   3. BSS_GAP_RegisterEvents event_list={'BSS_GAP_SERVICE_REQUEST'} ;
+ *   4. BSS_GAP_SppUuidRegister name='AAW' uuidReg='4de17a00-52cb-11e6-bdf4-0800200c9a66'
+ *      uuidCon='' type=DevB ;  (publishes 128-bit SDP record + opens RFCOMM server channel)
+ *   5. On EVNT BSS_GAP_SERVICE_REQUEST for service='AAW', immediately reply with
+ *      BSS_USPP_Connect instance='AA1' address='<phone>' uuid='4de17a00-...' ;
+ *      which accepts the RFCOMM channel and creates /dev/AA1.
+ *   6. Over /dev/AA1 (framing: uint16 BE length, uint16 BE msg_id, protobuf payload):
+ *        HU -> Phone: WifiStartRequest (msg_id=1: ip_address, port)
+ *        Phone -> HU: WifiInfoRequest  (msg_id=2)
+ *        HU -> Phone: WifiInfoResponse (msg_id=3: ssid, key, bssid, WPA2_PERSONAL=8, STATIC=0)
+ *        Phone -> HU: WifiStartResponse (msg_id=7) / WifiConnectStatus (msg_id=6)
+ *   7. On stop: BSS_USPP_Disconnect + BSS_GAP_SppUuidDeregister + close(/dev/scp_pss).
+ *
+ * Privacy: phone Bluetooth names, MAC addresses, and Wi-Fi passphrases are never logged.
+ *
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+#include "aa_bt.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/select.h>
+#include <unistd.h>
+
+#include "../wifi/wifi_link.h"
+
+#define AA_BT_SCP_PATH "/dev/scp_pss"
+#define AA_BT_CLIENT   "AAWifi"
+#define AA_BT_SERVICE  "AAW"
+#define AA_BT_INSTANCE "AA1"
+#define AA_BT_DEV_PATH "/dev/" AA_BT_INSTANCE
+#define AA_BT_UUID     "4de17a00-52cb-11e6-bdf4-0800200c9a66"
+
+#define AA_BT_MSG_WIFI_START_REQUEST  1
+#define AA_BT_MSG_WIFI_INFO_REQUEST   2
+#define AA_BT_MSG_WIFI_INFO_RESPONSE  3
+#define AA_BT_MSG_WIFI_CONNECT_STATUS 6
+#define AA_BT_MSG_WIFI_START_RESPONSE 7
+
+#define AA_BT_SECURITY_WPA2_PERSONAL 8
+#define AA_BT_AP_TYPE_STATIC         0
+
+static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
+static struct wl_up g_up;
+static unsigned short g_port = 5277;
+static int g_busy;
+static volatile int g_stop;
+static int g_started;
+static pthread_t g_bt_thread;
+
+static int g_uspp_handle = -1;
+static int g_dev_fd = -1;
+static volatile int g_worker_stop;
+static int g_worker_joinable;
+static pthread_t g_worker;
+
+/* ---- Minimal protobuf encoder / decoder for Wireless AA RFCOMM ---- */
+
+static size_t pb_varint(unsigned char* out, size_t cap, uint64_t v)
+{
+    size_t n = 0;
+    while (v >= 0x80u) {
+        if (n >= cap)
+            return 0;
+        out[n++] = (unsigned char)((v & 0x7Fu) | 0x80u);
+        v >>= 7;
+    }
+    if (n >= cap)
+        return 0;
+    out[n++] = (unsigned char)v;
+    return n;
+}
+
+static size_t pb_field_varint(unsigned char* out, size_t cap, unsigned field, uint64_t v)
+{
+    const size_t n1 = pb_varint(out, cap, ((uint64_t)field << 3) | 0u);
+    size_t n2;
+    if (!n1)
+        return 0;
+    n2 = pb_varint(out + n1, cap - n1, v);
+    return n2 ? n1 + n2 : 0;
+}
+
+static size_t pb_field_string(unsigned char* out, size_t cap, unsigned field, const char* s)
+{
+    const size_t slen = strlen(s);
+    const size_t n1 = pb_varint(out, cap, ((uint64_t)field << 3) | 2u);
+    size_t n2;
+    if (!n1)
+        return 0;
+    n2 = pb_varint(out + n1, cap - n1, (uint64_t)slen);
+    if (!n2 || n1 + n2 + slen > cap)
+        return 0;
+    memcpy(out + n1 + n2, s, slen);
+    return n1 + n2 + slen;
+}
+
+static size_t pb_read_varint(const unsigned char* in, size_t len, uint64_t* out)
+{
+    uint64_t v = 0;
+    unsigned shift = 0;
+    size_t i;
+    for (i = 0; i < len && i < 10; ++i) {
+        v |= (uint64_t)(in[i] & 0x7Fu) << shift;
+        if ((in[i] & 0x80u) == 0) {
+            *out = v;
+            return i + 1;
+        }
+        shift += 7;
+    }
+    return 0;
+}
+
+static size_t wrap_frame(unsigned char* out, size_t cap, unsigned short msg_id, const unsigned char* pb, size_t plen)
+{
+    if (plen > 0xFFFFu || plen + 4 > cap)
+        return 0;
+    out[0] = (unsigned char)(plen >> 8);
+    out[1] = (unsigned char)(plen & 0xFFu);
+    out[2] = (unsigned char)(msg_id >> 8);
+    out[3] = (unsigned char)(msg_id & 0xFFu);
+    if (plen > 0)
+        memcpy(out + 4, pb, plen);
+    return plen + 4;
+}
+
+static size_t encode_start_request(unsigned char* out, size_t cap, const unsigned char ip[4], unsigned short port)
+{
+    unsigned char pb[64];
+    char ip_str[20];
+    size_t n = 0, k;
+
+    snprintf(ip_str, sizeof(ip_str), "%u.%u.%u.%u", (unsigned)ip[0], (unsigned)ip[1], (unsigned)ip[2], (unsigned)ip[3]);
+    if (!(k = pb_field_string(pb + n, sizeof(pb) - n, 1, ip_str)))
+        return 0;
+    n += k;
+    if (!(k = pb_field_varint(pb + n, sizeof(pb) - n, 2, (uint64_t)port)))
+        return 0;
+    n += k;
+    return wrap_frame(out, cap, AA_BT_MSG_WIFI_START_REQUEST, pb, n);
+}
+
+static size_t encode_info_response(unsigned char* out, size_t cap, const struct wl_up* up)
+{
+    unsigned char pb[256];
+    char bssid_str[20];
+    size_t n = 0, k;
+
+    if (!up->ssid[0] || !up->passphrase[0])
+        return 0;
+    snprintf(bssid_str, sizeof(bssid_str), "%02X:%02X:%02X:%02X:%02X:%02X", (unsigned)up->bssid[0],
+             (unsigned)up->bssid[1], (unsigned)up->bssid[2], (unsigned)up->bssid[3], (unsigned)up->bssid[4],
+             (unsigned)up->bssid[5]);
+
+    if (!(k = pb_field_string(pb + n, sizeof(pb) - n, 1, up->ssid)))
+        return 0;
+    n += k;
+    if (!(k = pb_field_string(pb + n, sizeof(pb) - n, 2, up->passphrase)))
+        return 0;
+    n += k;
+    if (!(k = pb_field_string(pb + n, sizeof(pb) - n, 3, bssid_str)))
+        return 0;
+    n += k;
+    if (!(k = pb_field_varint(pb + n, sizeof(pb) - n, 4, AA_BT_SECURITY_WPA2_PERSONAL)))
+        return 0;
+    n += k;
+    if (!(k = pb_field_varint(pb + n, sizeof(pb) - n, 5, AA_BT_AP_TYPE_STATIC)))
+        return 0;
+    n += k;
+    return wrap_frame(out, cap, AA_BT_MSG_WIFI_INFO_RESPONSE, pb, n);
+}
+
+static int decode_status_field(const unsigned char* pb, size_t len, unsigned target_field, int* status_out)
+{
+    size_t pos = 0;
+    while (pos < len) {
+        uint64_t tag = 0, val = 0;
+        size_t n = pb_read_varint(pb + pos, len - pos, &tag);
+        unsigned field, wire;
+        if (!n)
+            return -1;
+        pos += n;
+        field = (unsigned)(tag >> 3);
+        wire = (unsigned)(tag & 7u);
+        if (wire == 0) {
+            n = pb_read_varint(pb + pos, len - pos, &val);
+            if (!n)
+                return -1;
+            pos += n;
+            if (field == target_field) {
+                *status_out = (int)(int32_t)val;
+                return 0;
+            }
+        } else if (wire == 1) {
+            if (len - pos < 8)
+                return -1;
+            pos += 8;
+        } else if (wire == 2) {
+            n = pb_read_varint(pb + pos, len - pos, &val);
+            if (!n || val > len - pos - n)
+                return -1;
+            pos += n + (size_t)val;
+        } else if (wire == 5) {
+            if (len - pos < 4)
+                return -1;
+            pos += 4;
+        } else {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+/* ---- Plain-text GCF helpers ---- */
+
+static const char* gcf_find_key(const char* msg, const char* pat)
+{
+    const char* p = msg;
+    const size_t plen = strlen(pat);
+    while ((p = strstr(p, pat)) != NULL) {
+        if (p == msg || p[-1] == ' ' || p[-1] == '\t' || p[-1] == ';')
+            return p + plen;
+        ++p;
+    }
+    return NULL;
+}
+
+static int gcf_quoted(const char* msg, const char* key, char* out, size_t cap)
+{
+    char pat[64];
+    const char *p, *e;
+    size_t n;
+    snprintf(pat, sizeof(pat), "%s='", key);
+    p = gcf_find_key(msg, pat);
+    if (!p || !(e = strchr(p, '\'')))
+        return -1;
+    n = (size_t)(e - p);
+    if (n >= cap)
+        n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = '\0';
+    return 0;
+}
+
+static int gcf_int(const char* msg, const char* key, int* out)
+{
+    char pat[64];
+    const char* p;
+    char* end = NULL;
+    long v;
+    snprintf(pat, sizeof(pat), "%s=", key);
+    p = gcf_find_key(msg, pat);
+    if (!p)
+        return -1;
+    v = strtol(p, &end, 10);
+    if (end == p)
+        return -1;
+    *out = (int)v;
+    return 0;
+}
+
+/* ---- /dev/AA1 RFCOMM worker ---- */
+
+static void close_dev_fd(void)
+{
+    int fd;
+    pthread_mutex_lock(&g_m);
+    fd = g_dev_fd;
+    g_dev_fd = -1;
+    pthread_mutex_unlock(&g_m);
+    if (fd >= 0)
+        close(fd);
+}
+
+static int write_all(int fd, const unsigned char* buf, size_t len)
+{
+    while (len > 0) {
+        const ssize_t w = write(fd, buf, len);
+        if (w < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (w == 0)
+            return -1;
+        buf += w;
+        len -= (size_t)w;
+    }
+    return 0;
+}
+
+static void* rfcomm_worker(void* arg)
+{
+    int fd = -1, tries;
+    unsigned char tx[300], rx[1024];
+    size_t have = 0, n;
+    struct wl_up up;
+    unsigned short port;
+    (void)arg;
+
+    for (tries = 0; tries < 20 && !g_stop && !g_worker_stop; ++tries) {
+        fd = open(AA_BT_DEV_PATH, O_RDWR);
+        if (fd >= 0)
+            break;
+        usleep(100000);
+    }
+    if (fd < 0) {
+        printf("AA_BT_DEV_OPEN_FAILED path=%s errno=%d\n", AA_BT_DEV_PATH, errno);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&g_m);
+    if (g_stop || g_worker_stop) {
+        pthread_mutex_unlock(&g_m);
+        close(fd);
+        return NULL;
+    }
+    g_dev_fd = fd;
+    up = g_up;
+    port = g_port;
+    pthread_mutex_unlock(&g_m);
+
+    n = encode_start_request(tx, sizeof(tx), up.ip, port);
+    if (!n || write_all(fd, tx, n) < 0) {
+        printf("AA_BT_TX_FAILED msg=1 errno=%d\n", errno);
+        goto out;
+    }
+    printf("AA_BT_START_REQUEST_SENT ip=%u.%u.%u.%u port=%u\n", (unsigned)up.ip[0], (unsigned)up.ip[1],
+           (unsigned)up.ip[2], (unsigned)up.ip[3], (unsigned)port);
+
+    while (!g_stop && !g_worker_stop) {
+        const ssize_t r = read(fd, rx + have, sizeof(rx) - have);
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        have += (size_t)r;
+        while (have >= 4) {
+            const unsigned plen = ((unsigned)rx[0] << 8) | rx[1];
+            const unsigned mid = ((unsigned)rx[2] << 8) | rx[3];
+            const size_t total = (size_t)plen + 4;
+            if (total > sizeof(rx)) {
+                have = 0;
+                break;
+            }
+            if (have < total)
+                break;
+
+            if (mid == AA_BT_MSG_WIFI_INFO_REQUEST) {
+                pthread_mutex_lock(&g_m);
+                up = g_up;
+                pthread_mutex_unlock(&g_m);
+                n = encode_info_response(tx, sizeof(tx), &up);
+                if (!n || write_all(fd, tx, n) < 0) {
+                    printf("AA_BT_TX_FAILED msg=3 errno=%d\n", errno);
+                    goto out;
+                }
+                printf("AA_BT_WIFI_INFO_SENT len=%u\n", (unsigned)n);
+            } else if (mid == AA_BT_MSG_WIFI_START_RESPONSE) {
+                int st = -999;
+                if (!decode_status_field(rx + 4, plen, 3, &st))
+                    printf("AA_BT_START_RESPONSE status=%d\n", st);
+            } else if (mid == AA_BT_MSG_WIFI_CONNECT_STATUS) {
+                int st = -999;
+                if (!decode_status_field(rx + 4, plen, 1, &st))
+                    printf("AA_BT_CONNECT_STATUS status=%d\n", st);
+            }
+
+            if (have > total)
+                memmove(rx, rx + total, have - total);
+            have -= total;
+        }
+    }
+
+out:
+    close_dev_fd();
+    return NULL;
+}
+
+static void stop_worker(void)
+{
+    pthread_t t;
+    int do_join = 0;
+    g_worker_stop = 1;
+    close_dev_fd();
+    pthread_mutex_lock(&g_m);
+    if (g_worker_joinable) {
+        t = g_worker;
+        g_worker_joinable = 0;
+        do_join = 1;
+    }
+    pthread_mutex_unlock(&g_m);
+    if (do_join)
+        pthread_join(t, NULL);
+}
+
+/* ---- /dev/scp_pss GCF loop ---- */
+
+static int gcf_send(int scp_fd, const char* msg)
+{
+    const size_t len = strlen(msg);
+    return (write(scp_fd, msg, len) == (ssize_t)len) ? 0 : -1;
+}
+
+static int gcf_read_once(int scp_fd, char* buf, size_t cap, int wait_ms)
+{
+    fd_set rfds;
+    struct timeval tv;
+    int rc;
+    ssize_t r;
+
+    FD_ZERO(&rfds);
+    FD_SET(scp_fd, &rfds);
+    tv.tv_sec = wait_ms / 1000;
+    tv.tv_usec = (wait_ms % 1000) * 1000;
+    rc = select(scp_fd + 1, &rfds, NULL, NULL, &tv);
+    if (rc < 0)
+        return (errno == EINTR) ? 0 : -1;
+    if (rc == 0)
+        return 0;
+    r = read(scp_fd, buf, cap - 1);
+    if (r <= 0)
+        return -1;
+    buf[r] = '\0';
+    return (int)r;
+}
+
+static int gcf_wait_for(int scp_fd, const char* match, char* out, size_t cap, int timeout_ms)
+{
+    int elapsed = 0;
+    while (elapsed < timeout_ms && !g_stop) {
+        const int step = (timeout_ms - elapsed < 100) ? (timeout_ms - elapsed) : 100;
+        const int n = gcf_read_once(scp_fd, out, cap, step);
+        if (n < 0)
+            return -1;
+        if (n > 0 && strstr(out, match))
+            return 1;
+        elapsed += step;
+    }
+    return 0;
+}
+
+static void* bt_thread(void* arg)
+{
+    int scp_fd = -1, call_id = 1, registered = 0, reg_attempted = 0, attempt;
+    char buf[4096], cmd[384];
+    (void)arg;
+
+    scp_fd = open(AA_BT_SCP_PATH, O_RDWR);
+    if (scp_fd < 0) {
+        printf("AA_BT_UNAVAILABLE path=%s errno=%d (%s)\n", AA_BT_SCP_PATH, errno, strerror(errno));
+        return NULL;
+    }
+
+    if (gcf_send(scp_fd, "CTRL REGS " AA_BT_CLIENT " GCF_Version='1.0' INFO='" AA_BT_CLIENT
+                         "' VERSION='1.0' CONFIG={};") < 0) {
+        puts("AA_BT_GCF_INIT_FAILED step=REGS");
+        goto cleanup;
+    }
+    gcf_wait_for(scp_fd, "CTRL CNFG", buf, sizeof(buf), 500);
+
+    if (gcf_send(scp_fd, "CTRL REGA " AA_BT_CLIENT " ADDR=" AA_BT_CLIENT ";") < 0) {
+        puts("AA_BT_GCF_INIT_FAILED step=REGA");
+        goto cleanup;
+    }
+    usleep(50000);
+
+    if (gcf_send(scp_fd, "CTRL REGF " AA_BT_CLIENT ";") < 0) {
+        puts("AA_BT_GCF_INIT_FAILED step=REGF");
+        goto cleanup;
+    }
+    usleep(50000);
+
+    snprintf(cmd, sizeof(cmd),
+             "CALL " AA_BT_CLIENT ":%d BSS_GAP_RegisterEvents event_list={'BSS_GAP_SERVICE_REQUEST'} ;", call_id++);
+    if (gcf_send(scp_fd, cmd) < 0 ||
+        gcf_wait_for(scp_fd, "BSS_GAP_RegisterEvents", buf, sizeof(buf), 2000) <= 0 ||
+        !strstr(buf, "BSS_GAP_ERROR_NONE")) {
+        puts("AA_BT_REGISTER_EVENTS_FAILED");
+        goto cleanup;
+    }
+
+    /* Register the 128-bit Wireless AA UUID in the single DevB slot; if a crashed run left it
+     * registered, deregister and retry once. */
+    for (attempt = 0; attempt < 2 && !registered && !g_stop; ++attempt) {
+        snprintf(cmd, sizeof(cmd),
+                 "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidRegister name='" AA_BT_SERVICE "' uuidReg='" AA_BT_UUID
+                 "' uuidCon='' type=DevB ;",
+                 call_id++);
+        if (gcf_send(scp_fd, cmd) < 0)
+            break;
+        reg_attempted = 1;
+        if (gcf_wait_for(scp_fd, "BSS_GAP_SppUuidRegister", buf, sizeof(buf), 2000) > 0 &&
+            strstr(buf, "BSS_GAP_ERROR_NONE")) {
+            registered = 1;
+            break;
+        }
+        if (attempt == 0) {
+            snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "' ;",
+                     call_id++);
+            if (gcf_send(scp_fd, cmd) == 0)
+                gcf_wait_for(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 1000);
+        }
+    }
+    if (!registered) {
+        puts("AA_BT_UUID_REGISTER_FAILED");
+        goto cleanup;
+    }
+    printf("AA_BT_REGISTERED service=%s uuid=%s\n", AA_BT_SERVICE, AA_BT_UUID);
+
+    while (!g_stop) {
+        const int n = gcf_read_once(scp_fd, buf, sizeof(buf), 200);
+        if (n < 0) {
+            puts("AA_BT_SCP_READ_FAILED");
+            break;
+        }
+        if (n == 0)
+            continue;
+
+        if (strstr(buf, "BSS_GAP_SERVICE_REQUEST")) {
+            char svc[64] = "", addr[64] = "";
+            int busy;
+            gcf_quoted(buf, "service", svc, sizeof(svc));
+            gcf_quoted(buf, "address", addr, sizeof(addr));
+            if (strcmp(svc, AA_BT_SERVICE) != 0 || !addr[0])
+                continue;
+            pthread_mutex_lock(&g_m);
+            busy = g_busy;
+            pthread_mutex_unlock(&g_m);
+            if (busy) {
+                puts("AA_BT_SERVICE_REQUEST_IGNORED reason=session-active");
+                continue;
+            }
+            puts("AA_BT_SERVICE_REQUEST service=" AA_BT_SERVICE);
+            snprintf(cmd, sizeof(cmd),
+                     "CALL " AA_BT_CLIENT ":%d BSS_USPP_Connect instance='" AA_BT_INSTANCE
+                     "' address='%s' uuid='" AA_BT_UUID "' ;",
+                     call_id++, addr);
+            gcf_send(scp_fd, cmd);
+        } else if (strstr(buf, "BSS_USPP_Connect")) {
+            if (strstr(buf, "BSS_USPP_OK")) {
+                int h = -1;
+                gcf_int(buf, "handle", &h);
+                stop_worker();
+                g_worker_stop = 0;
+                pthread_mutex_lock(&g_m);
+                g_uspp_handle = h;
+                if (pthread_create(&g_worker, NULL, rfcomm_worker, NULL) == 0)
+                    g_worker_joinable = 1;
+                pthread_mutex_unlock(&g_m);
+                printf("AA_BT_CONNECTED handle=%d dev=%s\n", h, AA_BT_DEV_PATH);
+            } else {
+                puts("AA_BT_CONNECT_FAILED");
+            }
+        }
+    }
+
+cleanup:
+    /* Disconnect and deregister BEFORE joining rfcomm_worker so the DevB slot is always freed. */
+    {
+        int h;
+        pthread_mutex_lock(&g_m);
+        h = g_uspp_handle;
+        g_uspp_handle = -1;
+        pthread_mutex_unlock(&g_m);
+        if (h >= 0) {
+            snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_USPP_Disconnect handle=%d ;", call_id++, h);
+            if (gcf_send(scp_fd, cmd) == 0)
+                gcf_read_once(scp_fd, buf, sizeof(buf), 300);
+        }
+    }
+    close_dev_fd();
+    if (registered || reg_attempted) {
+        snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "' ;",
+                 call_id++);
+        if (gcf_send(scp_fd, cmd) == 0)
+            gcf_read_once(scp_fd, buf, sizeof(buf), 500);
+    }
+    close(scp_fd);
+    stop_worker();
+    puts("AA_BT_STOPPED");
+    return NULL;
+}
+
+int aa_bt_start(const struct wl_up* up, unsigned short port)
+{
+    pthread_mutex_lock(&g_m);
+    if (g_started) {
+        pthread_mutex_unlock(&g_m);
+        return 0;
+    }
+    if (up)
+        g_up = *up;
+    g_port = port ? port : 5277;
+    g_busy = 0;
+    g_stop = 0;
+    g_uspp_handle = -1;
+    g_dev_fd = -1;
+    g_worker_stop = 0;
+    g_worker_joinable = 0;
+    if (pthread_create(&g_bt_thread, NULL, bt_thread, NULL) != 0) {
+        pthread_mutex_unlock(&g_m);
+        return -1;
+    }
+    g_started = 1;
+    pthread_mutex_unlock(&g_m);
+    return 0;
+}
+
+void aa_bt_update(const struct wl_up* up)
+{
+    if (!up)
+        return;
+    pthread_mutex_lock(&g_m);
+    g_up = *up;
+    pthread_mutex_unlock(&g_m);
+}
+
+void aa_bt_set_busy(int busy)
+{
+    pthread_mutex_lock(&g_m);
+    g_busy = busy ? 1 : 0;
+    pthread_mutex_unlock(&g_m);
+}
+
+void aa_bt_stop(void)
+{
+    pthread_t t;
+    int started;
+    pthread_mutex_lock(&g_m);
+    started = g_started;
+    g_started = 0;
+    g_stop = 1;
+    t = g_bt_thread;
+    pthread_mutex_unlock(&g_m);
+    if (started)
+        pthread_join(t, NULL);
+}

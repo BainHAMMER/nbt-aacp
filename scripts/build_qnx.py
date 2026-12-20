@@ -504,6 +504,9 @@ def compile_all(b, work, out, hmi_libs):
         lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
                              (a / "aa_wifi_tcp.c").as_posix(),
                              "-o", (lw_obj / "aa_wifi_tcp.o").as_posix()), w))
+        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I" + (w / "src/wifi").as_posix(), "-c",
+                             (a / "aa_bt.c").as_posix(),
+                             "-o", (lw_obj / "aa_bt.o").as_posix()), w))
         b.must_all(lw_jobs, quiet=True)
         b.must([b.ar, "rcs", (w / "libaa_lwip.a").as_posix(),
                 *[p.as_posix() for p in sorted(lw_obj.glob("*.o"))]], w, quiet=True)
