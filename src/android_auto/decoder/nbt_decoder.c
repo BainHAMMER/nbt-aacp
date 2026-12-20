@@ -2292,6 +2292,17 @@ static int g_carplay = 1;   /* the last phone known (layout_poll): until one is,
 static void layout_poll(void)
 {
     char text[200] = "";
+    /* "Layout" (2026-12-20): split screen (the RAM marker split800 in our folder, native_service's layout_session at each
+     * session start) or the whole width: the window from its next showing (window_set), the box when the stream is
+     * reconfigured for the next session's size (car_reconfigure_hw, panel_open). Only between the two widths the
+     * layouts have, never another --size; native_service changes the marker only with the car's hardware decoder */
+    if (g_opt.width == 800 || g_opt.width == 1280) {
+        const int w = access("split800", F_OK) == 0 ? 800 : 1280;
+        if (w != g_opt.width) {
+            say("layout: window %d wide from its next showing (%s)", w, w == 800 ? "split screen" : "whole width");
+            g_opt.width = w;
+        }
+    }
     const int fd = open(STATE_FILE, O_RDONLY);
     if (fd >= 0) {
         const ssize_t n = read(fd, text, sizeof(text) - 1);

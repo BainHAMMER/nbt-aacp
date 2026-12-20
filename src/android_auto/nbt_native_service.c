@@ -687,10 +687,13 @@ static void keep_decoder(Child* ndec, char** ndargv, int dmode)
     unlink("decoder.argv");
 }
 
+static void layout_session(void);   /* the Layout for the session about to start (below) */
+
 /* decoder mode: nbt_decoder (started once, kept across sessions; again only if it ended), then up to 10 s until it
- * waits for a writer (http.ready). 1 = ready. */
+ * waits for a writer (http.ready). 1 = ready. A session starts here: its Layout first (layout_session). */
 static int decoder_ready(Child* ndec, char** ndargv, unsigned session)
 {
+    layout_session();
     if (!alive(ndec)) {
         char ndecname[40];
         unlink("http.ready");
@@ -816,13 +819,64 @@ static void drive_side(void)
     }
 }
 
-/* nbt_carplay for one session; hold: its --hold file (an iPhone plugged in while iDrive boots), or 0 */
+/* "Layout" (Settings > Display, 2026-12-20): full screen, split screen (split800: the phone's 800x480 picture at the
+ * left, iDrive's own split screen on the right) or the MINI's round display (mini-screen, which wins over split800, as
+ * boot.sh has it). boot.sh sets the state of the boot ($R/split800, nbt_decoder's --size); from then on it is decided
+ * here at each session start (decoder_ready, carplay_spawn), never during one, so a changed Layout applies from the next
+ * connection (owner 2026-12-20; until then after a reboot): the RAM marker split800 (nbt_decoder takes its window width
+ * from it, layout_poll), Android Auto's video (NBT_VID_RES / INSETS / PAR, as main's decoder mode) and nbt_carplay's
+ * --size. Only with the car's hardware decoder (nbt_decoder --hw: its stream is reconfigured in place for the new size);
+ * decoding in software, a stream's size is fixed for the boot, so the boot's layout stays (logged). */
+#define PKG_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/"
+static int g_dmode;              /* decoder mode (main) */
+static int g_dmode_sharp = 1;    /* decoder mode: full width (1280x720 canvas, top 480 rows); 0: 800x480 */
+static int g_layout_hw;          /* nbt_decoder decodes on the car's hardware (main): the layout follows each session */
+
+static void layout_session(void)
+{
+    static int last = -1;
+    if (!g_dmode)
+        return;
+    const int mini = access(PKG_DIR "mini-screen", F_OK) == 0;
+    const int split = !mini && access(PKG_DIR "split800", F_OK) == 0;
+    const int layout = split ? 1 : mini ? 2 : 0;
+    static const char* const name[] = {"full screen", "split screen", "MINI"};
+    if (!g_layout_hw || access("decoder.hwfail", F_OK) == 0) {
+        if (layout != last)
+            printf("[native] layout: %s chosen; decoded in software, the boot's layout stays until a reboot\n",
+                   name[layout]);
+        last = layout;
+        return;
+    }
+    const int sharp = !split && access("decoder.720", F_OK) == 0;
+    if (split) {
+        const int fd = open("split800", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0)
+            close(fd);
+    } else
+        unlink("split800");
+    g_dmode_sharp = sharp;
+    setenv("NBT_VID_RES", sharp ? "2" : "1", 1);
+    setenv("NBT_VID_INSETS", sharp ? "0,240,0,0" : "0,0,0,0", 1);   /* the MINI's insets: at the Android Auto start */
+    if (split || sharp)
+        unsetenv("NBT_VID_PAR");
+    else
+        setenv("NBT_VID_PAR", "16000", 0);
+    if (layout != last)
+        printf("[native] layout: %s (this session on)\n", name[layout]);
+    last = layout;
+}
+
+/* nbt_carplay for one session; hold: its --hold file (an iPhone plugged in while iDrive boots), or 0. sharp: the
+ * caller's g_dmode_sharp, as layout_session (here first) leaves it */
 static Child carplay_spawn(int wireless, int sharp, int want60, unsigned session, const char* hold)
 {
     char* args[10];
     int na = 0;
     char cpname[40];
     Child c;
+    layout_session();
+    sharp = g_dmode ? g_dmode_sharp : sharp;
     snprintf(cpname, sizeof(cpname), "carplay-%u.log", session);
     args[na++] = "./nbt_carplay";
     if (wireless)   /* waits for iPhones over the board, one session per run */
@@ -1081,7 +1135,7 @@ int main(int argc, char** argv)
     int guard = -1, lock = -1, bus, device, type, attempts = 0, resets = 0;
     long long absent_since = 0;
     int live = 0, wal = 0, gate = 0, hw = 0, res720 = 0, center = 0, ana = 0, right = 0, dmode = 0; /* mode switches */
-    int dmode_sharp = 1, dmode_want60 = 1; /* decoder mode display shape and frame rate */
+    int dmode_want60 = 1; /* decoder mode frame rate (its display shape: g_dmode_sharp, layout_session) */
     unsigned session = 0;
     char bus_text[16], device_text[16], shadow[200], walargs[160], *wargv[16], ndecargs[160], *ndargv[24];
 
@@ -1302,8 +1356,11 @@ int main(int argc, char** argv)
          * 480 rows (inset 0,240,0,0, as NBT-AAD's own default for this panel) and nbt_decoder shows those rows 1:1:
          * sharp, instead of 800x480 stretched 1.6x horizontally. 2.4x the pixels to decode on the CPU. */
         const int sharp = !gsplit && access("decoder.720", F_OK) == 0;
-        dmode_sharp = sharp;
+        g_dmode_sharp = sharp;
         dmode_want60 = want60;
+        g_dmode = 1;
+        /* the layout follows each session only with the car's hardware decoder (layout_session) */
+        g_layout_hw = access("decoder.hw", F_OK) == 0 && access("decoder.hwfail", F_OK) != 0;
         center = right = res720 = 0;
         ana = !gsplit && !sharp;
         setenv("NBT_VID_RES", sharp ? "2" : "1", 1);
@@ -1431,7 +1488,7 @@ int main(int argc, char** argv)
             if (g_carplay && !session && !gate && polls++ % 4 == 0 && access(GATE_FILE, F_OK) &&
                 find_phone(&bus, &device) == PHONE_CARPLAY) {
                 unlink(CARPLAY_HOLD);
-                carplay = carplay_spawn(0, dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
+                carplay = carplay_spawn(0, g_dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
             }
             usleep(500000);
         }
@@ -1495,7 +1552,7 @@ int main(int argc, char** argv)
             drive_side();
             if (wifi_aa) {
                 interface_dpi();
-                if (dmode && dmode_sharp)
+                if (dmode && g_dmode_sharp)
                     setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
                                                  ? "0,240,40,40" : "0,240,0,0", 1);
                 snprintf(logname, sizeof(logname), "capture-%u.log", session);
@@ -1531,7 +1588,7 @@ int main(int argc, char** argv)
             snprintf(logname, sizeof(logname), "carplay-%u.log", session);
             args[na++] = "./nbt_carplay";
             args[na++] = "--wireless-local";   /* waits for nbt_wifi's access point and the iPhone, one session per run */
-            if (!dmode_sharp) {
+            if (!g_dmode_sharp) {
                 args[na++] = "--size";
                 args[na++] = "800x480";
             }
@@ -1629,7 +1686,7 @@ int main(int argc, char** argv)
                     close(fd);
                 logt("the held CarPlay start goes on\n");
             } else
-                carplay = carplay_spawn(type == PHONE_BRIDGE, dmode_sharp, dmode_want60, session, 0);
+                carplay = carplay_spawn(type == PHONE_BRIDGE, g_dmode_sharp, dmode_want60, session, 0);
             report("running", session);
             began = ms();
             while (!stopping && alive(&carplay) && alive(&ndec)) {
@@ -1805,7 +1862,7 @@ int main(int argc, char** argv)
                 unlink(RECONNECT_FILE);   /* first: a change after this goes with a new request */
                 interface_dpi();
                 drive_side();
-                if (dmode && dmode_sharp)   /* "Enable MINI screen": 40 px side insets (1200x480), per session */
+                if (dmode && g_dmode_sharp)   /* "Enable MINI screen": 40 px side insets (1200x480), per session */
                     setenv("NBT_VID_INSETS", access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/mini-screen", F_OK) == 0
                                                  ? "0,240,40,40" : "0,240,0,0", 1);
                 step("Android Auto: connecting");   /* oneplus_native goes on (aa_video_capture.cpp, the core) */
