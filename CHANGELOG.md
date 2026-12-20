@@ -64,6 +64,9 @@ switched on.
   same messages as the 12-17 build that was driven (28 of 28 simulator runs, street text aside): simulated. The filled
   blob at sharp turns on a 6WA (discussion 102) came from the big arrow.
 - Features > "Own navigation arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
+- 6WB Head-Up Display: BMW's line colours, so a roundabout's road stubs are orange with a dark core instead of white
+  bars over the ring. The HUD takes a line colour (218) only as a Start, as BMW's navigation sends it; sent as a
+  StartResultAck it was refused every time (error 04, car logs) and the lines kept the HUD's white: simulated.
 - 6WB: after an icon we do not know (Waze's flag), the next turn showed BMW's small symbol without its arrow: fixed,
   simulated.
 - 6WB and its HUD in Sport or at night: some parts orange, some white. Our own arrow and lanes now use BMW's arrow
