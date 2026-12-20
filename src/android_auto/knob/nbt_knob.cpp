@@ -1232,16 +1232,15 @@ void btAudioIfNeeded(nbt::most::Client& most) {
         if (!known && now - g_btHoldAskMs < 2000) return;                   // the answers are on their way
         g_btOnHoldUntil = 0;
         g_btHoldAskMs = 0;
-        if (connected) {
+        if (btstart::leaveAsItIs(connected, waits)) {
             g_btOn = false;
             unlink(kBtRestore);
-            printf("[BT] %s, and a phone is the car's telephone: left as it is\n",
-                   waits ? "nbt_carplay waits for the iPhone" : "no CarPlay session after the start's wait");
+            printf("[BT] no CarPlay session after the start's wait, and a phone is the car's telephone: left as it is\n");
             return;
         }
-        printf("[BT] %s, no phone connected%s: the driver's selection set again\n",
+        printf("[BT] %s, %s%s: the driver's selection set again\n",
                waits ? "nbt_carplay waits for the iPhone on the car's Bluetooth" : "no CarPlay session after the start's wait",
-               known ? "" : " (not known)");
+               connected ? "a phone is the car's telephone (maybe another's)" : "no phone connected", known ? "" : " (not known)");
     }
     if (g_btOn) btSend(most, g_btOnAddr, g_btOnSel ? g_btOnSel : g_btSelOn, false);
 }
