@@ -129,8 +129,10 @@ const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
 // BMW's own guidance shapes on a 6WB and its HUD (gv_shapes.hpp): read at the start from the head unit's navigation, the
 // first folder under kGvRoot whose bin has them; the cluster's view kGvView, the HUD's kGvView + 1000. Without them, or
-// with a file that fails a check, our own shapes as before.
+// with a file that fails a check, our own shapes as before; with kOwnArrows (menu "Own navigation arrows instead of
+// BMW's", owner 2026-12-21) too, read at the start.
 const char* const kGvRoot = "/fs/sda0/opt/nav";
+const char* const kOwnArrows = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-own-arrows";
 const int kGvView = 2201;                            // the direction arrow as an outline in 0x1F, the small manoeuvre
                                                      // symbol in kSymbol, the lanes in 0x23 (BMW's 2401: big symbol, bar)
 // A 6WA gets view 1201 (attachView 0x848ccb6: display classes 3 to 6 are the FPK's and the HUDs', any other gets 1xxx;
@@ -2024,7 +2026,8 @@ int main(int argc, char** argv) {
     // the HUD mirror (superfun2k26, hud.on) copies the 6WB's instance numbers and geometry (HUD 82/02); a 6WA draws its
     // HUD into 82/00 07/08 instead (hud-6wa above), so with a 6WA this mirror stays off
     if (g_6wa && g_hudDev) { printf("[hud] mirror OFF: it is made for the 6WB, this cluster is a 6WA\n"); g_hudDev = 0; }
-    if (!g_6wa || !g_hud) gvLoad();
+    if (access(kOwnArrows, F_OK) == 0) printf("[gv] nav-own-arrows: our own shapes\n");
+    else if (!g_6wa || !g_hud) gvLoad();
     if (doBench) { bench(); fflush(stdout); _exit(0); }
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
     if (doMapDemo) { mapDemo(seconds ? seconds : 40, mapInst); fflush(stdout); _exit(0); }

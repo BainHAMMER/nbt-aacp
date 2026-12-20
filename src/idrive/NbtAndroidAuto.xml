@@ -156,6 +156,10 @@
       <!-- "Use Modern 3D HUD layout" (Features): off by default (Regular BMW layout), flag hud-modern-3d when ticked;
            read live by nbt_cluster -->
       <raAction id="3401"/>
+      <!-- "Own navigation arrows instead of BMW's" (Features, owner 2026-12-21): off by default (BMW's own shapes where the
+           head unit's navigation has them), flag nav-own-arrows when ticked: nbt_cluster draws its own arrows instead,
+           as without BMW's files; after a reboot -->
+      <raAction id="3601"/>
       <!-- "HUD top line" (Features): opens page 63, Street name / ETA + distance / ETA + time / Off,
            file hud-top-mode ("eta-dist" / "eta-time" / "off", none = Street name); read live by nbt_cluster -->
       <hmiAction id="3404" target="63"/>
@@ -336,6 +340,7 @@
       <raBoolModel id="3208"/>
       <raBoolModel id="3302"/>
       <raBoolModel id="3402"/>
+      <raBoolModel id="3602"/>
       <textIdModel id="3405" textId="207" preinst="false"/>
       <textIdModel id="3406" textId="211" preinst="false"/>
       <textIdModel id="3408" textId="211" preinst="false"/>
@@ -478,6 +483,8 @@
           <checkbox id="1133" action="1134" model="1135" text="Show Waze arrows from the CarPlay picture"/>
           <!-- the 6WB's HUD (82/02); greyed out while the arrows are off (plugin) -->
           <checkbox id="2012" action="2013" model="2014" text="Show navigation in the 6WB Head-Up Display *"/>
+          <!-- the plug-in's own arrows, not BMW's shapes; greyed out while the arrows are off (plugin) -->
+          <checkbox id="3600" action="3601" model="3602" text="Own navigation arrows instead of BMW's *"/>
           <!-- a 6WA whose BMW navigation uses 0x04/0x05, 0x0C, 0x10, 0x0D; greyed out while the arrows are off -->
           <checkbox id="2000" action="2001" model="2002" text="6WA: layout with distance and street *"/>
           <!-- Modern 3D perspective HUD layout (off = Regular BMW layout); live; greyed out while the arrows are off -->
