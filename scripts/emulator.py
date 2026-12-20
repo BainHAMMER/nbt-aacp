@@ -1,5 +1,6 @@
 """Deploy the iDrive plugin to the BMW NBT Emulator (github.com/DAviS0d/BMW-NBT-Emulator) and start it, to test the
-menus and pages without a car. Started by build_all.py --emulator <folder>.
+menus and pages without a car. Started by build_all.py --emulator: the emulator is the submodule
+modules/BMW-NBT-Emulator, checked out, its image fetched and our patches/emulator/ applied first (prepare_modules).
 
 The emulator boots the original NBT firmware image in QEMU, with nothing on disk and no network, so nothing can be
 installed into it the usual way. Instead this builds a copy of its native-profile image with the plugin inside:
@@ -28,9 +29,9 @@ installed into it the usual way. Instead this builds a copy of its native-profil
     HmiMain3D has none) and runs the image's shell.
 
 No service programs (no phone): the emulator plays the parts below in their place; if nbt_knob does not build, only
-the plugin, and the page shows no phone session. Nothing in the emulator's folder is changed: its own tools
-(tools/inspect_nbt_ifs.py, tools/repack_nbt_ifs.py) build the copy into local/emulator/ of this repository, and its
-viewer is started with that image in place of its native one.
+the plugin, and the page shows no phone session. The emulator's folder gets only our patches (patches/emulator/); its
+own tools (tools/inspect_nbt_ifs.py, tools/repack_nbt_ifs.py) build the image copy into local/emulator/ of this
+repository, and its viewer is started with that image in place of its native one.
 
 The emulator plays the car's parts our programs talk to (user 2026-12-06: emulate what our programs expect):
   - nbt_knob runs there too (from the package's folder, as native_service starts it), with its MOST client on the
@@ -147,6 +148,39 @@ DSI_LIB = "/boot/lib/libsys_dsi_colibry.so.3"   # the emulator's DSI library (th
 # the C++ runtime nbt_knob's MOST client needs: the car has it, the emulator's image only libcpp-ne.so.4 (emulator
 # 2026-12-06: "ldd:FATAL: Could not load library libcpp.so.4"), so the QNX 6.5 SDK's copy goes in
 CPP_RUNTIME = ("boot/lib/libcpp.so.4", "target/qnx6/x86/lib/libcpp.so.4")
+
+
+# the development modules (git submodules, .gitmodules) and our patches for each, applied in place in file-name order
+# (patches/<name>/0001-…, 0002-…); ignore = dirty keeps the patched modules from showing as changed here
+MODULES = (("modules/BMW-NBT-Emulator", "patches/emulator"), ("modules/ChairPlay", "patches/chairplay"))
+EMULATOR = ROOT / MODULES[0][0]
+
+
+def git(*args, check=True, quiet=False):
+    return subprocess.run(["git"] + list(args), check=check, cwd=str(ROOT),
+                          stdout=subprocess.DEVNULL if quiet else None, stderr=subprocess.DEVNULL if quiet else None)
+
+
+def prepare_modules():
+    """The submodules checked out (git submodule update --init the first time), the emulator's image through Git LFS,
+    and our patches applied: each one unless it already is (git apply --reverse --check)."""
+    for path, patches in MODULES:
+        folder = ROOT / path
+        if not (folder / ".git").exists():
+            print("module %s: checking out" % path)
+            git("submodule", "update", "--init", path)
+        for patch in sorted((ROOT / patches).glob("*.patch")):
+            if git("-C", str(folder), "apply", "--reverse", "--check", str(patch), check=False, quiet=True).returncode == 0:
+                continue
+            if git("-C", str(folder), "apply", "--check", str(patch), check=False, quiet=True).returncode != 0:
+                raise SystemExit("module %s: %s neither applies nor is applied (the module changed?)" % (path, patch.name))
+            git("-C", str(folder), "apply", "--whitespace=nowarn", str(patch))
+            print("module %s: %s applied" % (path, patch.name))
+    image = EMULATOR / NATIVE_IFS
+    if image.is_file() and image.stat().st_size < 1024 * 1024:   # a Git LFS pointer, not the image
+        print("module %s: fetching its image (Git LFS)" % MODULES[0][0])
+        if git("-C", str(EMULATOR), "lfs", "pull", check=False).returncode != 0:
+            raise SystemExit("emulator: %s is a Git LFS pointer and git lfs pull failed (Git LFS installed?)" % image)
 
 
 def check(emulator):

@@ -208,23 +208,26 @@ CPU). It prints how long each part took and leaves:
 ### Testing the menus in the BMW NBT Emulator
 
 [BMW-NBT-Emulator](https://github.com/DAviS0d/BMW-NBT-Emulator) runs the original NBT firmware in QEMU on Windows.
-With `--emulator <its folder>`, `build_all.py` puts the iDrive plugin into a copy of its native-profile image and
-starts it, so the menu entry, the page, the settings and the focus handling can be tried without a car:
+It is the submodule `modules/BMW-NBT-Emulator`, next to [ChairPlay](https://github.com/NumberOneBot/ChairPlay)
+(`modules/ChairPlay`, a CarPlay receiver on the PC). Our changes to both are patches, `patches/emulator/` and
+`patches/chairplay/`, numbered in the order they were made. `build_all.py` puts the iDrive plugin into a copy of the
+emulator's native-profile image and starts it, so the menu entry, the page, the settings and the focus handling can be
+tried without a car:
 
 ```
-python scripts\build_all.py --emulator D:\BMW-NBT-Emulator
+python scripts\build_all.py --emulator
 ```
 
-Or set the folder once (`set NBT_EMULATOR=D:\BMW-NBT-Emulator`) and pass `--emulator` alone. It works together with
-`--install`. With the payload already built, `scripts\emulator.py <emulator folder>` deploys without a full build.
+It checks the submodules out the first time, fetches the emulator's image (Git LFS) and applies the patches that are
+not applied yet; `.gitmodules` has `ignore = dirty`, so the patched modules do not show as changed. `--emulator
+<folder>` uses another emulator folder as it is. It works together with `--install`.
 
-- The emulator has to be cloned with Git LFS (its image is otherwise a 134-byte pointer) and to have run once from
-  its own `RUN_NBT.cmd` (which installs its Python requirements). Close it before building: a running emulator stops
-  the deploy.
+- Git LFS must be installed (the image is otherwise a 134-byte pointer). Close the emulator before building: a running
+  emulator stops the deploy.
 - Only the plugin goes in: the emulator has no USB, no network and no car, so the service programs are not included
   and the page shows no phone session.
-- Nothing in the emulator's folder is changed (its license, PolyForm Strict, forbids that): its own tools build the
-  copy into `local\emulator\native_aa.ifs`, and its viewer is started with that image. Don't publish the image.
+- The emulator's own tools build the image copy into `local\emulator\native_aa.ifs`, and its viewer is started with
+  that image. Don't publish the image.
 - The plugin's log (`/fs/ram3/nbt-aa-plugin.log`) is a link to the emulator's serial port there: each line is in the
   run's `serial_com1.log` (newest `work\graphics-port\hmi-runner\runs\run-*` folder of the emulator) as soon as the
   plugin writes it, so a test can wait for a line instead of a fixed time. 45 s after the HMI starts, the listing of

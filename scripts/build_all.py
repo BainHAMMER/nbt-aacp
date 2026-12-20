@@ -17,14 +17,15 @@ What it does:
   7. makes the installer payload with local/pem/{cert,key,ca}.pem (installer/make_payload.py)
   8. with --install: installs the payload on the car and reboots the head unit (installer/nbt_aa_installer.py; the
      root password comes from local/password.txt, checked at the start, so the rest runs unattended)
-  9. with --emulator <folder>: starts the BMW NBT Emulator (github.com/DAviS0d/BMW-NBT-Emulator) with the plugin in
-     its image, to test the menus without a car (scripts/emulator.py)
+  9. with --emulator: starts the BMW NBT Emulator (the submodule modules/BMW-NBT-Emulator, checked out and patched
+     with patches/emulator/ as needed, as is modules/ChairPlay with patches/chairplay/) with the plugin in its image,
+     to test the menus without a car (scripts/emulator.py); --emulator <folder> uses another emulator folder
 
 Requirements: Python 3.8+; --install also paramiko 3.x. On Linux / macOS git on PATH (on Windows the build fetches
 its own git, MinGit).
 Examples:
   python scripts/build_all.py --install
-  python scripts/build_all.py --emulator D:\\BMW-NBT-Emulator
+  python scripts/build_all.py --emulator
   python scripts/build_all.py --compare installer/payload
 """
 import argparse
@@ -201,9 +202,9 @@ def main():
     parser.add_argument("--force", action="store_true", help="--install: write every file, also the unchanged ones")
     parser.add_argument("--dry-run", action="store_true",
                         help="--install: send only the commands that read and print the others; no reboot")
-    parser.add_argument("--emulator", type=Path, nargs="?", const=os.environ.get("NBT_EMULATOR"),
-                        help="then start the BMW NBT Emulator in this folder (default: NBT_EMULATOR) with the plugin, "
-                             "to test the menus (scripts/emulator.py)")
+    parser.add_argument("--emulator", type=Path, nargs="?", const=emulator.EMULATOR,
+                        help="then start the BMW NBT Emulator with the plugin, to test the menus (scripts/emulator.py): "
+                             "the submodule modules/BMW-NBT-Emulator (checked out and patched as needed), or this folder")
     parser.add_argument("--phone", choices=emulator.PHONES,
                         help="--emulator: the phone session it plays (default carplay; none = no phone connected)")
     args = parser.parse_args()
@@ -213,9 +214,10 @@ def main():
         raise SystemExit("the private files folder is called local now (it was .local): ren .local local")
     if not local_setup.checklist():
         raise SystemExit("missing files in local (above): nothing built")
-    if "--emulator" in sys.argv[1:] and not args.emulator:
-        raise SystemExit("--emulator: give the emulator's folder, or set NBT_EMULATOR to it")
     if args.emulator:
+        local_setup.use_mingit()
+        if args.emulator.resolve() == emulator.EMULATOR.resolve():
+            emulator.prepare_modules()
         emulator.check(args.emulator.resolve())
     car = car_login(args.car, args.port) if args.install else None
     local_setup.use_mingit()

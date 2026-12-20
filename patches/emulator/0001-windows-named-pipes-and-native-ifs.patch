@@ -1,0 +1,413 @@
+diff --git a/work/graphics-port/hmi-runner/run_hmi.py b/work/graphics-port/hmi-runner/run_hmi.py
+index b45900b3..defb8048 100644
+--- a/work/graphics-port/hmi-runner/run_hmi.py
++++ b/work/graphics-port/hmi-runner/run_hmi.py
+@@ -95,10 +95,17 @@ $frequency
+ 
+ class QmpMonitor:
+     """Structured local QEMU control; avoids HMP readline input races."""
+-    def __init__(self, port, log_path, timeout=2):
+-        self.socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+-        self.socket.settimeout(timeout)
+-        self.reader = self.socket.makefile("rb")
++    def __init__(self, port, log_path, timeout=2, pipe_name=None, connect_timeout=10):
++        self.pipe = None
++        self.timeout = timeout
++        if pipe_name:
++            from winpipe import PipeConnection
++            self.pipe = PipeConnection.connect(pipe_name, timeout=connect_timeout)
++            self.buffer = b""
++        else:
++            self.socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
++            self.socket.settimeout(timeout)
++            self.reader = self.socket.makefile("rb")
+         self.log = Path(log_path).open("w", encoding="utf-8")
+         self.serial = 0
+         greeting = self._receive()
+@@ -110,8 +117,19 @@ class QmpMonitor:
+         self.log.write(json.dumps({"direction": direction, "message": message}) + "\n")
+         self.log.flush()
+ 
++    def _readline(self):
++        if self.pipe is None:
++            return self.reader.readline()
++        while b"\n" not in self.buffer:
++            block = self.pipe.recv(65536, timeout=self.timeout)
++            if not block:
++                return b""
++            self.buffer += block
++        line, _, self.buffer = self.buffer.partition(b"\n")
++        return line + b"\n"
++
+     def _receive(self):
+-        line = self.reader.readline()
++        line = self._readline()
+         if not line:
+             raise EOFError("QEMU monitor closed")
+         message = json.loads(line)
+@@ -124,7 +142,7 @@ class QmpMonitor:
+         if arguments is not None:
+             request["arguments"] = arguments
+         self._record("send", request)
+-        self.socket.sendall((json.dumps(request) + "\n").encode("utf-8"))
++        (self.pipe or self.socket).sendall((json.dumps(request) + "\n").encode("utf-8"))
+         while True:
+             response = self._receive()
+             if response.get("id") != self.serial:
+@@ -134,8 +152,11 @@ class QmpMonitor:
+             return response.get("return")
+ 
+     def close(self):
+-        self.reader.close()
+-        self.socket.close()
++        if self.pipe is not None:
++            self.pipe.close()
++        else:
++            self.reader.close()
++            self.socket.close()
+         self.log.close()
+ 
+ 
+@@ -334,7 +355,17 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+     if not instruction_counting:
+         at = command.index('-icount')
+         del command[at:at+2]
+-    chardev = f"socket,id=glbridge,host=127.0.0.1,port={port},server=on,wait=on,nodelay=on"
++    # Windows named pipes instead of loopback TCP (NBT_LOOPBACK_TCP=1 restores TCP).
++    # QEMU opens pipe chardevs in command-line order and blocks on each until a
++    # client connects: renderer (gl), input session (in), then QMP (qmp, last).
++    pipe_tag = (f"nbt-{os.getpid()}-{time.time_ns()}"
++                if os.name == "nt" and os.environ.get("NBT_LOOPBACK_TCP") != "1"
++                and transport == "virtio" and direct_renderer else None)
++    if pipe_tag:
++        at = command.index("-qmp")
++        del command[at:at+2]
++    chardev = (f"pipe,id=glbridge,path={pipe_tag}-gl" if pipe_tag else
++               f"socket,id=glbridge,host=127.0.0.1,port={port},server=on,wait=on,nodelay=on")
+     if transport == "virtio":
+         command.extend(["-device", f"virtio-serial-pci,id=vfast,disable-modern=on,disable-legacy=off,max_ports={3 if input_virtio else 2 if virtio_port else 1}",
+                         "-chardev", chardev, "-device",
+@@ -349,9 +380,14 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+                 reserve.bind(('127.0.0.1', 0))
+                 input_port = reserve.getsockname()[1]
+         command.extend(['-chardev',
++                        f'pipe,id=nbtinput,path={pipe_tag}-in' if pipe_tag else
+                         f'socket,id=nbtinput,host=127.0.0.1,port={input_port},server=on,wait=off,nodelay=on',
+                         '-device', 'virtserialport,chardev=nbtinput,bus=vfast.0,nr=2,name=nbtinput' if input_virtio else
+                         'isa-serial,index=1,iobase=0x2f8,irq=3,baudbase=1000000000,chardev=nbtinput'])
++    if pipe_tag:
++        command.extend(['-chardev', f'pipe,id=nbtqmp,path={pipe_tag}-qmp', '-mon', 'chardev=nbtqmp,mode=control'])
++    qmp_pipe = f'{pipe_tag}-qmp' if pipe_tag else None
++    input_pipe = f'{pipe_tag}-in' if pipe_tag and input_port is not None else None
+     bridge_type = NativeSocketRendererBridge if direct_renderer else SocketRendererBridge
+     renderer_environment = {"MHI2_SHADER_CACHE": GRAPHICS / "host/shader-cache",
+                             "MHI2_GL_FRAME": folder / "frame.ppm"}
+@@ -360,6 +396,7 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+     bridge = bridge_type(port, renderer, dll_dir=dll_dir,
+                                   log_dir=folder / "relay", capture=capture_protocol,
+                                   extra_env=renderer_environment)
++    bridge.pipe_name = f"{pipe_tag}-gl" if pipe_tag else None
+     result = {"test": "ORIGINAL_NBT_HMI_RUNTIME_DIAGNOSTIC", "transport": transport,
+               "source_ifs": str(source), "image": image, "run_directory": str(folder),
+               "owner_pid": os.getpid(),
+@@ -375,12 +412,15 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+         result['input_transport'] = {'host': '127.0.0.1', 'port': input_port,
+                                      'guest_endpoint': 'virtio port2' if input_virtio else 'COM2/0x2f8',
+                                      'protocol': 'Original length-framed MTP passthrough'}
++        if input_pipe:
++            result['input_transport']['pipe'] = input_pipe
+         print('NBT_RUN_READY ' + json.dumps({'run_directory': str(folder),
+                                               'input_port': input_port}), flush=True)
+     (folder / 'run-info.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+     if on_ready is not None:
+         on_ready({'run_directory': str(folder), 'input_port': input_port,
+-                  'input_kind': 'virtio' if input_virtio else 'uart', 'keyboard_hal': keyboard_hal})
++                  'input_kind': 'virtio' if input_virtio else 'uart', 'keyboard_hal': keyboard_hal,
++                  'input_pipe': input_pipe})
+     process = None
+     qmp = None
+     started = time.monotonic()
+@@ -392,7 +432,7 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+                                        stdout=monitor, stderr=stderr,
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
+             bridge.start(connect_timeout=min(10, seconds))
+-            qmp = QmpMonitor(monitor_port, folder / "monitor-qmp.jsonl")
++            qmp = QmpMonitor(monitor_port, folder / "monitor-qmp.jsonl", pipe_name=qmp_pipe)
+             result['qemu_pid'] = process.pid
+             if dma_transport:
+                 layout = qmp.command('human-monitor-command', {'command-line':'info ramblock'})
+@@ -457,7 +497,8 @@ def run(source, seconds=30, transport="virtio", input_port=None, synchronize_clo
+             if process and process.poll() is None:
+                 try:
+                     if qmp is None:
+-                        qmp = QmpMonitor(monitor_port, folder / "monitor-qmp.jsonl")
++                        qmp = QmpMonitor(monitor_port, folder / "monitor-qmp.jsonl",
++                                         pipe_name=qmp_pipe, connect_timeout=3)
+                     qmp.command("stop")
+                     result["paused_vm_status"] = qmp.command("query-status")
+                     for monitor_command in ("info registers", "info cpus", "info lapic", "info irq"):
+diff --git a/work/graphics-port/hmi-runner/viewer.py b/work/graphics-port/hmi-runner/viewer.py
+index bf3f8e39..22cd5e25 100644
+--- a/work/graphics-port/hmi-runner/viewer.py
++++ b/work/graphics-port/hmi-runner/viewer.py
+@@ -33,7 +33,9 @@ WORKSPACE = HERE.parents[2]
+ # The _prio image also starts the MTP bridge at priority 13, so the keyboard is
+ # ready at ~14 s instead of ~98 s (work/bridge-v2/build_ifs_prio.py).
+ DEFAULT_IFS = WORKSPACE / "work/bridge-v2/ifs/walthread_keyboard_dma_v2_prio.ifs"
+-NATIVE_IFS = WORKSPACE / "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs"
++# NBT_NATIVE_IFS: boot another integrated image (e.g. tools/add_aa_plugin.py output).
++NATIVE_IFS = Path(__import__("os").environ.get("NBT_NATIVE_IFS") or
++                  WORKSPACE / "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs")
+ DEFAULT_RENDERER = WORKSPACE / "work/bridge-v2/host/nbt-glhost-v2.exe"
+ # --legacy / --fast: the previous default DMA image (qemu-mhi2-derived bridge).
+ LEGACY_IFS = WORKSPACE / "work/graphics-port/guest/walthread_keyboard_dma_navigation_hmi_probe_app12_trace_quiet.ifs"
+diff --git a/work/graphics-port/native-controls/session.py b/work/graphics-port/native-controls/session.py
+index f22ea100..1d512dc8 100644
+--- a/work/graphics-port/native-controls/session.py
++++ b/work/graphics-port/native-controls/session.py
+@@ -27,6 +27,7 @@ class NativeInputSession:
+                  extra_peripherals=(), doom_extension=False, native_extension=False):
+         self.folder = Path(info['run_directory'])
+         self.port = info['input_port']
++        self.pipe_name = info.get('input_pipe')  # QEMU pipe chardev instead of TCP
+         self.fast_transport = info.get('input_kind') == 'virtio'
+         self.keyboard_hal = bool(info.get('keyboard_hal'))
+         self.stop_event = stop_event
+@@ -90,7 +91,12 @@ class NativeInputSession:
+         try:
+             while not self.stop_event.is_set():
+                 try:
+-                    connection = socket.create_connection(('127.0.0.1', self.port), timeout=.5)
++                    if self.pipe_name:
++                        from winpipe import PipeConnection
++                        connection = PipeConnection.connect(self.pipe_name, timeout=.5,
++                                                            stop_event=self.stop_event)
++                    else:
++                        connection = socket.create_connection(('127.0.0.1', self.port), timeout=.5)
+                     break
+                 except OSError:
+                     self.stop_event.wait(.05)
+@@ -157,7 +163,10 @@ class NativeInputSession:
+                     send(struct.pack('>HBBBBH', 8, 0xfe, 1, 0, 0, 0), 'query_original_input_queue')
+                     last_probe = time.monotonic()
+ 
+-                readable, _, _ = select.select([connection], [], [], .01)
++                if self.pipe_name:
++                    readable = connection.readable(.01)
++                else:
++                    readable, _, _ = select.select([connection], [], [], .01)
+                 if readable:
+                     block = connection.recv(65536)
+                     if not block:
+diff --git a/work/graphics-port/qemu/native_socket_bridge.py b/work/graphics-port/qemu/native_socket_bridge.py
+index cb2a71bb..a3ab5fd8 100644
+--- a/work/graphics-port/qemu/native_socket_bridge.py
++++ b/work/graphics-port/qemu/native_socket_bridge.py
+@@ -11,9 +11,42 @@ from stdio_socket_bridge import SocketRendererBridge
+ 
+ 
+ class NativeSocketRendererBridge(SocketRendererBridge):
++    pipe_name = None  # set by run_hmi: QEMU `-chardev pipe` name instead of TCP
++
++    def _start_pipe(self, connect_timeout):
++        """Renderer in stdio mode, its stdin/stdout being the QEMU pipe itself."""
++        import msvcrt
++        from winpipe import PipeConnection
++        self.log_dir.mkdir(parents=True, exist_ok=True)
++        self.connected = threading.Event()
++        self.native_counts_seen = False
++        self.native_socket_counts = (0, 0)
++        self.native_dma_counts = (0, 0)
++        env = os.environ.copy()
++        if self.dll_dir:
++            env['PATH'] = str(self.dll_dir)+os.pathsep+env.get('PATH', '')
++        env.update({str(k):str(v) for k,v in self.extra_env.items()})
++        env.pop('GLHOST_QEMU_PORT', None)  # unset = renderer uses stdin/stdout
++        pipe = PipeConnection.connect(self.pipe_name, timeout=connect_timeout)
++        descriptor = msvcrt.open_osfhandle(pipe.detach(), 0)
++        try:
++            self.process = subprocess.Popen(self.command, cwd=self.renderer.parent,
++                stdin=descriptor, stdout=descriptor, stderr=subprocess.PIPE,
++                bufsize=0, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
++        finally:
++            os.close(descriptor)
++        self.started = time.monotonic()
++        thread = threading.Thread(target=self._stderr, name='native-renderer-stderr', daemon=True)
++        self.threads.append(thread)
++        thread.start()
++        self.connected.set()
++        return self
++
+     def start(self, connect_timeout=10):
+         if not self.renderer.is_file():
+             raise FileNotFoundError(self.renderer)
++        if self.pipe_name:
++            return self._start_pipe(connect_timeout)
+         if self.capture:
+             raise ValueError('Native socket mode does not capture the protocol stream')
+         self.log_dir.mkdir(parents=True, exist_ok=True)
+@@ -76,7 +109,17 @@ class NativeSocketRendererBridge(SocketRendererBridge):
+             self._record_error('native-renderer-stderr', error)
+ 
+     def stop(self):
++        if self.pipe_name and self.process and self.process.poll() is None:
++            # No lifetime stdin in pipe mode (stdin is the QEMU pipe).
++            self.process.terminate()
++            try:
++                self.process.wait(timeout=5)
++            except subprocess.TimeoutExpired:
++                self.process.kill()
++                self.process.wait(timeout=5)
+         result = super().stop()
++        if self.pipe_name:
++            result['qemu_endpoint'] = 'pipe:' + self.pipe_name
+         result['kind'] = 'NATIVE_LOCALHOST_RENDERER_CONNECTION'
+         if 'GLHOST_DMA_CONFIG' in self.extra_env:
+             result['kind'] = 'BOUNDED_GUEST_DMA_RENDERER_CONNECTION'
+diff --git a/work/graphics-port/qemu/winpipe.py b/work/graphics-port/qemu/winpipe.py
+new file mode 100644
+index 00000000..e1b1d0cc
+--- /dev/null
++++ b/work/graphics-port/qemu/winpipe.py
+@@ -0,0 +1,141 @@
++"""Windows named-pipe client for QEMU `-chardev pipe` endpoints.
++
++Replaces the loopback TCP links to QEMU (renderer, input, QMP) on hosts where
++127.0.0.1 connects to QEMU's listener hang in SYN_SENT. QEMU creates the pipe
++as \\\\.\\pipe\\<name> and blocks its startup until a client opens it, in
++command-line order.
++
++Reads never block: PeekNamedPipe is polled, so one synchronous handle can be
++read and written from the same thread without serialising on a pending read.
++Set NBT_LOOPBACK_TCP=1 to go back to the original TCP transport.
++"""
++import ctypes
++import time
++from ctypes import wintypes as w
++
++_k32 = ctypes.WinDLL('kernel32', use_last_error=True)
++
++_CreateFileW = _k32.CreateFileW
++_CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
++_CreateFileW.restype = w.HANDLE
++_PeekNamedPipe = _k32.PeekNamedPipe
++_PeekNamedPipe.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, w.LPDWORD, w.LPDWORD, w.LPDWORD]
++_PeekNamedPipe.restype = w.BOOL
++_ReadFile = _k32.ReadFile
++_ReadFile.argtypes = [w.HANDLE, w.LPVOID, w.DWORD, w.LPDWORD, w.LPVOID]
++_ReadFile.restype = w.BOOL
++_WriteFile = _k32.WriteFile
++_WriteFile.argtypes = [w.HANDLE, w.LPCVOID, w.DWORD, w.LPDWORD, w.LPVOID]
++_WriteFile.restype = w.BOOL
++_WaitNamedPipeW = _k32.WaitNamedPipeW
++_WaitNamedPipeW.argtypes = [w.LPCWSTR, w.DWORD]
++_WaitNamedPipeW.restype = w.BOOL
++_CloseHandle = _k32.CloseHandle
++_CloseHandle.argtypes = [w.HANDLE]
++_CloseHandle.restype = w.BOOL
++
++_GENERIC_READ, _GENERIC_WRITE, _OPEN_EXISTING = 0x80000000, 0x40000000, 3
++_INVALID_HANDLE = ctypes.c_void_p(-1).value
++_ERROR_FILE_NOT_FOUND, _ERROR_PIPE_BUSY, _ERROR_SEM_TIMEOUT = 2, 231, 121
++_EOF_ERRORS = {109, 232, 233}  # BROKEN_PIPE, NO_DATA, PIPE_NOT_CONNECTED
++
++
++def pipe_path(name):
++    return '\\\\.\\pipe\\' + name
++
++
++class PipeConnection:
++    """Socket-shaped client end of a QEMU pipe chardev."""
++
++    def __init__(self, handle):
++        self.handle = handle
++
++    @classmethod
++    def connect(cls, name, timeout=10, stop_event=None):
++        """Open the pipe once QEMU has created it; TimeoutError after timeout."""
++        deadline = time.monotonic() + timeout
++        while True:
++            # Only open once QEMU's ConnectNamedPipe is pending: QEMU waits on the
++            # overlapped event and would miss a client that connected earlier.
++            if not _WaitNamedPipeW(pipe_path(name), 100):
++                error = ctypes.get_last_error()
++                if error not in (_ERROR_FILE_NOT_FOUND, _ERROR_SEM_TIMEOUT):
++                    raise ctypes.WinError(error)
++                if time.monotonic() >= deadline or (stop_event is not None and stop_event.is_set()):
++                    raise TimeoutError(f'QEMU pipe {pipe_path(name)} did not appear')
++                time.sleep(.02)
++                continue
++            handle = _CreateFileW(pipe_path(name), _GENERIC_READ | _GENERIC_WRITE, 0, None,
++                                  _OPEN_EXISTING, 0, None)
++            if handle and handle != _INVALID_HANDLE:
++                return cls(handle)
++            error = ctypes.get_last_error()
++            if error not in (_ERROR_FILE_NOT_FOUND, _ERROR_PIPE_BUSY):
++                raise ctypes.WinError(error)
++            if time.monotonic() >= deadline or (stop_event is not None and stop_event.is_set()):
++                raise TimeoutError(f'QEMU pipe {pipe_path(name)} did not appear')
++            time.sleep(.02)
++
++    def detach(self):
++        handle, self.handle = self.handle, None
++        return handle
++
++    def _available(self):
++        """Bytes waiting, or -1 once QEMU has closed its end."""
++        count = w.DWORD(0)
++        if _PeekNamedPipe(self.handle, None, 0, None, ctypes.byref(count), None):
++            return count.value
++        error = ctypes.get_last_error()
++        if error in _EOF_ERRORS:
++            return -1
++        raise ctypes.WinError(error)
++
++    def readable(self, timeout):
++        """True when recv() will not block (data waiting or end of stream)."""
++        deadline = time.monotonic() + timeout
++        while True:
++            if self._available():
++                return True
++            if time.monotonic() >= deadline:
++                return False
++            time.sleep(.001)
++
++    def recv(self, size, timeout=None):
++        if timeout is not None and not self.readable(timeout):
++            raise TimeoutError('QEMU pipe read timed out')
++        while True:
++            available = self._available()
++            if available < 0:
++                return b''
++            if available:
++                break
++            time.sleep(.001)
++        buffer = ctypes.create_string_buffer(min(size, available))
++        got = w.DWORD(0)
++        if not _ReadFile(self.handle, buffer, len(buffer), ctypes.byref(got), None):
++            error = ctypes.get_last_error()
++            if error in _EOF_ERRORS:
++                return b''
++            raise ctypes.WinError(error)
++        return buffer.raw[:got.value]
++
++    def sendall(self, data):
++        view = memoryview(bytes(data))
++        while view:
++            put = w.DWORD(0)
++            chunk = bytes(view[:1 << 16])
++            if not _WriteFile(self.handle, chunk, len(chunk), ctypes.byref(put), None) or not put.value:
++                error = ctypes.get_last_error()
++                raise BrokenPipeError(error, 'QEMU pipe closed')
++            view = view[put.value:]
++
++    def setsockopt(self, *_):
++        pass
++
++    def settimeout(self, _):
++        pass
++
++    def close(self):
++        if self.handle:
++            _CloseHandle(self.handle)
++            self.handle = None

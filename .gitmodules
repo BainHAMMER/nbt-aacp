@@ -1,0 +1,8 @@
+[submodule "modules/BMW-NBT-Emulator"]
+	path = modules/BMW-NBT-Emulator
+	url = https://github.com/DAviS0d/BMW-NBT-Emulator
+	ignore = dirty
+[submodule "modules/ChairPlay"]
+	path = modules/ChairPlay
+	url = https://github.com/NumberOneBot/ChairPlay
+	ignore = dirty

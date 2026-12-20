@@ -1,0 +1,766 @@
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/AppAudio.kt b/src/main/kotlin/io/github/numberonebot/chairplay/AppAudio.kt
+index bdc42a1..5def026 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/AppAudio.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/AppAudio.kt
+@@ -92,7 +92,7 @@ internal class AppAudio(dir: Path, config: DesktopConfig, private val window: Vi
+         renderer.configureSpatial {
+             io.github.numberonebot.chairplay.media.apac.SpatialRuntime.requirePlan(dir, config.audioOutput)
+         }
+-        screens = ScreenDecoders(mapOf(ScreenKind.MAIN to window, ScreenKind.CLUSTER to altscreen), frameOutput, ::log) {
++        screens = ScreenDecoders(mapOf(ScreenKind.MAIN to window, ScreenKind.CLUSTER to altscreen), io.github.numberonebot.chairplay.bridge.GrabTap(frameOutput), ::log) {
+             config.now().hardwareVideo
+         }
+         frameOutput.enabled = config.display.share
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/bridge/FrameGrab.kt b/src/main/kotlin/io/github/numberonebot/chairplay/bridge/FrameGrab.kt
+new file mode 100644
+index 0000000..7f3aa67
+--- /dev/null
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/bridge/FrameGrab.kt
+@@ -0,0 +1,137 @@
++package io.github.numberonebot.chairplay.bridge
++
++import io.github.numberonebot.chairplay.media.DecodedFrame
++import io.github.numberonebot.chairplay.phone.ScreenKind
++import java.io.BufferedOutputStream
++import java.io.Closeable
++import java.io.OutputStream
++import java.nio.file.Files
++import java.nio.file.Path
++
++/**
++ * Test build (nbt-aacp's Waze card reader): for each screen (the main one and the AltScreen, the cluster), a copy of its
++ * latest decoded picture, as I420, for GET /api/frame, and its H.264 stream (Annex B, parameter sets first) written to
++ * a file while asked.
++ */
++object FrameGrab {
++    val main = ScreenGrab("carplay")
++    val cluster = ScreenGrab("altscreen")
++    fun of(screen: ScreenKind) = if (screen == ScreenKind.CLUSTER) cluster else main
++}
++
++class ScreenGrab(val filePrefix: String) {
++    /** One picture: I420 planes back to back (Y, then U, then V), its number and when it came. */
++    class Picture(val width: Int, val height: Int, val seq: Long, val nanos: Long, val i420: ByteArray)
++
++    private val lock = Object()
++    private var width = 0
++    private var height = 0
++    private var planes = ByteArray(0)
++    private var seq = 0L
++    private var nanos = 0L
++
++    /** Asks the phone for a keyframe of this screen, once ScreenDecoders attached its way to do it. */
++    @Volatile var requestKeyframe: () -> Unit = {}
++
++    /** On the decoder's thread: copies [frame]'s planes, which are tightly packed (strides equal the widths). */
++    fun keep(frame: DecodedFrame) {
++        val ySize = frame.width * frame.height
++        val cSize = ((frame.width + 1) / 2) * ((frame.height + 1) / 2)
++        synchronized(lock) {
++            if (planes.size != ySize + 2 * cSize) planes = ByteArray(ySize + 2 * cSize)
++            frame.y.duplicate().apply { rewind() }.get(planes, 0, ySize)
++            frame.u.duplicate().apply { rewind() }.get(planes, ySize, cSize)
++            frame.v.duplicate().apply { rewind() }.get(planes, ySize + cSize, cSize)
++            width = frame.width
++            height = frame.height
++            seq++
++            nanos = System.nanoTime()
++            lock.notifyAll()
++        }
++    }
++
++    /** The latest picture once it is newer than [after], waiting up to [waitMillis] for one; null when there is none. */
++    fun latest(after: Long, waitMillis: Long): Picture? {
++        val until = System.nanoTime() + waitMillis * 1_000_000
++        synchronized(lock) {
++            while (seq <= after) {
++                val left = (until - System.nanoTime()) / 1_000_000
++                if (left <= 0) break
++                lock.wait(left)
++            }
++            if (seq == 0L) return null
++            return Picture(width, height, seq, nanos, planes.copyOf())
++        }
++    }
++
++    // The H.264 recording: the screen's latest parameter sets, and the file the stream goes to while recording.
++    private val recordLock = Any()
++    private var parameterSets: ByteArray? = null
++    private var recording: OutputStream? = null
++    private var recordingPath: Path? = null
++    private var recorded = 0L
++
++    /** The screen's stream started with [annexB] parameter sets (empty when the stream brings its own). */
++    fun configure(annexB: ByteArray) = synchronized(recordLock) {
++        if (annexB.isNotEmpty()) parameterSets = annexB.copyOf()
++        write(annexB)
++    }
++
++    /** One access unit of the screen's stream. */
++    fun data(annexB: ByteArray) = synchronized(recordLock) { write(annexB) }
++
++    private fun write(bytes: ByteArray) {
++        val out = recording ?: return
++        try {
++            out.write(bytes)
++            recorded += bytes.size
++        } catch (_: Exception) {
++            stop()
++        }
++    }
++
++    /** Starts writing the stream to [path], parameter sets first, and asks for a keyframe so it decodes from the start. */
++    fun start(path: Path): Boolean = synchronized(recordLock) {
++        stop()
++        Files.createDirectories(path.parent)
++        recording = BufferedOutputStream(Files.newOutputStream(path), 1 shl 20)
++        recordingPath = path
++        recorded = 0
++        parameterSets?.let { write(it) }
++        requestKeyframe()
++        true
++    }
++
++    /** Stops the recording; the file stays. */
++    fun stop(): Path? = synchronized(recordLock) {
++        runCatching { recording?.close() }
++        recording = null
++        recordingPath
++    }
++
++    /** Whether a recording runs, its file and its size so far. */
++    fun recordingState(): Map<String, Any?> = synchronized(recordLock) {
++        mapOf("recording" to (recording != null), "path" to recordingPath?.toString(), "bytes" to recorded)
++    }
++}
++
++/** Hands each screen's pictures to its [ScreenGrab], and every picture on to [inner]. */
++class GrabTap(private val inner: FrameTap) : FrameTap, Closeable {
++    override fun frame(screen: ScreenKind, frame: DecodedFrame) {
++        FrameGrab.of(screen).keep(frame)
++        inner.frame(screen, frame)
++    }
++
++    override fun active(screen: ScreenKind, active: Boolean) = inner.active(screen, active)
++
++    override fun attach(requestPicture: () -> Unit) {
++        FrameGrab.main.requestKeyframe = requestPicture
++        inner.attach(requestPicture)
++    }
++
++    override fun close() {
++        FrameGrab.main.stop()
++        FrameGrab.cluster.stop()
++        (inner as? Closeable)?.close()
++    }
++}
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/DesktopConfig.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/DesktopConfig.kt
+index a342e1e..269540d 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/DesktopConfig.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/DesktopConfig.kt
+@@ -48,9 +48,11 @@ class DesktopConfig private constructor(private val dir: Path, startedWith: Desk
+     /**
+      * iphone.join.seconds: how long an iPhone that paired before has to join the Wi-Fi after the Bluetooth start
+      * before the app starts over. It joins within a second or two; one that lost the Wi-Fi meanwhile gets the network
+-     * again this soon instead of after the five minutes a new iPhone has to accept CarPlay.
++     * again this soon instead of after the five minutes a new iPhone has to accept CarPlay. Never under
++     * [MIN_IPHONE_JOIN_SECONDS]: the wait covers the Bluetooth handshake too (MFi authentication, identification),
++     * and 2 s (a file of 2026-12-19) failed every bring-up with "Timed out waiting for iAP2 MFi authentication".
+      */
+-    val iphoneJoinSeconds: Int = settings.positiveSetting("iphone.join.seconds") ?: 30
++    val iphoneJoinSeconds: Int = (settings.positiveSetting("iphone.join.seconds") ?: 30).coerceAtLeast(MIN_IPHONE_JOIN_SECONDS)
+ 
+     /** True once an iPhone has paired with this app: its AirPlay pairing record is in pairings/. */
+     fun iphoneKnown(): Boolean = Files.list(dir.resolve("pairings")).use { it.findAny().isPresent }
+@@ -267,3 +269,6 @@ class DesktopConfig private constructor(private val dir: Path, startedWith: Desk
+         }
+     }
+ }
++
++/** The shortest iphone.join.seconds: the wait covers the Bluetooth handshake (MFi authentication, identification) too. */
++internal const val MIN_IPHONE_JOIN_SECONDS = 15
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
+index d70661f..1b83987 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
+@@ -58,7 +58,10 @@ object EditableSettings {
+         "car.button" to switch(Applies.RECONNECT),
+         "device.name" to Setting(Applies.RESTART, check = ::checkDeviceName),
+         "iphone.address" to Setting(Applies.RESTART, check = ::checkAddress),
+-        "iphone.join.seconds" to Setting(Applies.RESTART) { checkPositive(it, "of seconds") },
++        "iphone.join.seconds" to Setting(Applies.RESTART) {
++            if ((it.trim().toIntOrNull() ?: 0) >= MIN_IPHONE_JOIN_SECONDS) null
++            else "Enter $MIN_IPHONE_JOIN_SECONDS or more seconds: the Bluetooth handshake before the join takes several"
++        },
+         "display.width" to Setting(Applies.RECONNECT, check = ::checkPositiveEven),
+         "display.height" to Setting(Applies.RECONNECT, check = ::checkPositiveEven),
+         "display.fps" to Setting(Applies.RECONNECT, check = ::checkFps),
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
+index 16a8a29..5612fa8 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
+@@ -62,7 +62,7 @@ private val SETTING_BLOCKS = listOf(
+     SettingBlock(
+         "'true' lets phones and other PCs on the local network open the settings at this PC's address; 'false' keeps\n" +
+             "them to this PC. Applies at the next start.",
+-        "ui.network" to "false",
++        "ui.network" to "true",
+     ),
+     SettingBlock("The car's name on the iPhone (CarPlay settings, the network); blank is 'ChairPlay'.", "device.name" to ""),
+     SettingBlock(
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/drive/track/TrackCommands.kt b/src/main/kotlin/io/github/numberonebot/chairplay/drive/track/TrackCommands.kt
+index dd64749..e3723aa 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/drive/track/TrackCommands.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/drive/track/TrackCommands.kt
+@@ -41,7 +41,19 @@ class TrackCommands(
+             path?.let(::open)
+             return true
+         }
++        // Test build: a GPX sent as the action's text ("gpx:<name>\n<gpx>"), and any speed ("pace:<x>").
++        if (action.startsWith("gpx:")) {
++            val name = action.substring(4).substringBefore('\n').ifEmpty { "route.gpx" }
++            val text = action.substringAfter('\n', "")
++            return openGpx(name, text)
++        }
+         val player = driving.track ?: return false
++        action.removePrefix("pace:").takeIf { it != action }?.toDoubleOrNull()?.let { pace ->
++            if (pace !in 0.05..50.0) return false
++            player.speed = pace
++            driving.wake()
++            return true
++        }
+         when (action) {
+             "play" -> player.play()
+             "pause" -> player.pause()
+@@ -73,6 +85,19 @@ class TrackCommands(
+         log("Track $name loaded: ${recording.duration.toInt()} s, ${recording.distanceMeters.toInt()} m")
+     }
+ 
++    private fun openGpx(name: String, text: String): Boolean {
++        notices.clear()
++        val recording = try {
++            GpxReader.read(name, text.byteInputStream(Charsets.UTF_8))
++        } catch (e: TrackFormatException) {
++            unreadable(name, e.reason)
++            return false
++        }
++        driving.load(recording)
++        log("Track $name loaded: ${recording.duration.toInt()} s, ${recording.distanceMeters.toInt()} m")
++        return true
++    }
++
+     private fun unreadable(name: String, reason: TrackFormatReason) {
+         log("Track $name not played: ${reason.key}")
+         notices.unreadable(reason)
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/gps/GpsCoordinator.kt b/src/main/kotlin/io/github/numberonebot/chairplay/gps/GpsCoordinator.kt
+index b8ef13d..64212d6 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/gps/GpsCoordinator.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/gps/GpsCoordinator.kt
+@@ -241,7 +241,7 @@ class GpsCoordinator(
+ 
+     /** Whether a track may drive the car: the switch on, USB in force and sending; the page shows tracks for USB only. */
+     fun trackLive(): Boolean = synchronized(flows.lock) {
+-        flows.enabled && flows.applied == GpsMethod.USB && flows.usb.running
++        flows.enabled && (flows.applied == GpsMethod.CARPLAY || flows.applied == GpsMethod.USB && flows.usb.running)
+     }
+ 
+     /** Shows a notice another part of the app raises, such as track playback's, and tells the page. */
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/media/ScreenDecoders.kt b/src/main/kotlin/io/github/numberonebot/chairplay/media/ScreenDecoders.kt
+index eb680f9..3c76ae3 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/media/ScreenDecoders.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/media/ScreenDecoders.kt
+@@ -123,6 +123,7 @@ class ScreenDecoders(
+ 
+     init {
+         frameTap.attach { requestKeyframe(ScreenKind.MAIN) }
++        io.github.numberonebot.chairplay.bridge.FrameGrab.cluster.requestKeyframe = { requestKeyframe(ScreenKind.CLUSTER) }
+     }
+ 
+     /** Asks the phone for a keyframe of [screen] through its recovery handler, at most once a second. */
+@@ -137,10 +138,12 @@ class ScreenDecoders(
+ 
+     /** Starts [screen]'s stream with its Annex B parameter sets (empty when it brings its own). */
+     fun configure(screen: ScreenKind, annexBParameterSets: ByteArray) {
++        io.github.numberonebot.chairplay.bridge.FrameGrab.of(screen).configure(annexBParameterSets)
+         screens[screen]?.configure(annexBParameterSets)
+     }
+ 
+     fun decode(screen: ScreenKind, annexB: ByteArray) {
++        io.github.numberonebot.chairplay.bridge.FrameGrab.of(screen).data(annexB)
+         screens[screen]?.decode(annexB)
+     }
+ 
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/platform/windows/WindowsBluetooth.kt b/src/main/kotlin/io/github/numberonebot/chairplay/platform/windows/WindowsBluetooth.kt
+index f0eaa10..dc719a1 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/platform/windows/WindowsBluetooth.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/platform/windows/WindowsBluetooth.kt
+@@ -115,13 +115,24 @@ internal object WindowsBluetooth : Bluetooth {
+             setInt(26, 0)
+         }
+         if (winsock.connect(socket, sockaddr, SOCKADDR_BTH_SIZE) != 0) {
+-            val error = winsock.WSAGetLastError()
++            // JNA keeps the call's own error; a WSAGetLastError call after it read 0 (logs of 2026-12-18/19: "WSA 0").
++            val error = Native.getLastError().takeIf { it != 0 } ?: winsock.WSAGetLastError()
+             winsock.closesocket(socket)
+-            throw IOException("RFCOMM connect to $address failed: WSA $error")
++            throw IOException("RFCOMM connect to $address failed: WSA $error${wsaMeaning(error)}")
+         }
+         return RfcommSocket(socket)
+     }
+ 
++    private fun wsaMeaning(error: Int) = when (error) {
++        10060 -> " (timed out: the iPhone did not answer)"
++        10061 -> " (refused)"
++        10064 -> " (host down: the iPhone out of reach or its Bluetooth busy)"
++        10048 -> " (in use)"
++        10050, 10051 -> " (Bluetooth radio down)"
++        10049 -> " (address not available)"
++        else -> ""
++    }
++
+     private class RfcommSocket(private val socket: Long) : RfcommLink {
+         override val input: InputStream = object : InputStream() {
+             override fun read(): Int {
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/session/BringUpStack.kt b/src/main/kotlin/io/github/numberonebot/chairplay/session/BringUpStack.kt
+index cf0f256..af21c07 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/session/BringUpStack.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/session/BringUpStack.kt
+@@ -28,6 +28,27 @@ internal class BringUpStack(private val newParts: () -> WirelessParts) : Closeab
+     @Volatile var tunnelReady = false
+     val handoffRequested = AtomicBoolean()
+     val handedOff = AtomicBoolean()
++    /** Test build: starts the runtime iAP2 control on a tunnel stream (stream 130's, or [commandLink]). */
++    @Volatile var tunnelHandler: ((com.shilapi.xcertplay.transport.BlockingDuplexByteStream) -> Boolean)? = null
++    /** Test build: a stream 130 tunnel was handed to [tunnelHandler]. */
++    @Volatile var streamTunnel = false
++    /** Test build: iAP2 over AirPlay commands, when the iPhone opened no stream 130. */
++    @Volatile var commandLink: CommandIapStream? = null
++
++    /** Test build: starts iAP2 over AirPlay commands on [session] once, unless stream 130 carries it. */
++    fun startCommandLink(session: AirPlaySession, why: String, log: (String) -> Unit): CommandIapStream? {
++        synchronized(this) {
++            commandLink?.let { return it }
++            if (streamTunnel || closed) return null
++            val handler = tunnelHandler ?: return null
++            val link = CommandIapStream(session)
++            commandLink = link
++            log("iAP2 over AirPlay iAPSendMessage commands (no stream 130): $why")
++            own(link)
++            Thread({ handler(link) }, "chairplay-iap2-commands").apply { isDaemon = true; start() }
++            return link
++        }
++    }
+ 
+     /** Takes [resource]; a stack closed meanwhile closes it and ends the bring-up. */
+     fun <T : AutoCloseable> own(resource: T): T {
+@@ -122,12 +143,21 @@ internal class BringUpSessions(
+     }
+ 
+     override fun onCommand(session: AirPlaySession, type: String, params: Map<String, Any?>) {
++        if (type == "iAPSendMessage") {
++            // Test build: the iPhone's iAP2 bytes over commands.
++            val data = params["data"] as? ByteArray
++            if (data != null && session in stack.active) {
++                (stack.commandLink ?: stack.startCommandLink(session, "the iPhone's first iAPSendMessage", log))?.offer(data)
++            }
++            return
++        }
+         log(describeCommand(type, params))
+         ducks.onCommand(session, type, params)
+         if (session in stack.active && isBluetoothHandoffCommand(type) &&
+             stack.handoffRequested.compareAndSet(false, true)
+         ) {
+             log("wireless CarPlay Bluetooth handoff requested; tunnelReady=${stack.tunnelReady}")
++            if (!stack.streamTunnel) stack.startCommandLink(session, "disableBluetooth without stream 130", log)
+             stack.completeHandoff(log)
+         }
+         listener.onCommand(session, type, params)
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/session/CommandIapStream.kt b/src/main/kotlin/io/github/numberonebot/chairplay/session/CommandIapStream.kt
+new file mode 100644
+index 0000000..799bc32
+--- /dev/null
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/session/CommandIapStream.kt
+@@ -0,0 +1,74 @@
++package io.github.numberonebot.chairplay.session
++
++import com.shilapi.xcertplay.airplay.AirPlaySession
++import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
++import java.io.IOException
++import java.util.ArrayDeque
++
++/**
++ * Test build: iAP2 over AirPlay commands, without stream 130, as nbt-aacp's cp_airplay.c (command_link_start) does it
++ * for an iPhone that sends disableBluetooth without opening stream 130 (seen in the car, iOS build 21H221): ours go as
++ * the command iAPSendMessage {data} on the event connection, the iPhone's come as POST /command iAPSendMessage {data}
++ * ([offer]). Factory head units with an older AirPlay carry iAP2 this way in both directions.
++ */
++internal class CommandIapStream(private val session: AirPlaySession) : BlockingDuplexByteStream {
++    private val lock = Object()
++    private val pending = ArrayDeque<ByteArray>()
++    private var pendingBytes = 0
++    private var closed = false
++
++    override fun send(data: ByteArray) {
++        synchronized(lock) { if (closed) throw IOException("iAP2 over commands closed") }
++        if (!session.sendIapMessage(data, SEND_TIMEOUT_MILLIS)) throw IOException("iAPSendMessage not sent")
++    }
++
++    override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
++        val deadline = System.nanoTime() + timeoutMillis * 1_000_000
++        synchronized(lock) {
++            while (true) {
++                val head = pending.pollFirst()
++                if (head != null) {
++                    if (head.size <= maxBytes) {
++                        pendingBytes -= head.size
++                        return head
++                    }
++                    pending.addFirst(head.copyOfRange(maxBytes, head.size))
++                    pendingBytes -= maxBytes
++                    return head.copyOf(maxBytes)
++                }
++                if (closed) return ByteArray(0)
++                val left = deadline - System.nanoTime()
++                if (left <= 0) return null
++                try {
++                    lock.wait(left / 1_000_000, (left % 1_000_000).toInt())
++                } catch (_: InterruptedException) {
++                    Thread.currentThread().interrupt()
++                    return null
++                }
++            }
++        }
++    }
++
++    /** The iPhone's iAP2 bytes from a POST /command iAPSendMessage. */
++    fun offer(bytes: ByteArray) {
++        if (bytes.isEmpty()) return
++        synchronized(lock) {
++            if (closed || pendingBytes + bytes.size > MAX_PENDING_BYTES) return
++            pending.addLast(bytes.copyOf())
++            pendingBytes += bytes.size
++            lock.notifyAll()
++        }
++    }
++
++    override fun close() {
++        synchronized(lock) {
++            closed = true
++            lock.notifyAll()
++        }
++    }
++
++    private companion object {
++        const val SEND_TIMEOUT_MILLIS = 2_000L
++        const val MAX_PENDING_BYTES = 4 shl 20
++    }
++}
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrap.kt b/src/main/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrap.kt
+index 2241ec8..ec7d74a 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrap.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrap.kt
+@@ -46,6 +46,8 @@ class WirelessBootstrap internal constructor(
+     private val data: PhoneDataTap = PhoneDataTap.NONE,
+     /** How long a failed bring-up waits before the next one; tests shorten it. */
+     private val retryMillis: Long = RETRY_DELAY_MILLIS,
++    /** How long apart an iPhone that does not answer on Bluetooth is called again; tests shorten it. */
++    private val iphoneRetryMillis: Long = IPHONE_RETRY_MILLIS,
+     private val newParts: () -> WirelessParts,
+ ) : PhoneConnection {
+     constructor(config: DesktopConfig, sink: MediaSink, listener: AirPlaySessionListener, data: PhoneDataTap = PhoneDataTap.NONE) :
+@@ -175,7 +177,7 @@ class WirelessBootstrap internal constructor(
+ 
+             // A stack stopped meanwhile says nothing more: the app shows it idle.
+             if (!stack.closed) onStatus(LinkStatus.CallingPhone)
+-            val rfcomm = stack.own(parts.connectIphone())
++            val rfcomm = stack.own(callIphone(stack, parts))
+             val known = config.iphoneKnown()
+             if (!stack.closed) onStatus(LinkStatus.Joining(known))
+             val bootstrap = stack.handOver(rfcomm,
+@@ -186,10 +188,15 @@ class WirelessBootstrap internal constructor(
+             val identification = desktopIdentification(radio, config.deviceName, now.gps)
+             val runtimeIdentification = identification.forWirelessLink(Iap2WirelessLinkRole.RUNTIME_TUNNEL, wireless)
+             val endpoint = buildEndpoint(info, host, advertised.port, advertised, config.identity)
+-            media.setIapTunnelHandler { tunnel ->
++            val tunnelHandler: (com.shilapi.xcertplay.transport.BlockingDuplexByteStream) -> Boolean = { tunnel ->
+                 val location = if (now.gps.carPlayGps) newLocation(now.gps) else null
+                 startTunnelControl(stack, tunnel, runtimeIdentification, endpoint, location)
+             }
++            stack.tunnelHandler = tunnelHandler
++            media.setIapTunnelHandler { tunnel ->
++                stack.streamTunnel = true
++                tunnelHandler(tunnel)
++            }
+             stack.own(AutoCloseable { media.setIapTunnelHandler(null) })
+ 
+             network.validateReady()
+@@ -222,6 +229,32 @@ class WirelessBootstrap internal constructor(
+         }
+     }
+ 
++    /**
++     * The iPhone often leaves the first Bluetooth calls unanswered after a session ends or ChairPlay starts (seen
++     * 2026-12-19: two or three failed calls, then one answered a minute on). It is called again every
++     * [iphoneRetryMillis] for up to [IPHONE_CALL_MILLIS] with the Wi-Fi, AirPlay and Bonjour kept up; a failed
++     * bring-up for each call restarted the hotspot, took 15-25 s a try and began again with every Reconnect.
++     */
++    private fun callIphone(stack: BringUpStack, parts: WirelessParts): BlockingDuplexByteStream {
++        val until = System.nanoTime() + IPHONE_CALL_MILLIS * 1_000_000L
++        var calls = 0
++        while (true) {
++            if (stack.closed) throw StackClosed()
++            try {
++                return parts.connectIphone()
++            } catch (error: IOException) {
++                calls++
++                if (stack.closed || System.nanoTime() + iphoneRetryMillis * 1_000_000L > until) throw error
++                log("the iPhone did not answer on Bluetooth (call $calls: ${error.message}), calling again in $iphoneRetryMillis ms")
++                var waited = 0L
++                while (waited < iphoneRetryMillis && !stack.closed) {
++                    Thread.sleep(minOf(100L, iphoneRetryMillis - waited))
++                    waited += 100L
++                }
++            }
++        }
++    }
++
+     /** CarPlayController.startWirelessTunnelControl: runtime iAP2 over the AirPlay type-130 tunnel. */
+     private fun startTunnelControl(
+         stack: BringUpStack,
+@@ -270,6 +303,9 @@ class WirelessBootstrap internal constructor(
+          */
+         const val CONTROL_LOOP_TIMEOUT_MILLIS = 5 * 60_000L
+         const val RETRY_DELAY_MILLIS = 5_000L
++        /** An iPhone that does not answer on Bluetooth is called again this often, for up to [IPHONE_CALL_MILLIS]. */
++        const val IPHONE_RETRY_MILLIS = 3_000L
++        const val IPHONE_CALL_MILLIS = 90_000L
+         /** A fix held up longer than this is stale; the GPS stops on the failure and starts with the next request. */
+         const val LOCATION_SEND_TIMEOUT_MILLIS = 1_000L
+     }
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt b/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt
+new file mode 100644
+index 0000000..b665f4a
+--- /dev/null
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt
+@@ -0,0 +1,106 @@
++package io.github.numberonebot.chairplay.ui
++
++import com.sun.net.httpserver.HttpExchange
++import io.github.numberonebot.chairplay.bridge.FrameGrab
++import java.net.URLDecoder
++import java.nio.file.Files
++import java.nio.file.Path
++import java.time.LocalDateTime
++import java.time.format.DateTimeFormatter
++
++/**
++ * Test build (nbt-aacp's Waze card reader), GET only:
++ * Each takes `screen=alt` for the AltScreen (the cluster), else the main screen.
++ * - `frame?after=<seq>&wait=<ms>&fmt=yuv|y`: the screen's latest picture once newer than `after` (waiting up to
++ *   `wait` ms, at most 10 s), as raw I420 (`yuv`, the default) or its luma alone (`y`); headers X-Width, X-Height,
++ *   X-Seq and X-Age-Ms. 204 when there has been no picture yet.
++ * - `h264?action=start|stop|state|get`: records the screen's H.264 stream (Annex B) into recordings\ next to the
++ *   app, stops it, says how far it is, or sends the last recording's file.
++ * Returns false for any other route.
++ */
++internal fun grabRoute(exchange: HttpExchange, route: String): Boolean {
++    val query = query(exchange)
++    val grab = if (query["screen"] == "alt") FrameGrab.cluster else FrameGrab.main
++    when (route) {
++        "frame" -> {
++            val after = query["after"]?.toLongOrNull() ?: 0L
++            val wait = (query["wait"]?.toLongOrNull() ?: 0L).coerceIn(0L, 10_000L)
++            val picture = grab.latest(after, wait)
++            if (picture == null) {
++                exchange.sendResponseHeaders(204, -1)
++                return true
++            }
++            val lumaOnly = query["fmt"] == "y"
++            val length = if (lumaOnly) picture.width * picture.height else picture.i420.size
++            exchange.responseHeaders.apply {
++                add("Content-Type", "application/octet-stream")
++                add("Cache-Control", "no-store")
++                add("X-Width", picture.width.toString())
++                add("X-Height", picture.height.toString())
++                add("X-Seq", picture.seq.toString())
++                add("X-Age-Ms", ((System.nanoTime() - picture.nanos) / 1_000_000).toString())
++            }
++            exchange.sendResponseHeaders(200, length.toLong())
++            exchange.responseBody.write(picture.i420, 0, length)
++        }
++        "h264" -> when (query["action"]) {
++            "start" -> {
++                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
++                grab.start(Path.of("recordings", "${grab.filePrefix}-$stamp.h264").toAbsolutePath())
++                answer(exchange, 200, grab.recordingState())
++            }
++            "stop" -> {
++                grab.stop()
++                answer(exchange, 200, grab.recordingState())
++            }
++            "get" -> {
++                val path = grab.recordingState()["path"] as? String
++                val file = path?.let { Path.of(it) }?.takeIf { Files.isRegularFile(it) }
++                if (file == null || grab.recordingState()["recording"] == true) {
++                    answer(exchange, 409, mapOf("error" to "no finished recording"))
++                } else {
++                    exchange.responseHeaders.add("Content-Type", "application/octet-stream")
++                    exchange.sendResponseHeaders(200, Files.size(file))
++                    Files.newInputStream(file).use { it.copyTo(exchange.responseBody) }
++                }
++            }
++            else -> answer(exchange, 200, grab.recordingState())
++        }
++        "log" -> {
++            // The newest logs\chairplay-*.log next to the app: its last `lines` lines (at most 5000), only those holding
++            // `grep` when given.
++            val dir = System.getProperty("jpackage.app-path")?.let { Path.of(it).parent } ?: Path.of("")
++            val newest = runCatching {
++                Files.list(dir.resolve("logs")).use { s -> s.filter { it.fileName.toString().endsWith(".log") }.toList() }
++            }.getOrDefault(emptyList()).maxByOrNull { Files.getLastModifiedTime(it).toMillis() }
++            if (newest == null) {
++                answer(exchange, 404, mapOf("error" to "no log"))
++                return true
++            }
++            val want = (query["lines"]?.toIntOrNull() ?: 300).coerceIn(1, 5000)
++            val grep = query["grep"]
++            val all = Files.readAllLines(newest, Charsets.UTF_8).let { l -> if (grep.isNullOrEmpty()) l else l.filter { grep in it } }
++            val bytes = (newest.fileName.toString() + "\n" + all.takeLast(want).joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
++            exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
++            exchange.sendResponseHeaders(200, bytes.size.toLong())
++            exchange.responseBody.write(bytes)
++        }
++        else -> return false
++    }
++    return true
++}
++
++private fun query(exchange: HttpExchange): Map<String, String> =
++    exchange.requestURI.rawQuery.orEmpty().split('&').filter { '=' in it }.associate {
++        URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8)
++    }
++
++private fun answer(exchange: HttpExchange, status: Int, body: Map<String, Any?>) {
++    val bytes = Json.write(body).toByteArray(Charsets.UTF_8)
++    exchange.responseHeaders.apply {
++        add("Content-Type", "application/json; charset=utf-8")
++        add("Cache-Control", "no-store")
++    }
++    exchange.sendResponseHeaders(status, bytes.size.toLong())
++    exchange.responseBody.write(bytes)
++}
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/ui/UiServer.kt b/src/main/kotlin/io/github/numberonebot/chairplay/ui/UiServer.kt
+index 0618b0d..3b57aa9 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/ui/UiServer.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/ui/UiServer.kt
+@@ -94,6 +94,7 @@ class UiServer(
+ 
+     private fun api(exchange: HttpExchange, route: String) {
+         val method = exchange.requestMethod
++        if (method == "GET" && grabRoute(exchange, route)) return
+         val posts = setOf("settings", "controls", "connect", "reconnect", "disconnect", "screen", "window", "control", "key", "keyboard-focus", "altscreen", "open", "window-size", "firewall-rule", "setup-check", "forget", "altscreen-frame", "demo", "volume", "windows-location", "gps-drive", "screenshot", "drive-mode", "check-updates", "open-in-browser", "gps-method", "gps-enabled", "usb-setup", "track", "support", "input/capture", "input/capture/cancel")
+         val gets = setOf("state", "settings", "passphrase", "controls", "folder-sizes", "events")
+         when {
+@@ -232,7 +233,7 @@ class UiServer(
+ 
+     companion object {
+         private const val INDEX = "index.html"
+-        private const val MAX_BODY = 64 * 1024
++        private const val MAX_BODY = 16 * 1024 * 1024
+         private const val KEEP_ALIVE_MILLIS = 15_000L
+         private const val CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+diff --git a/src/test/kotlin/io/github/numberonebot/chairplay/config/EditableSettingsTest.kt b/src/test/kotlin/io/github/numberonebot/chairplay/config/EditableSettingsTest.kt
+index e75e00d..66b3bfd 100644
+--- a/src/test/kotlin/io/github/numberonebot/chairplay/config/EditableSettingsTest.kt
++++ b/src/test/kotlin/io/github/numberonebot/chairplay/config/EditableSettingsTest.kt
+@@ -173,6 +173,7 @@ class EditableSettingsTest {
+         assertTrue("iphone.address" in errors("iphone.address" to "my phone"))
+         assertTrue(errors("iphone.address" to "").isEmpty())
+         assertTrue("iphone.join.seconds" in errors("iphone.join.seconds" to "0"))
++        assertTrue("iphone.join.seconds" in errors("iphone.join.seconds" to "2"))
+     }
+ 
+     // The settings' address in a browser: the server binds it as the app starts.
+diff --git a/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapFixture.kt b/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapFixture.kt
+index 19e3b13..fbba1db 100644
+--- a/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapFixture.kt
++++ b/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapFixture.kt
+@@ -63,6 +63,8 @@ abstract class WirelessBootstrapFixture {
+         onLink: (PhoneLink?) -> Unit = {},
+         /** Runs as each bring-up's network starts, with the folder of the settings file. */
+         onNetworkStart: (Path) -> Unit = {},
++        /** Bluetooth calls the iPhone leaves unanswered before it answers one. */
++        iphoneRefusals: Int = 0,
+     ) : Closeable {
+         val loopback: InetAddress = InetAddress.getByName("127.0.0.1")
+         val logs = CopyOnWriteArrayList<String>()
+@@ -91,9 +93,9 @@ abstract class WirelessBootstrapFixture {
+                     sessions.onDebugLog(message)
+                 }
+             }
+-            WirelessBootstrap(DesktopConfig(dir), sink, listener, tap) {
++            WirelessBootstrap(DesktopConfig(dir), sink, listener, tap, iphoneRetryMillis = 50L) {
+                 if (stacks.incrementAndGet() > 1) previousPortFree.set(bindable(loopback, previousPort.get()))
+-                FakeParts(info(listOf(loopback)), onNetworkStart = { onNetworkStart(dir) }) { config ->
++                FakeParts(info(listOf(loopback)), onNetworkStart = { onNetworkStart(dir) }, iphoneRefusals = iphoneRefusals) { config ->
+                     previousPort.set(config.port)
+                     advertisedPorts.add(config.port)
+                     advertised.add(config)
+@@ -192,8 +194,12 @@ abstract class WirelessBootstrapFixture {
+     internal class FakeParts(
+         private val info: WirelessHotspotInfo,
+         private val onNetworkStart: () -> Unit = {},
++        iphoneRefusals: Int = 0,
+         private val onAdvertise: (AirPlayConfig) -> Unit,
+     ) : WirelessParts {
++        private val refusals = AtomicInteger(iphoneRefusals)
++        /** Each Bluetooth call to the iPhone, answered or not. */
++        val iphoneCalls = AtomicInteger()
+         val link = SilentStream()
+         val tunnelHandler = AtomicReference<((BlockingDuplexByteStream) -> Boolean)?>()
+         val readyRuns = AtomicInteger()
+@@ -228,7 +234,11 @@ abstract class WirelessBootstrapFixture {
+             return Closeable {}
+         }
+ 
+-        override fun connectIphone(): BlockingDuplexByteStream = link
++        override fun connectIphone(): BlockingDuplexByteStream {
++            iphoneCalls.incrementAndGet()
++            if (refusals.getAndDecrement() > 0) throw IOException("RFCOMM connect failed: WSA 10060")
++            return link
++        }
+ 
+         override fun control(
+             session: Iap2Session,
+diff --git a/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapTest.kt b/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapTest.kt
+index b2a454b..51130ca 100644
+--- a/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapTest.kt
++++ b/src/test/kotlin/io/github/numberonebot/chairplay/session/WirelessBootstrapTest.kt
+@@ -1,5 +1,6 @@
+ package io.github.numberonebot.chairplay.session
+ 
++import io.github.numberonebot.chairplay.phone.LinkStatus
+ import com.shilapi.xcertplay.airplay.BplistCodec
+ import io.github.numberonebot.chairplay.carplay.CarPlayMediaSink
+ import io.github.numberonebot.chairplay.media.AudioRenderer
+@@ -34,6 +35,19 @@ class WirelessBootstrapTest : WirelessBootstrapFixture() {
+         }
+     }
+ 
++    // The iPhone leaves the first Bluetooth calls unanswered after a session ends: it is called again within the same
++    // bring-up, the Wi-Fi kept up, and no failure is shown.
++    @Test(timeout = 30_000)
++    fun `an iPhone that does not answer at first is called again without a new bring-up`() {
++        Harness(iphoneRefusals = 2).use { harness ->
++            val parts = harness.parts.take()
++            assertEquals(5 * 60_000L, parts.bootstrapTimeout.poll(10, TimeUnit.SECONDS))
++            assertEquals(3, parts.iphoneCalls.get())
++            assertEquals(1, harness.stacks.get())
++            assertTrue("no failure shown", harness.statuses.none { it is LinkStatus.Failed })
++        }
++    }
++
+     @Test(timeout = 30_000)
+     fun `ending an inactive session does not restart`() {
+         Harness().use { harness ->

@@ -1,0 +1,139 @@
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDisplay.kt b/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDisplay.kt
+index 5b043af..1d79718 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDisplay.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDisplay.kt
+@@ -44,6 +44,14 @@ fun ScreenSpec.toAirPlay(): AirPlayDisplayConfig {
+         Dock.BOTTOM -> AirPlayInfoPlist.DOCK_EDGE_BOTTOM
+     }
+     val safeArea = safe.toAirPlay()
++    val viewArea = view.toAirPlay()
++    val viewW = width - view.left - view.right
++    val viewH = height - view.top - view.bottom
++    val viewAreas = when {
++        edge != null -> listOf(AirPlayViewArea(viewW, viewH, originX = view.left, originY = view.top, dockEdge = edge))
++        viewArea != null -> listOf(AirPlayViewArea(viewW, viewH, originX = view.left, originY = view.top))
++        else -> null
++    }
+     return AirPlayDisplayConfig(
+         widthPixels = width,
+         heightPixels = height,
+@@ -52,7 +60,7 @@ fun ScreenSpec.toAirPlay(): AirPlayDisplayConfig {
+         fps = fps,
+         features = features,
+         primaryInputDevice = input,
+-        viewAreas = edge?.let { listOf(AirPlayViewArea(width, height, dockEdge = it)) },
++        viewAreas = viewAreas,
+         safeArea = safeArea,
+         safeAreaDrawOutside = drawOutsideSafe,
+         mainDisplayCornerMasks = if (roundedCorners) null else true,
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/DisplaySettings.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/DisplaySettings.kt
+index 5507701..ee654c1 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/DisplaySettings.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/DisplaySettings.kt
+@@ -69,6 +69,21 @@ internal class DisplaySettings(settings: Properties, game: CarDisplay? = null) {
+     )
+     private val dock: Dock = game?.dock ?: setDock
+ 
++    /** Pixels at each edge excluded from the CarPlay view area; all zero uses the whole frame. */
++    private val view: Insets = Insets(
++        top = settings.nonNegativeSetting("display.view.top"),
++        bottom = settings.nonNegativeSetting("display.view.bottom"),
++        left = settings.nonNegativeSetting("display.view.left"),
++        right = settings.nonNegativeSetting("display.view.right"),
++    ).also { insets ->
++        require(insets.left + insets.right < width) {
++            "display.view.left and display.view.right leave no width on a $width-pixel screen"
++        }
++        require(insets.top + insets.bottom < height) {
++            "display.view.top and display.view.bottom leave no height on a $height-pixel screen"
++        }
++    }
++
+     /** Pixels at each edge CarPlay keeps its controls out of; all zero declares none, as before. */
+     private val safe: Insets = Insets(
+         top = settings.nonNegativeSetting("display.safe.top"),
+@@ -115,7 +130,7 @@ internal class DisplaySettings(settings: Properties, game: CarDisplay? = null) {
+             CarDisplay(width, height, physicalMm.first, rightHandDrive, dock)
+ 
+     /** The main screen as the iPhone is told of it. */
+-    val screen = ScreenSpec(width, height, fps, physicalMm, safe, roundedCorners, dock, touch, safeAreaDrawOutside)
++    val screen = ScreenSpec(width, height, fps, physicalMm, safe, roundedCorners, dock, touch, safeAreaDrawOutside, view)
+ 
+     /** What the iPhone is told about its screen, for the start-up log. */
+     fun summary(): String {
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
+index d70661f..4c227ac 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/EditableSettings.kt
+@@ -76,6 +76,10 @@ object EditableSettings {
+         "bridge.telemetry" to switch(Applies.NOW),
+         "display.corners" to choice("rounded", "square", applies = Applies.RECONNECT),
+         "display.touch" to choice("swipe", "tap", "none", applies = Applies.RECONNECT),
++        "display.view.top" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
++        "display.view.bottom" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
++        "display.view.left" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
++        "display.view.right" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
+         "display.safe.top" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
+         "display.safe.bottom" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
+         "display.safe.left" to Setting(Applies.RECONNECT, check = ::checkNonNegative),
+@@ -183,29 +187,30 @@ object EditableSettings {
+             val passphrase = changes["wifi.passphrase"] ?: current["wifi.passphrase"].orEmpty()
+             checkPassphrase(passphrase, security)?.let { errors["wifi.passphrase"] = it }
+         }
+-        for (screen in listOf("display", "altscreen")) checkSafeArea(screen, changes, current, errors)
++        for (screen in listOf("display", "altscreen")) checkInsets(screen, "safe", changes, current, errors)
++        checkInsets("display", "view", changes, current, errors)
+         checkViewParts(changes, current, errors)
+         return errors
+     }
+ 
+     /**
+-     * A safe area must leave some of [screen]'s picture, as [DesktopConfig] requires: the two sides of each axis
++     * Insets must leave some of [screen]'s picture, as [DesktopConfig] requires: the two sides of each axis
+      * together less than the size, both taken as they will be after [changes]. The error goes on a side that changed.
+      */
+-    private fun checkSafeArea(screen: String, changes: Map<String, String>, current: Map<String, String>, errors: MutableMap<String, String>) {
++    private fun checkInsets(screen: String, area: String, changes: Map<String, String>, current: Map<String, String>, errors: MutableMap<String, String>) {
+         fun value(key: String) = (changes[key] ?: current[key])?.trim()?.ifEmpty { null }
+         for ((first, second, size, axis) in listOf(
+             listOf("left", "right", "width", "left and right"),
+             listOf("top", "bottom", "height", "top and bottom"),
+         )) {
+-            val keys = listOf("$screen.safe.$first", "$screen.safe.$second", "$screen.$size")
++            val keys = listOf("$screen.$area.$first", "$screen.$area.$second", "$screen.$size")
+             if (keys.none { it in changes } || keys.any { it in errors }) continue
+             val a = value(keys[0])?.toIntOrNull() ?: 0
+             val b = value(keys[1])?.toIntOrNull() ?: 0
+             val total = value(keys[2])?.toIntOrNull() ?: continue
+             if (a + b >= total) {
+                 val key = keys.take(2).firstOrNull { it in changes } ?: keys[0]
+-                errors[key] = "The $axis safe areas together must be less than the $size ($total px)"
++                errors[key] = "The $axis $area areas together must be less than the $size ($total px)"
+             }
+         }
+     }
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt b/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
+index 16a8a29..02b32ef 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/config/SettingsTemplate.kt
+@@ -199,6 +199,10 @@ private val SETTING_BLOCKS = listOf(
+     SettingBlock("'system' (follow the system theme), 'light', 'dark', or 'phone' (the iPhone decides).", "display.theme" to "system"),
+     SettingBlock("'true' puts CarPlay's dock and controls on the right, 'false' on the left.", "display.right.hand.drive" to "false"),
+     SettingBlock("Where the dock goes: 'auto' (the iPhone decides), 'driver' (the driver's side) or 'bottom'.", "display.dock" to "auto"),
++    SettingBlock(
++        "Pixels at each edge excluded from the CarPlay view area; all zero uses the whole frame.",
++        "display.view.top" to "0", "display.view.bottom" to "0", "display.view.left" to "0", "display.view.right" to "0",
++    ),
+     SettingBlock(
+         "Pixels at each edge CarPlay keeps its controls out of, and whether it may still draw there ('true' or 'false').",
+         "display.safe.top" to "0", "display.safe.bottom" to "0", "display.safe.left" to "0", "display.safe.right" to "0",
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/phone/ScreenSpec.kt b/src/main/kotlin/io/github/numberonebot/chairplay/phone/ScreenSpec.kt
+index 6e734ad..7a569c7 100644
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/phone/ScreenSpec.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/phone/ScreenSpec.kt
+@@ -31,4 +31,5 @@ data class ScreenSpec(
+     val dock: Dock,
+     val touch: TouchMode,
+     val drawOutsideSafe: Boolean,
++    val view: Insets = Insets(),
+ )
