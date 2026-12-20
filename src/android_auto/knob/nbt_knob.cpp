@@ -828,6 +828,7 @@ unsigned g_btReqSel = 0;
 bool g_btReqOff = false;              // the request turns Audio off (not on)
 unsigned g_btOffSel = 0, g_btOnSel = 0;   // the phone's own selection, to go back to (0 = not known: g_btSelOn)
 std::vector<uint8_t> g_btList;        // under g_btMx: 204C's last device list (C10)
+const char* const kBtList = "/fs/ram3/nbt-bt-list";   // ... as it came, for nbt_carplay (cp.h, BT_LIST)
 int g_btFails = 0;
 long long g_btSentMs = 0, g_btNextMs = 0;
 // BTDConnectAs (C11) / BTDDisconnectAs (C12), "Maintain Bluetooth" unticked only (see above): one request at a time,
@@ -989,9 +990,10 @@ void onBtUnit(const nbt::most::View& m, void*) {
     if (m.fkt == 0xC10 && (m.op == 0xC || m.op == 0xD) && m.len >= 8) {   // the device list, to whoever asked
         if (g_btList.size() != m.len || memcmp(&g_btList[0], m.data, m.len)) {
             g_btList.assign(m.data, m.data + m.len);
+            if (FILE* f = fopen(kBtList, "wb")) { fwrite(m.data, 1, m.len, f); fclose(f); }   // cp_iap2.c: whose iPhone
             printf("[BT] device list (C10 op %X): %u bytes:", m.op, (unsigned)m.len);
-            for (size_t i = 0; i < m.len && i < 48; ++i) printf(" %02x", m.data[i]);
-            printf("%s\n", m.len > 48 ? " ..." : "");
+            for (size_t i = 0; i < m.len && i < 160; ++i) printf(" %02x", m.data[i]);
+            printf("%s\n", m.len > 160 ? " ..." : "");
         }
     }
     if (m.fkt == 0xC13 && m.len >= 2 && (m.op == 0xD || m.op == 0x9 || m.op == 0xF)) {
@@ -1377,6 +1379,11 @@ void btWaitIfNeeded() {
         return;
     }
     const long long now = nowMs();
+    if (g_btEnsureTelOnly) {   // nbt_carplay waits again: that iAP channel was another iPhone's (cp_iap2.c, bt_phone)
+        printf("[BT] nbt_carplay waits again for the iPhone on the car's Bluetooth: the rounds, not the telephone's look\n");
+        g_btEnsureAt = 0;
+        g_btEnsureTelOnly = false;
+    }
     const bool busy = btWaitBusy();
     if (btstart::shouldReclaimIap(now, g_btReclaimNext, g_btReclaimTries, busy,
                                   !g_btCdWant && !g_btOn && !g_btOff && !g_btEnsureAt)) {
