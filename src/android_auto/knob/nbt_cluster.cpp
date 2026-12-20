@@ -2218,6 +2218,28 @@ int main(int argc, char** argv) {
                 next = t + (g_demo.mode ? 100 : 2000);
             }
         }
+        {   // day / night or the drive mode changed: the KOMBI keeps each part in the colour it had when its setter came
+            // (16E6 0x8012AD78 re-colours nothing while the HUD has the navigation), so a part drawn before the change
+            // stayed orange and one set after it came out white (owner 2026-12-21, Sport): everything drawn again,
+            // with fresh setters, as BMW's own head unit recreates its views then
+            static long long next = 0;
+            static std::string last;
+            if (t >= next) {
+                next = t + 1000;
+                std::string now;
+                static const char* const kFiles[] = {"/fs/ram3/nbt-aa-headlights", "/fs/ram3/nbt-aa-drivemode"};
+                for (int i = 0; i < 2; ++i) {
+                    char b[160] = "";
+                    if (FILE* fp = fopen(kFiles[i], "r")) { size_t k = fread(b, 1, sizeof(b) - 1, fp); b[k] = 0; fclose(fp); }
+                    now += b; now += '|';
+                }
+                if (!last.empty() && now != last && shown && !g_6wa) {
+                    printf("%9.3f [cluster] day / night or drive mode changed: everything drawn again\n", t / 1000.0);
+                    shown = false;
+                }
+                last = now;
+            }
+        }
         const bool liveDemo = !demo && g_demo.mode != 0;
         if (liveDemo && g_demo.mode == 3) {   // the colour test: guiding, without a manoeuvre, distance or street
             n = Nav(); haveNav = true; n.mtime = (long)time(0);
