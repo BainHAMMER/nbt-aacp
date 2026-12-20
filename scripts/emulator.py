@@ -168,7 +168,7 @@ def prepare_modules():
         folder = ROOT / path
         if not (folder / ".git").exists():
             print("module %s: checking out" % path)
-            git("submodule", "update", "--init", path)
+            git("submodule", "update", "--init", "--recursive", path)
         for patch in sorted((ROOT / patches).glob("*.patch")):
             if git("-C", str(folder), "apply", "--reverse", "--check", str(patch), check=False, quiet=True).returncode == 0:
                 continue
@@ -181,6 +181,62 @@ def prepare_modules():
         print("module %s: fetching its image (Git LFS)" % MODULES[0][0])
         if git("-C", str(EMULATOR), "lfs", "pull", check=False).returncode != 0:
             raise SystemExit("emulator: %s is a Git LFS pointer and git lfs pull failed (Git LFS installed?)" % image)
+
+
+CHAIRPLAY = ROOT / MODULES[1][0]
+CHAIRPLAY_PORT = 7529                      # its ui.port's default, where overlay_host.c asks
+# ChairPlay as the car's screens: CarPlay 1280x480 at 30 fps (nbt_carplay's main screen) and the AltScreen as
+# cp_alt.c declares it (1280x200, the turn card: Waze's card for the cluster)
+CHAIRPLAY_SETTINGS = {"display.width": "1280", "display.height": "480", "display.fps": "30",
+                      "altscreen.enabled": "true", "altscreen.width": "1280", "altscreen.height": "200",
+                      "altscreen.content": "card"}
+
+
+def chairplay_api(route, body=None):
+    """ChairPlay's answer to GET (body None) or POST /api/<route>, None when nothing answers on its port."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (CHAIRPLAY_PORT, route), data=data,
+                                     headers={"Content-Type": "application/json"} if data else {})
+    try:
+        with urllib.request.urlopen(request, timeout=3) as answer:
+            return json.loads(answer.read() or b"{}")
+    except (OSError, ValueError):
+        return None
+
+
+def chairplay(folder):
+    """ChairPlay for the emulator's CarPlay session (overlay_host.c): built from modules/ChairPlay (gradlew installDist;
+    JDK 17), its settings folder folder/ with CHAIRPLAY_SETTINGS, started unless one already answers on its port (that
+    one gets CHAIRPLAY_SETTINGS through its API). Its own setup (MFi files in offline-mfi/, the iPhone's pairing) is
+    kept in folder/ from start to start."""
+    if chairplay_api("state") is not None:
+        answer = chairplay_api("settings", {"changes": CHAIRPLAY_SETTINGS})
+        print("chairplay: already running on port %d, its settings set (%s); a changed screen size applies from the "
+              "next connection" % (CHAIRPLAY_PORT, "done" if answer is not None else "refused"))
+        return
+    env = dict(os.environ)
+    jdk = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Java" / "jdk-17"
+    if not env.get("JAVA_HOME") and jdk.is_dir():
+        env["JAVA_HOME"] = str(jdk)
+    started = time.monotonic()
+    print("chairplay: building (gradlew installDist; the first build takes minutes and the network)")
+    result = subprocess.run([str(CHAIRPLAY / "gradlew.bat"), "installDist", "--console=plain", "-q"], cwd=str(CHAIRPLAY),
+                            env=env)
+    if result.returncode != 0:
+        print("chairplay: the build failed: the emulator starts without it")
+        return
+    print("chairplay: built (%d s)" % (time.monotonic() - started))
+    folder.mkdir(parents=True, exist_ok=True)
+    settings = folder / "settings.properties"
+    lines = settings.read_text(encoding="utf-8").splitlines() if settings.is_file() else []
+    lines = [l for l in lines if l.split("=", 1)[0].strip() not in CHAIRPLAY_SETTINGS]
+    settings.write_text("\n".join(lines + ["%s=%s" % kv for kv in CHAIRPLAY_SETTINGS.items()]) + "\n", encoding="utf-8")
+    launcher = CHAIRPLAY / "build/install/chairplay/bin/chairplay.bat"
+    subprocess.Popen(["cmd", "/c", str(launcher), "run"], cwd=str(folder), env=env, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    print("chairplay: started, its settings and setup in %s%s" % (
+        folder, "" if (folder / "offline-mfi").is_dir() else " (no offline-mfi/ there yet: its start screen asks)"))
 
 
 def check(emulator):
@@ -634,6 +690,8 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None):
             print("emulator: no overlay (%s): no stability notice on screen" % error)
     elif overlay:
         print("emulator: nbt_notice did not build: no stability notice on screen")
+    if EMULATED_PHONE == "carplay":
+        chairplay(folder / "chairplay")
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
     start(emulator, image, renderer, ncd)
