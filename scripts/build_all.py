@@ -205,6 +205,9 @@ def main():
     parser.add_argument("--emulator", type=Path, nargs="?", const=emulator.EMULATOR,
                         help="then start the BMW NBT Emulator with the plugin, to test the menus (scripts/emulator.py): "
                              "the submodule modules/BMW-NBT-Emulator (checked out and patched as needed), or this folder")
+    parser.add_argument("--coding", nargs="+", metavar="NAME=VALUE",
+                        help="--emulator: change these coding parameters for the run (HmiMain3D's names, e.g. "
+                             "CARSHARING=1 REMOTE_HMI=0 TERMINAL_UI_PORT=sia); the emulator's own NCD is not changed")
     parser.add_argument("--phone", choices=emulator.PHONES,
                         help="--emulator: the phone session it plays (default carplay; none = no phone connected)")
     args = parser.parse_args()
@@ -214,6 +217,8 @@ def main():
         raise SystemExit("the private files folder is called local now (it was .local): ren .local local")
     if not local_setup.checklist():
         raise SystemExit("missing files in local (above): nothing built")
+    if args.coding and not args.emulator:
+        raise SystemExit("--coding: only with --emulator")
     if args.emulator:
         local_setup.use_mingit()
         if args.emulator.resolve() == emulator.EMULATOR.resolve():
@@ -235,7 +240,7 @@ def main():
         install_on_car(*car, force=args.force, dry_run=args.dry_run, slot=args.slot)
     if args.emulator:
         emulator.deploy(args.emulator, ROOT / "installer/payload", local_setup.LOCAL / "emulator",
-                        phone=args.phone)
+                        phone=args.phone, coding=args.coding)
     print("done in", build_qnx.duration(time.monotonic() - started))
     return 0
 

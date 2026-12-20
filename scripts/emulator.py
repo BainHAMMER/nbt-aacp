@@ -480,8 +480,14 @@ def build_image(emulator, payload, folder, knob=None, extra=None, guest=None, li
 VIEWER = """
 import sys
 from pathlib import Path
-runner, image, renderer, ours = sys.argv[1:5]
+runner, image, renderer, ours, ncd = sys.argv[1:6]
 sys.path[0:0] = [runner, str(Path(runner).parent / "native-controls"), ours]
+if ncd:   # --coding: the viewer's coding step (tools/apply_coding.py) takes our NCD in place of coding/*.ncd
+    root = Path(runner).parents[2]
+    sys.path[0:0] = [str(root / "tools"), str(root / "work/startup-analysis")]
+    import apply_coding
+    coded = apply_coding.coded_ifs
+    apply_coding.coded_ifs = lambda source, ncd_=None, on_rebuild=None: coded(source, ncd=Path(ncd), on_rebuild=on_rebuild)
 import viewer
 import ccs_controller
 ccs_controller.install()
@@ -499,9 +505,69 @@ def running(emulator):
     return bool(current()[0])
 
 
-def start(emulator, image, renderer=None):
+# the emulator's coding table, recovered from HmiMain3D: per parameter its block, byte, mask and named values
+CODING_SCHEMA = "work/graphics-port/syset-native/hmi_native_coding_schema.json"
+
+
+def write_coding(emulator, changes, out):
+    """A copy of the emulator's NCD (coding/*.ncd, Motorola S-records) with changes ["NAME=VALUE", ...] applied, into
+    out: VALUE a number or one of the parameter's names in the table (aktiv / nicht_aktiv / sia / restricted / ...,
+    also on / off). Only HmiMain3D sees this coding: the emulator runs no Connectivity."""
+    records = json.loads((emulator / CODING_SCHEMA).read_text(encoding="utf-8"))["records"]
+    sys.path.insert(0, str(emulator / "work/startup-analysis"))
+    from startup_screen import NCD
+    lines = Path(NCD).read_text(encoding="ascii").splitlines()
+    widths = {"1": 2, "2": 3, "3": 4}
+    for change in changes:
+        name, _, text = change.partition("=")
+        name, text = name.strip(), text.strip()
+        rows = [r for r in records if r["parameter"] == name]
+        if not rows or not text:
+            raise SystemExit("--coding %s: no such coding parameter in HmiMain3D's table (NAME=VALUE)" % change)
+        row = rows[0]
+        if row["first_byte"] != row["last_byte"]:
+            raise SystemExit("--coding %s: a parameter of several bytes, not supported" % name)
+        names = {}
+        for r in rows:
+            suffix = r["feature_name"][len("va_" + name):].lstrip("_").lower() or "aktiv"
+            names[suffix] = r["compare_value"]
+        names.setdefault("on", names.get("aktiv"))
+        names.setdefault("off", names.get("nicht_aktiv"))
+        try:
+            value = int(text, 0)
+        except ValueError:
+            value = names.get(text.lower())
+        mask = row["mask"]
+        shift = (mask & -mask).bit_length() - 1
+        if value is None or value < 0 or value > mask >> shift:
+            raise SystemExit("--coding %s: the value is one of %s or 0..%d" % (change, sorted(k for k in names if names[k] is not None), mask >> shift))
+        address = (int(row["block_id"], 16) << 8) + row["first_byte"]
+        for i, line in enumerate(lines):
+            if len(line) < 4 or line[0] != "S" or line[1] not in widths:
+                continue
+            raw = bytearray.fromhex(line[2:])
+            width = widths[line[1]]
+            start = int.from_bytes(raw[1:1 + width], "big")
+            at = address - start
+            if 0 <= at < len(raw) - width - 2:
+                old = raw[1 + width + at]
+                new = (old & ~mask & 0xFF) | (value << shift)
+                raw[1 + width + at] = new
+                raw[-1] = 0xFF - (sum(raw[:-1]) & 0xFF)
+                lines[i] = line[:2] + raw.hex().upper()
+                print("coding: %s %d -> %d (block %s byte %d)" % (name, (old & mask) >> shift, value, row["block_id"],
+                                                                   row["first_byte"]))
+                break
+        else:
+            raise SystemExit("--coding %s: its byte is not in %s" % (name, NCD))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\r\n".join(lines) + "\r\n", encoding="ascii", newline="")
+    return out
+
+
+def start(emulator, image, renderer=None, ncd=None):
     """Start the emulator's viewer on image (in the background: build_all.py ends, the window stays), with renderer
-    in place of its own if given."""
+    in place of its own if given, and the coding of ncd (write_coding) in place of its own if given."""
     runner = emulator / RUNNER
     sys.path.insert(0, str(runner))
     from webui import viewer_python
@@ -509,11 +575,12 @@ def start(emulator, image, renderer=None):
     pythonw = python.with_name("pythonw.exe")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     subprocess.Popen([str(pythonw if pythonw.is_file() else python), "-c", VIEWER, str(runner), str(image),
-                      str(renderer) if renderer else "", str(ROOT / "scripts/emulator")],
+                      str(renderer) if renderer else "", str(ROOT / "scripts/emulator"), str(ncd) if ncd else ""],
                      cwd=str(emulator), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, creationflags=flags)
     print("emulator started with", image)
-    print("  no menu entry (CarSharing): our page opens by itself with the emulated phone, or with a long BACK")
+    print("  menu entry only with CARSHARING coded (--coding CARSHARING=1): else our page opens by itself with the")
+    print("  emulated phone, or with a long BACK")
     print("  its log: %s (newest run-*), the plugin's lines as it writes them"
           % (runner / "runs" / "run-*" / "serial_com1.log"))
 
@@ -521,10 +588,11 @@ def start(emulator, image, renderer=None):
 PHONES = ("carplay", "android", "none")
 
 
-def deploy(emulator, payload, folder, phone=None, overlay=True):
+def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None):
     """Build the image with the plugin from the payload (installer/payload) into folder/ and start the emulator on it;
     with nbt_knob and the emulated session when nbt_knob builds; phone: the session it plays (PHONES, default
-    EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder)."""
+    EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder); coding:
+    ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding)."""
     global EMULATED_PHONE
     if phone:
         EMULATED_PHONE = phone
@@ -532,6 +600,7 @@ def deploy(emulator, payload, folder, phone=None, overlay=True):
     check(emulator)
     if running(emulator):
         raise SystemExit("emulator: it is running, close its window first (then run again)")
+    ncd = write_coding(emulator, coding, folder / "coding.ncd") if coding else None
     started = time.monotonic()
     knob, extra = None, {}
     try:
@@ -562,7 +631,7 @@ def deploy(emulator, payload, folder, phone=None, overlay=True):
         print("emulator: nbt_notice did not build: no stability notice on screen")
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
-    start(emulator, image, renderer)
+    start(emulator, image, renderer, ncd)
 
 
 if __name__ == "__main__":

@@ -222,6 +222,13 @@ It checks the submodules out the first time, fetches the emulator's image (Git L
 not applied yet; `.gitmodules` has `ignore = dirty`, so the patched modules do not show as changed. `--emulator
 <folder>` uses another emulator folder as it is. It works together with `--install`.
 
+`--coding NAME=VALUE ...` changes iDrive's coding for that run, with HmiMain3D's parameter names and values (the
+emulator's table `work/graphics-port/syset-native/hmi_native_coding_schema.json`), e.g. the menu entry with
+`--coding CARSHARING=1`, or `--coding REMOTE_HMI=off A4A_REMOTE_APPS=0`. A value is a number or one of the
+parameter's names (`aktiv`, `nicht_aktiv`, `restricted`, `sia`, ..., also `on` / `off`). A copy of the emulator's NCD
+with them goes to `local\emulator\coding.ncd`, and its coding step uses it. Only iDrive sees this coding: the
+emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
+
 - Git LFS must be installed (the image is otherwise a 134-byte pointer). Close the emulator before building: a running
   emulator stops the deploy.
 - Only the plugin goes in: the emulator has no USB, no network and no car, so the service programs are not included
