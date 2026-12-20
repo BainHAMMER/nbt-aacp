@@ -530,10 +530,11 @@ static void carplay_start(struct link* l)
 
 /* Car 2026-12-17, 4 of 4 sessions: an iPhone that joined our Wi-Fi only after CarPlayStartSession never opened port 7000, also
  * not when it was sent again in the same iAP2 session; one that was on the Wi-Fi already connected. So: 2 s after it is heard
- * there, and without that after 15 s all the same */
-int iap2_bt_start_now(long long now, long long held_at, long long heard_at)
+ * there, and without that after 15 s all the same. One with its address from before it asked (it stayed on our Wi-Fi after
+ * the session before) at once when heard (car 2026-12-18, f10test33: 2.1 s of each restart spent here) */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at, long long lease_at)
 {
-    return held_at && ((heard_at && now - heard_at >= 2000) || now - held_at >= 15000);
+    return held_at && ((heard_at && (now - heard_at >= 2000 || (lease_at && lease_at < held_at))) || now - held_at >= 15000);
 }
 
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
@@ -1552,7 +1553,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
                 l->start_asked_at = now;
                 wifi_link_ask();
             }
-            if (iap2_bt_start_now(now, l->start_held_at, l->start_heard_at)) {
+            if (iap2_bt_start_now(now, l->start_held_at, l->start_heard_at, wifi_link_lease_ms())) {
                 if (!l->start_heard_at)
                     say("%s: the iPhone is not on our Wi-Fi after 15 s: CarPlayStartSession all the same", l->name);
                 mdns_reannounce();

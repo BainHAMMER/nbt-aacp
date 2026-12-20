@@ -164,8 +164,8 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode);
 int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent, long long lease_ms, int sent_count,
                         int airplay_up);
 /* local wireless: CarPlayStartSession held back since held_at (the iPhone's 4300) until the iPhone is on our Wi-Fi: 1 = send
- * it now. heard_at: when its address was first heard after held_at (0: not yet) */
-int iap2_bt_start_now(long long now, long long held_at, long long heard_at);
+ * it now. heard_at: when its address was first heard after held_at (0: not yet); lease_at: its DHCP lease (0: none) */
+int iap2_bt_start_now(long long now, long long held_at, long long heard_at, long long lease_at);
 int usb_gone(void);                                              /* cp_usb.c: the iPhone was unplugged */
 
 /* ---- cp_airplay.c ---- */
