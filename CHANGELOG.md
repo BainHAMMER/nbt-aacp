@@ -56,11 +56,20 @@ switched on.
 - Streets fill the line: the word that does not fit is cut with a point ("Str. Iuliu Hatieg." in a 6WA's 18
   characters, was "Str. Iuliu"); symbols the cluster shows as "?" (Waze's " • " between two streets, » and arrows)
   are left out and the words after them kept; the AltScreen's reader writes no "?" for a glyph it does not know: host.
-- Roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near (from 320 m)
+- Plain 6WA, roundabouts: far away BMW's arrow with the small roundabout on top and the exit number beside it; near (from 320 m)
   our own roundabout, BMW's small one drawn large (three arcs with arrowheads), the exit number in its middle. Straight
   on near: BMW's near view's arrow alone, no longer the same picture as far away. Their lanes are BMW's lane row like everywhere else (our own row showed beside our earlier ring): host.
-- The destination: a chequered flag, as Waze shows it, instead of BMW's arrow to a dot, 20 px nearer the middle; on
-  the right, mirrored: host.
+- BMW's own drawing is the default again: a plain turn keeps BMW's far arrow from 320 m (no big turn arrow) and a
+  destination BMW's own arrival view (no chequered flag), on every car. With BMW's files the 6WB and its HUD get the
+  same messages as the 12-17 build that was driven (28 of 28 simulator runs, street text aside): simulated. The filled
+  blob at sharp turns on a 6WA (discussion 102) came from the big arrow.
+- Features > "Own navigation arrows instead of BMW's *": the plug-in's own arrows, as without BMW's files: host.
+- 6WB: after an icon we do not know (Waze's flag), the next turn showed BMW's small symbol without its arrow: fixed,
+  simulated.
+- 6WB and its HUD in Sport or at night: some parts orange, some white. Our own arrow and lanes now use BMW's arrow
+  colour and our lines get their own colour; and the cluster keeps the colour a part had when it was drawn, so
+  everything is drawn again when day / night or the drive mode changes: simulated. Whether the head unit tells the
+  plug-in the drive mode is not known yet (`/fs/ram3/nbt-aa-drivemode` shows it).
 - The speed sign is drawn last, over everything, with a 3.5 px black outline, the alert first (under the sign's edge
   where they meet, as BMW's own signs); sharp turns' near views at 95 %: host.
 - The lane row in a plain 6WA's wide area ends at x 196, where BMW's bar starts; 7 or 8 lanes made smaller to fit: host.
@@ -131,8 +140,6 @@ switched on.
   road sign (white, a red ring, black digits). BMW's lines and circles go as filled shapes (a 6WA draws no lines:
   roundabouts showed only their white parts). Areas of the cluster left on by others are switched off at each
   start of the guidance (they lay over the sign as dark strips): car (one 6WA).
-- A plain turn shows BMW's turn arrow big from 320 m, as roundabouts, forks and exits show their big symbol
-  (BMW's big view has no turn picture: it shows a map of the junction there): car (6WA).
 - Waze's speed limit off the CarPlay picture: its narrow digits (90 read as 10 or 80 before), the 5 km/h sign,
   CarPlay at 800x480; a new limit only after two reads that agree: host (252 signs drawn from 9 fonts it has no
   pattern of: 206 right, 2 wrong, 44 not read; before 158, 56 and 38).
@@ -201,9 +208,16 @@ switched on.
   back from the park display or the side view: host (third fix: the page under the picture has no text while a
   session runs; the first two came too late in a car).
 - The side view and night vision take CarPlay's picture off as they open, like the park display: host.
+- BACK in R: CarPlay's picture comes back at once (a car log showed the page blank for 57 s, keys dropped, till the
+  gear left R), and the old picture shows about 170 ms less on a return: host.
+- Opening the park display twice no longer loses the way back to our page (pawel20let-jpg, discussion 151): host.
 
 **Connection and start**
 
+- Wireless: a friend's iPhone on the car's Bluetooth no longer takes the Wi-Fi and CarPlay from the driver's
+  (both kept failing, every 45 s); it waits while the car is asked for the driver's phone, and a phone picked in
+  iDrive no longer becomes the CarPlay phone: host.
+- Wireless: an iPhone still on our Wi-Fi from the session before starts again at once (2.1 s sooner): host.
 - Apple Maps' guidance into the cluster over wireless CarPlay: car. Its request is logged and asked again when
   nothing comes for 15 s.
 - CarPlay starts sooner after the car wakes (its USB part runs while iDrive starts, no 3 s waits on a fresh
@@ -229,6 +243,8 @@ switched on.
 - Save logs also takes `wifi.log`, `iapgate.log`, the watchdog report and the newest freeze snapshots, and its ZIP
   appears under its name only when it is complete.
 - The current offered to the iPhone and its power updates are in the log; times on the cluster's arrow lines.
+- Wireless: the log says how the iPhone ended a session (how long since its last message, what it left unanswered),
+  and the 30 s line counts the iPhone's frames, the ones that never came and the other traffic on the channel.
 
 **For people who build it**
 
@@ -236,6 +252,30 @@ switched on.
 - `make_payload.py` makes a package without local wireless when `local/wifi/` has no firmware, instead of stopping.
 
 ### The changes one by one, newest first
+
+- **BMW's own drawing the default again, own arrows as a setting (simulated):** `gv::bigTurn` and the chequered flag
+  are taken out on every car (`viewOf` keeps the far view for a plain turn, `ownShape` is only an unknown icon), so
+  with BMW's files the 6WB and its HUD send what the driven 12-17 build sent. The plain 6WA keeps its own near ring,
+  straight-on arrow and lane row (its whole-field layout has no BMW trace). After an unknown icon the 6WB's far branch
+  redraws BMW's arrow (`drawn == -1`). Features > "Own navigation arrows instead of BMW's *" (`nav-own-arrows`)
+  leaves BMW's shapes unread.
+- **One colour in Sport and at night on the 6WB (simulated):** the KOMBI (16E6 007.000.001) gives a fill its 21B
+  colour and a line its 218 colour, each resolved in the current mode when the setter comes; our arrow and lanes used
+  index 02, not BMW's 04, and our lines had no 218. Now 04 and a 218 after each colour. A setter went only on a change,
+  so parts drawn before a day / night or drive mode change kept the old colour: on a change of
+  `/fs/ram3/nbt-aa-headlights` or `/fs/ram3/nbt-aa-drivemode` (CDS `driving.mode`, logged) the 6WB's navigation is
+  drawn again with fresh setters. Tests `regress/cluster_colours`, `regress/mode_redraw`.
+- **Reverse and the park display (host):** `pdc_state.hpp` no longer keeps the picture off while the gear is R after
+  BACK; nbt_carplay looks for our page at every message while paused instead of every 200 ms; a park display opened
+  again keeps the saved return (pawel20let-jpg's preserveParkReturn, discussion 151). The emulator has no gear, PDC
+  or camera: not driven.
+- **A friend's iPhone on the car's Bluetooth (host):** the iPhone's iAP2 4e0e names its Bluetooth address; one that is
+  not `bt-user` gets no Wi-Fi details for 45 s while nbt_knob asks the car for the driver's phone, and a phone picked in
+  iDrive is no longer written as `bt-user`. Our access point takes one station, so the friend's phone kicked the
+  driver's off every 45 s.
+- **Wireless restarts and logs (host):** an iPhone whose lease came before it asked starts without the 2 s wait; the
+  log says how the iPhone ended a session, and the 30 s line counts its frames, lost frames by PN and the channel's
+  other traffic. In the driven logs of 12-18 every drop was the iPhone ending a healthy session.
 
 - **Start-up after switching off in CarPlay (logisk, PR 113; car-tested on an F31 NBT_B13185A):** iDrive reopened our
   page as its last screen before the plugin had it and fell back to Settings > Control display. The plugin now makes
