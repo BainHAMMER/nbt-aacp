@@ -19,7 +19,7 @@ Extra sign destinations visible on the phone were missing from the guidance data
 | **6WA** cluster (a display between the dials) | Arrow or roundabout, distance and unit. With BMW's shapes on the head unit (most cars): BMW's pictures, its lane row, the street (18 characters), BMW's bar from 320 m | On by itself | F10, F31; the big area on one 6WA |
 | **Head-up display with a 6WA**, F10 / F31 | The arrow, with the distance, unit and street next to it (those tried on an F10, [#53](https://github.com/valinet/nbt-aacp/pull/53)). With iDrive's "HUD navigation" setting on it is in the HUD, off in the cluster, like BMW's own navigation | `hud-6wa` (below) | F31, F10 |
 | **6WA whose BMW navigation uses other areas** (some F10, F11, F15) | Arrow, distance, unit, street and bar, in the cluster or the colour head-up display depending on the car. Without the setting: only every second arrow and no texts (F15), or no distance (F10 2012, [discussion 40](https://github.com/valinet/nbt-aacp/discussions/40)) | Features > "6WA: layout with distance and street" (not in a release yet) | F11 (its head-up display) |
-| **Head-up display with a 6WB** | Nothing yet | - | - |
+| **Head-up display with a 6WB** | The 6WB's picture (with BMW's shapes: BMW's own HUD views), the street, distance and bar, the lane row | Settings > "Show navigation in the 6WB Head-Up Display" (`hud.on`), details in the table below | F10, F11, F06, F16 |
 
 The arrows were redrawn in 2026.12.13.43 and the distance bar changed in 2026.12.14.44. Both were checked on a PC
 against every maneuver type and roundabout angle, and have not been driven yet: if an arrow looks wrong in your car, a
