@@ -374,14 +374,19 @@ def build_overlay(emulator, folder):
     hook(host / "glh.h", ("#endif", "/* overlay_host.c (scripts/emulator.py) */\n"
                                     "int glh_overlay_validate(const uint8_t *p, uint32_t len);\n"
                                     "void glh_overlay_frame(uint8_t **pixels, int w, int h, const char *path);\n"
-                                    "void glh_overlay_record(const uint8_t *p, uint32_t len, const char *path);\n\n#endif"))
+                                    "void glh_overlay_record(const uint8_t *p, uint32_t len, const char *path);\n"
+                                    "void glh_phone_record(const uint8_t *p, uint32_t len, const char *path);\n"
+                                    "void glh_input_record(const uint8_t *p, uint32_t len);\n\n#endif"))
     hook(host / "validate.c", ("    case 144: return L == 28;\n",
-                               "    case 144: return L == 28;\n    case 200: return glh_overlay_validate(p, L);\n"))
+                               "    case 144: return L == 28;\n    case 200: return glh_overlay_validate(p, L);\n"
+                               "    case 201: return L == 20;\n    case 202: return L > 0 && L < 64;\n"))
     hook(host / "render.c",
          ("if (main_target) glh_publish_async(&R.readback, R.w, R.h, R.frame_path);",
           "if (main_target) glh_overlay_frame(&R.readback, R.w, R.h, R.frame_path);"),
          ("    case 6: glFinish(); return RUN_ON;\n",
-          "    case 6: glFinish(); return RUN_ON;\n    case 200: glh_overlay_record(p, L, R.frame_path); return RUN_ON;\n"))
+          "    case 6: glFinish(); return RUN_ON;\n    case 200: glh_overlay_record(p, L, R.frame_path); return RUN_ON;\n"
+          "    case 201: glh_phone_record(p, L, R.frame_path); return RUN_ON;\n"
+          "    case 202: glh_input_record(p, L); return RUN_ON;\n"))
     lib = guest / "libnbtgl.so"
     subprocess.run([zig, "cc", *bridge.GUEST_FLAGS, "-o", str(lib),
                     *[str(guest / s) for s in bridge.GUEST_SOURCES + ["overlay_guest.c"]]], check=True)

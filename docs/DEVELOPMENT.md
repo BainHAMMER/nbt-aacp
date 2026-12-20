@@ -274,6 +274,13 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   `set NBT_EMULATOR_SETUP=echo x > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-a/proven;` it does not;
   `NBT_EMULATOR_NOTICE_LOOK=picture` draws it as over the phone's picture. nbt_decoder itself cannot go into the
   image: with it the image did not boot (emulator 2026-12-11, the kernel stopped at once).
+- A real iPhone through ChairPlay (`modules/ChairPlay`, with `patches/chairplay`), running on the same PC: while
+  nbt_decoder would show the picture (a session, our page on screen, the Layout's window), the same overlay lays
+  ChairPlay's CarPlay picture into that window (`GET /api/frame` on 127.0.0.1:7529, `set NBT_CHAIRPLAY_PORT=` for
+  another port), and nbt_knob's lines go to ChairPlay's buttons (`POST /api/control`), as nbt_carplay sends them to
+  the iPhone. Set ChairPlay's CarPlay screen to 1280x480 for a 1:1 picture (others are scaled). Without ChairPlay the
+  page stays as before. The renderer's lines (`glhost: phone ...`, `glhost: ChairPlay ...`) are in the run's
+  `relay\renderer-stderr.log`, the guest's (`NBT_PHONE`) in `serial_com1.log`.
   The viewer's buttons and keys hold as the car's controller does:
   the press when the mouse button or key goes down, the release when it comes up, so a long BACK can be held from the
   window. RADIO does nothing there (it is not on the controller). To drive it from a script, append
