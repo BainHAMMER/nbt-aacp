@@ -198,6 +198,8 @@ switched on.
 - After a CarPlay call with "Maintain Bluetooth" off, no music comes out of the car's call channel for a moment
   any more: car. The music is back about a second sooner after hanging up: host.
 - Recent calls and favourites in the cluster close together with iDrive's list instead of blinking back: host.
+- The track list after a roller turn no longer shows iDrive's "no result" till a push, on cars whose iDrive never
+  answers our list requests (discussion 40): host.
 - The Bluetooth source is asked for again when it was not back yet after a session: host.
 
 **Parking assistant and camera**
