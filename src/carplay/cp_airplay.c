@@ -20,6 +20,7 @@
  * "comm" are iAP2 bytes. Ours go back as the command iAPSendMessage {data} on the event connection. cp_iap2.c runs
  * the link (identification, authentication again) as long as the stream lasts.
  */
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -2330,6 +2331,7 @@ static void* session_thread(void* arg)
     unsigned char* raw = s->raw;
     unsigned char* plain = s->plain;
     unsigned rn = 0, pn = 0;
+    long long heard = ms_now();   /* the iPhone's last bytes on this connection */
     char peer[80];
     say("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
     pthread_mutex_lock(&g_m);
@@ -2343,10 +2345,15 @@ static void* session_thread(void* arg)
                                (int)(s->encrypted ? sizeof(s->raw) - rn : sizeof(s->plain) - pn), 1000);
         if (r == -2)
             continue;
-        if (r <= 0) {
-            say("airplay: the iPhone closed the connection");
+        if (r <= 0) {   /* who ended it, and was it waiting on us (car 2026-12-18: ends mid-picture, no reason seen) */
+            const char* why = r ? strerror(errno) : "closed by it";
+            pthread_mutex_lock(&g_m);
+            say("airplay: the iPhone closed the connection (%s, %lld ms after its last message, %u event messages "
+                "unanswered)", why, ms_now() - heard, s->ev_cseq - s->ev_answered);
+            pthread_mutex_unlock(&g_m);
             break;
         }
+        heard = ms_now();
         if (s->encrypted) {
             rn += (unsigned)r;
             if (open_frames(&s->c, raw, &rn, plain, &pn, sizeof(s->plain))) {
