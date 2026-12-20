@@ -279,10 +279,12 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   minutes and the network) and starts it with its settings folder `local\emulator\chairplay\` (put its `offline-mfi\`
   there once; the iPhone's pairing stays there), set as the car's screens: CarPlay 1280x480 at 30 fps and the
   AltScreen 1280x200 with the turn card (Waze's card for the cluster). A ChairPlay already running on its port is kept
-  and gets those settings through its API. While
+  and gets those settings through its API. `--chairplay HOST[:PORT]` uses a ChairPlay on another PC instead (our
+  patched build: `gradlew jpackageImage` in `modules/ChairPlay` makes `build\jpackage\ChairPlay\`, with its own Java;
+  add `offline-mfi\`, and open port 7529 in that PC's firewall): nothing is built or started here, it gets the
+  settings through its API. The pictures come uncompressed (about 0.9 MB each): over Wi-Fi expect fewer frames. While
   nbt_decoder would show the picture (a session, our page on screen, the Layout's window), the same overlay lays
-  ChairPlay's CarPlay picture into that window (`GET /api/frame` on 127.0.0.1:7529, `set NBT_CHAIRPLAY_PORT=` for
-  another port), and nbt_knob's lines go to ChairPlay's buttons (`POST /api/control`), as nbt_carplay sends them to
+  ChairPlay's CarPlay picture into that window (`GET /api/frame`), and nbt_knob's lines go to ChairPlay's buttons (`POST /api/control`), as nbt_carplay sends them to
   the iPhone. Without ChairPlay the page stays as before. The renderer's lines (`glhost: phone ...`, `glhost: ChairPlay ...`) are in the run's
   `relay\renderer-stderr.log`, the guest's (`NBT_PHONE`) in `serial_com1.log`.
   The viewer's buttons and keys hold as the car's controller does:

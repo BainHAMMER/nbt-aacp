@@ -184,7 +184,7 @@ def prepare_modules():
 
 
 CHAIRPLAY = ROOT / MODULES[1][0]
-CHAIRPLAY_PORT = 7529                      # its ui.port's default, where overlay_host.c asks
+CHAIRPLAY_AT = "127.0.0.1:7529"            # its ui.port's default; another PC's with --chairplay (NBT_CHAIRPLAY)
 # ChairPlay as the car's screens: CarPlay 1280x480 at 30 fps (nbt_carplay's main screen) and the AltScreen as
 # cp_alt.c declares it (1280x200, the turn card: Waze's card for the cluster)
 CHAIRPLAY_SETTINGS = {"display.width": "1280", "display.height": "480", "display.fps": "30",
@@ -195,7 +195,7 @@ CHAIRPLAY_SETTINGS = {"display.width": "1280", "display.height": "480", "display
 def chairplay_api(route, body=None):
     """ChairPlay's answer to GET (body None) or POST /api/<route>, None when nothing answers on its port."""
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (CHAIRPLAY_PORT, route), data=data,
+    request = urllib.request.Request("http://%s/api/%s" % (CHAIRPLAY_AT, route), data=data,
                                      headers={"Content-Type": "application/json"} if data else {})
     try:
         with urllib.request.urlopen(request, timeout=3) as answer:
@@ -204,15 +204,25 @@ def chairplay_api(route, body=None):
         return None
 
 
-def chairplay(folder):
+def chairplay(folder, at=None):
     """ChairPlay for the emulator's CarPlay session (overlay_host.c): built from modules/ChairPlay (gradlew installDist;
     JDK 17), its settings folder folder/ with CHAIRPLAY_SETTINGS, started unless one already answers on its port (that
     one gets CHAIRPLAY_SETTINGS through its API). Its own setup (MFi files in offline-mfi/, the iPhone's pairing) is
-    kept in folder/ from start to start."""
+    kept in folder/ from start to start. at: "host[:port]" of a ChairPlay on another PC (our patched build, its port
+    open there): nothing is built or started here, it gets CHAIRPLAY_SETTINGS through its API, and the renderer asks
+    it (NBT_CHAIRPLAY)."""
+    global CHAIRPLAY_AT
+    if at:
+        CHAIRPLAY_AT = at if ":" in at else at + ":7529"
+        os.environ["NBT_CHAIRPLAY"] = CHAIRPLAY_AT   # the viewer, and so the renderer, inherit it
     if chairplay_api("state") is not None:
         answer = chairplay_api("settings", {"changes": CHAIRPLAY_SETTINGS})
-        print("chairplay: already running on port %d, its settings set (%s); a changed screen size applies from the "
-              "next connection" % (CHAIRPLAY_PORT, "done" if answer is not None else "refused"))
+        print("chairplay: running at %s, its settings set (%s); a changed screen size applies from the next "
+              "connection" % (CHAIRPLAY_AT, "done" if answer is not None else "refused"))
+        return
+    if at:
+        print("chairplay: nothing answers at %s (started there? port open in its firewall?): the emulator asks it "
+              "every 2 s; its settings are not set" % CHAIRPLAY_AT)
         return
     env = dict(os.environ)
     jdk = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Java" / "jdk-17"
@@ -649,11 +659,12 @@ def start(emulator, image, renderer=None, ncd=None):
 PHONES = ("carplay", "android", "none")
 
 
-def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None):
+def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None):
     """Build the image with the plugin from the payload (installer/payload) into folder/ and start the emulator on it;
     with nbt_knob and the emulated session when nbt_knob builds; phone: the session it plays (PHONES, default
     EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder); coding:
-    ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding)."""
+    ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding); chairplay_at: ChairPlay on
+    another PC (chairplay())."""
     global EMULATED_PHONE
     if phone:
         EMULATED_PHONE = phone
@@ -691,7 +702,7 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None):
     elif overlay:
         print("emulator: nbt_notice did not build: no stability notice on screen")
     if EMULATED_PHONE == "carplay":
-        chairplay(folder / "chairplay")
+        chairplay(folder / "chairplay", chairplay_at)
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
     start(emulator, image, renderer, ncd)

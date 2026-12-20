@@ -9,12 +9,13 @@
  * The phone's picture from ChairPlay (the emulator has no phone and no video decoder): record 201 from the guest
  * (overlay_guest.c) says whether nbt_decoder would show the picture now, and in which window. While it would, a thread
  * fetches ChairPlay's latest CarPlay picture (GET /api/frame, I420, patches/chairplay/0002) from 127.0.0.1:7529
- * (NBT_CHAIRPLAY_PORT), scales it into that window over iDrive's frame (under the overlay) and publishes the frame.
+ * or NBT_CHAIRPLAY (host[:port], build_all.py --chairplay: ChairPlay on another PC), scales it into that window over iDrive's frame (under the overlay) and publishes the frame.
  * Record 202 is a line nbt_knob wrote for the session; another thread turns it into ChairPlay's buttons
  * (POST /api/control), as nbt_carplay's cp_input.c turns it into the iPhone's. No ChairPlay: nothing is shown, the
  * lines are dropped.
  */
 #include "glh.h"
+#include <ws2tcpip.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -148,14 +149,24 @@ void glh_overlay_record(const uint8_t *p, uint32_t len, const char *path)
 }
 
 /* ------------------------------------------------------------------ ChairPlay */
-static int chairplay_port(void)
+/* ChairPlay's host and port: NBT_CHAIRPLAY "host[:port]", else 127.0.0.1:7529 */
+static char cp_host[128] = "127.0.0.1";
+static int cp_port = 7529;
+
+static void chairplay_address(void)
 {
-    const char *e = getenv("NBT_CHAIRPLAY_PORT");
-    int p = e ? atoi(e) : 0;
-    return p > 0 && p < 65536 ? p : 7529;
+    const char *e = getenv("NBT_CHAIRPLAY");
+    if (!e || !*e || strlen(e) >= sizeof cp_host) return;
+    strcpy(cp_host, e);
+    char *colon = strrchr(cp_host, ':');
+    if (colon) {
+        int p = atoi(colon + 1);
+        if (p > 0 && p < 65536) cp_port = p;
+        *colon = 0;
+    }
 }
 
-/* one HTTP exchange with ChairPlay on 127.0.0.1; the body into *body (malloc'd, *len bytes). The status, -1 when
+/* one HTTP exchange with ChairPlay; the body into *body (malloc'd, *len bytes). The status, -1 when
  * there was no answer. Headers X-Width / X-Height / X-Seq into hdr[0..2] when given. */
 static int http(const char *request, size_t request_len, uint8_t **body, size_t *len, long long *hdr, int timeout_ms)
 {
@@ -166,15 +177,19 @@ static int http(const char *request, size_t request_len, uint8_t **body, size_t 
     DWORD t = (DWORD)timeout_ms;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&t, sizeof t);
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&t, sizeof t);
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_port = htons((u_short)chairplay_port());
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    struct addrinfo hints, *found = NULL;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char port[8];
+    snprintf(port, sizeof port, "%d", cp_port);
     int status = -1;
     size_t cap = 65536, got = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
-    if (!buf || connect(s, (struct sockaddr *)&a, sizeof a) != 0 || send(s, request, (int)request_len, 0) != (int)request_len)
+    int connected = getaddrinfo(cp_host, port, &hints, &found) == 0 && found &&
+                    connect(s, found->ai_addr, (int)found->ai_addrlen) == 0;
+    if (found) freeaddrinfo(found);
+    if (!buf || !connected || send(s, request, (int)request_len, 0) != (int)request_len)
         goto done;
     for (;;) {
         if (got == cap) {
@@ -243,8 +258,8 @@ static DWORD WINAPI frame_main(LPVOID arg)
     long long seq = 0;
     int failures = 0;
     char request[200];
-    int rl = snprintf(request, sizeof request, "GET /api/frame?after=%%lld&wait=1000 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n"
-                      "Connection: close\r\n\r\n", chairplay_port());
+    int rl = snprintf(request, sizeof request, "GET /api/frame?after=%%lld&wait=1000 HTTP/1.1\r\nHost: %s:%d\r\n"
+                      "Connection: close\r\n\r\n", cp_host, cp_port);
     (void)rl;
     for (;;) {
         EnterCriticalSection(&F.lock);
@@ -268,8 +283,8 @@ static DWORD WINAPI frame_main(LPVOID arg)
             }
             LeaveCriticalSection(&F.lock);
         } else if (status != 204) {
-            if (!failures++) glh_log("glhost: no picture from ChairPlay on port %d (status %d): retrying every 2 s",
-                                     chairplay_port(), status);
+            if (!failures++) glh_log("glhost: no picture from ChairPlay at %s:%d (status %d): retrying every 2 s",
+                                     cp_host, cp_port, status);
             seq = 0;
             Sleep(2000);
         }
@@ -291,8 +306,8 @@ static void control(const char *action, int down)
 {
     char json[96], req[400];
     int jl = snprintf(json, sizeof json, "{\"action\":\"%s\",\"down\":%s}", action, down ? "true" : "false");
-    int n = snprintf(req, sizeof req, "POST /api/control HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json"
-                     "\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", chairplay_port(), jl, json);
+    int n = snprintf(req, sizeof req, "POST /api/control HTTP/1.1\r\nHost: %s:%d\r\nContent-Type: application/json"
+                     "\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", cp_host, cp_port, jl, json);
     uint8_t *body;
     size_t len;
     int status = http(req, (size_t)n, &body, &len, NULL, 1000);
@@ -355,6 +370,8 @@ static void phone_init(void)
     }
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
+    chairplay_address();
+    glh_log("glhost: ChairPlay at %s:%d", cp_host, cp_port);
     InitializeCriticalSection(&F.lock);
     InitializeConditionVariable(&F.changed);
     InitializeCriticalSection(&I.lock);
