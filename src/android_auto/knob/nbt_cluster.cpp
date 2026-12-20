@@ -2629,7 +2629,7 @@ int main(int argc, char** argv) {
                         OneTerminal cluster(false);
                         if (g_gv[0].ok && kind != gv::kFar) gvNear(g_gvNear[0][kind], btype, bout, d3);
                         else if (g_gv[0].ok && !ownShape) {   // under BMW's arrow (show), drawn again after a near view
-                            if (drawnExit || drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gv::compass(g_gv[0])); }
+                            if (drawn == -1 || drawnKind != gv::kFar) { visible(kGvArrow, false); clearInst(kGvArrow); gvDraw(kDraw, gv::compass(g_gv[0])); }
                             gvSymbol(g_gv[0], big, n.hasAngle, n.angle);
                         } else {
                             if (g_gv[0].ok) { visible(kSymbol, false); visible(kGvArrow, false); }
