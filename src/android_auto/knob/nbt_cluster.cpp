@@ -1063,8 +1063,7 @@ void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLan
 // BMW's view kind for the frame (gv::viewOf; far while a loaded display lacks it). A reached destination (DRA) from the
 // frame its phase turns NOW, for gv::kArrivedMs: BMW's trigger ("final destination reached", 0x849e6fa) is not decoded,
 // this one is inferred. since: when the destination's NOW began (0: not in it)
-// out: the manoeuvre's outDir; a big symbol that would draw nothing (a turn BMW's file has no picture for) keeps the far
-// view
+// out: the manoeuvre's outDir; a big symbol that would draw nothing keeps the far view
 gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned d3);
 int gvKind(int type, unsigned out, int phase, long long t, long long& since) {
     since = type == 3 && phase == 4 ? (since ? since : t) : 0;
@@ -1087,18 +1086,12 @@ int gvBar(long long dist) { return (int)(255 * dist / gv::kMainM); }
 // each drawn while hidden (the HUD shows each polygon as it comes); the small symbol's strip emptied and hidden, as the
 // near views have none
 gv::Items gvNearItems(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
-    if (!d.graphic && type == 13 && d.view % 1000 == 401)   // a plain turn: BMW's far view's turn arrow, made big
-        return gv::bigTurn(g_gv[d.hud ? 1 : 0], d, outDir);
     return d.graphic ? gv::graphic(d) : gv::symbol(d, type, outDir, d3);
 }
 void gvNear(const gv::Display& d, int type, unsigned outDir, unsigned d3) {
     const gv::Items v = gvNearItems(d, type, outDir, d3);
     gv::Items icon, arrow;
-    // a plain turn's big symbol is the far view's, made for one area: all of it the guiding icon's, in its order. Split
-    // by colour, the HUD's sharp turn lost the two shapes in the background's colour that cut its disc to a hook (they
-    // stayed in the icon's area, the disc went to the arrow's), and a HUD draws a circle of the arrow's area white
-    const bool turn = !d.graphic && type == 13;
-    for (size_t i = 0; i < v.size(); ++i) (!turn && gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
+    for (size_t i = 0; i < v.size(); ++i) (gv::guidingArrow(v[i], d.view) ? arrow : icon).push_back(v[i]);
     visible(kDraw, false); gvDraw(kDraw, icon); visible(kDraw, true);
     visible(kGvArrow, false);
     if (arrow.empty()) clearInst(kGvArrow);
@@ -2374,9 +2367,8 @@ int main(int argc, char** argv) {
             const int big = n.type;                       // the current step, always (bar = its distance)
             // with BMW's shapes (owner 2026-12-19): a roundabout always BMW's far view, its arrow with the small roundabout
             // on top and the exit number beside it (numberHere), never its near view (pixelated in the 6WA); a destination
-            // our own chequered flag, as Waze shows it (BMW's is an arrow to a dot). Without BMW's shapes our own drawing
-            // as before: a roundabout PR 133's ring with its number
-            const bool ownShape = (big >= 39 && big <= 42) || big == -1;   // -1: an icon not known, no arrow
+            // BMW's own. Without BMW's shapes our own drawing as before: a roundabout PR 133's ring with its number
+            const bool ownShape = big == -1;   // an icon not known: no arrow
             const int exitNumber = isRoundabout(big) && n.exitNo >= 1 && n.exitNo <= 19 ? n.exitNo : 0;
             const long long ang = n.hasAngle ? n.angle : -999;
             const int where = speedWhere();
