@@ -3861,6 +3861,9 @@ void onTurn(nbt::most::Client& most, int dir) {
     if (trackList()) {
         mediaList(dir > 0 ? 3 : 1);
         show(most, "turn");
+        // an HMI that never answers our notification request: its own empty list ("no result") came ~100 ms later and
+        // stayed till a push (bartekbilin, discussion 40, F10 6WA): ours again over it, as the phone list does
+        if (!g_hmiHeard) g_cur.againAt = nowMs() + kAgainMs;
         return;
     }
     mediaKey(dir > 0 ? g_wheelDown : g_wheelUp, dir > 0 ? "WHEEL_DOWN" : "WHEEL_UP");
