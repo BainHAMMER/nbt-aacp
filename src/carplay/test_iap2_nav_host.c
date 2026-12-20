@@ -23,6 +23,7 @@ void put32(unsigned char* p, unsigned v) { put16(p, v >> 16); put16(p + 2, v & 0
 unsigned get16(const unsigned char* p) { return (unsigned)p[0] << 8 | p[1]; }
 unsigned get32(const unsigned char* p) { return get16(p) << 16 | get16(p + 2); }
 int file_write(const char* path, const void* d, unsigned n) { (void)path; (void)d; (void)n; return -1; }
+int file_read(const char* path, void* buf, unsigned size) { (void)path; (void)buf; (void)size; return -1; }
 void flag_set(const char* path, const char* text) { (void)path; (void)text; }
 void flag_clear(const char* path) { (void)path; }
 void cp_reached(int step) { (void)step; }
