@@ -689,11 +689,11 @@ void pdcFile(int st){
     char t[32];const int n=snprintf(t,sizeof t,"{\"PDCStatus\":%d}\n",st);
     write(fd,t,(size_t)n);close(fd);
 }
-// still "on" although our page is in front and the gear is not R (pdcOverOnOurFocus / pdcOverInFront): over
+// still "on" although our page is in front (pdcOverOnOurFocus / pdcOverInFront): over
 void pdcTakenOff(){
     g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
     pdcFile(2);
-    plog("parking assistant: our page has the focus and the gear is not R, taken as off (the car sent no off), gear",g_gear);
+    plog("parking assistant: our page has the focus, taken as off (the car sent no off), gear",g_gear);
 }
 bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("sensors.PDCStatus",kPdcFile,v);
@@ -1442,9 +1442,9 @@ public:
                 g_callStartMs=now_ms();g_callOverAa=true;
                 plog("call: CarPlay / Android Auto on screen again: iDrive's call screens are sent back again",0);
             }
-            // the parking assistant still "on" although iDrive shows our page and the gear is not R (car 2026-12-13:
-            // R, N, P and no off came; the picture and the keys stayed blocked until the engine went off): over
-            if(pdcOverOnOurFocus(g_pdcActive,g_gear,now_ms()-g_pdcOnMs))pdcTakenOff();
+            // the parking assistant still "on" although iDrive shows our page (car 2026-12-13: R, N, P and no off
+            // came; the picture and the keys stayed blocked until the engine went off; 2026-12-18: BACK in R): over
+            if(pdcOverOnOurFocus(g_pdcActive,now_ms()-g_pdcOnMs))pdcTakenOff();
             if(access(kLastOnAa,F_OK)!=0)touch(kLastOnAa);   // on screen: MENU at the next start if still so then
             // switched off (car 2026-12-17): ~10 s after the MENU iDrive put our page back in front by itself (twice,
             // 183.5 s and 194.4 s; no request of ours), so it stayed its last screen. While the key is off, for 2
@@ -1635,7 +1635,7 @@ void TargetPoll::run() {
     }
     {   // after the parking assistant (see g_pdcFromAa): iDrive comes back into our app by itself, on the hold state
         const long long now=now_ms();
-        if(running&&pdcOverInFront(g_pdcActive,e->holdFocused(),g_gear,now-g_pdcOnMs)){   // the gear left R, our page in front
+        if(running&&pdcOverInFront(g_pdcActive,e->holdFocused(),now-g_pdcOnMs)){   // our page in front
             pdcTakenOff();
             if(unlink(kHidden)==0)plog("parking assistant over: picture shown",0);
         }
