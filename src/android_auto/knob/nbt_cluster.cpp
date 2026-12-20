@@ -444,7 +444,9 @@ void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>
     const bool hud = dst == g_hudDev && inst == g_hudInst;
     nbt::most::Msg m;
     m.txType = (hud || g_fastTx) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
-    m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
+    // the HUD takes a line colour (218) only as a Start, as BMW's navigation sends it: as a StartResultAck it answers
+    // error 04 and keeps its own line colour (white), every time (car logs 2026-12-18; KOMBI 16E6 0x802F09D4)
+    m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = hud && fkt == 0x218 ? 0 : 6; m.hdrTag = 0xFFFFu;
     m.data = data;
     if (track) {
         pthread_mutex_lock(&g_mx);
