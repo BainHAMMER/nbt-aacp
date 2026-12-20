@@ -104,11 +104,13 @@ static int fifo_write(const unsigned char* b, unsigned n)
     return 0;
 }
 
-/* with pause_hidden: 1 while the page has not been on screen for 0.5 s; back on screen, g_wait_key until a key frame */
+/* with pause_hidden: 1 while the page has not been on screen for 0.5 s; back on screen, g_wait_key until a key frame.
+ * Paused, the page is looked for at every message: until the key frame the window shows the picture from before (car
+ * 2026-12-18: back from the park display and the side view, 170 ms of it were this check's 200 ms) */
 static int screen_paused(void)
 {
     const long long now = ms_now();
-    if (!g_opt.pause_hidden || now - g_hidden_check < 200)
+    if (!g_opt.pause_hidden || (!g_paused && now - g_hidden_check < 200))
         return g_paused;
     g_hidden_check = now;
     if (access("/fs/ram3/nbt-aa-hidden", F_OK) == 0) {
