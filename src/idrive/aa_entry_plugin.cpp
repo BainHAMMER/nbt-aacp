@@ -2822,10 +2822,13 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     }
     if(open){
         if(!inMacro){
-            g_oeMacroSavedHold=entry.holdFocused()?1:0;
+            if(preserveParkReturn(macroApp,g_oeMacroApps[0],g_pdcActive,g_oeMacroSavedHold!=0))
+                plog("oe hook: repeated PDC open, preserving original hold",macroApp);
+            else
+                g_oeMacroSavedHold=entry.holdFocused()?1:0;
             char msg[160];
             snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=1) curApp=%d holdFocused=%d web=%d",
-                     macroApp,curApp,g_oeMacroSavedHold,fromWeb?1:0);
+                     macroApp,curApp,entry.holdFocused()?1:0,fromWeb?1:0);
             plog(msg,0);
         }
         // the park display can open before CDS says R (car 2026-12-13: 0.37 s): the picture goes now, not with the gear,

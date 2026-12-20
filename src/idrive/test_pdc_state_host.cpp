@@ -64,7 +64,7 @@ struct Car {
     void display(long long t, int app, bool open)
     {
         if (open) {
-            savedHold = focused;
+            if (!preserveParkReturn(app, kApps[0], on, savedHold)) savedHold = focused;
             if (early && cameraDisplayOpening(app, open, kApps, cameras && savedHold)) pdcOn(t);
             if (focused) blur(t);
             lines(t);
@@ -328,6 +328,30 @@ int main()
             check(at == 942631 && back && !c.flash && c.linesOff, "side view over our page: the picture goes as it opens, no lines under it; BACK: picture back, still none");
         else
             check(at == -1, "side view over our page, code before: its opening hides nothing (the picture stayed 0.59 s)");
+    }
+    // car F06 (discussion 151, cycle 1): the park display opens over our page, PDCStatus 1, a second open=1 2.765 s
+    // later with our page already left (holdFocused=0), the close at 6.392 s, PDCStatus 2. Before: no return saved,
+    // and iDrive did not bring our page back within 6 s (cycles 1, 3, 4; cycle 2 had one open and came back)
+    {
+        Car c(true);
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.pdc(10090, 1);
+        c.display(12765, 10, true);
+        c.display(16392, 10, false);
+        const bool back = c.focused && !c.hidden;
+        c.pdc(16443, 2);
+        check(back, "park display opened twice (F06, discussion 151): its close brings our page back, picture shown");
+    }
+    {   // once it is over (our page's focus after 2 s), a new open over another iDrive page saves no return to ours
+        Car c(true);
+        c.focus(1000);
+        c.display(10000, 10, true);
+        c.focus(15000);
+        c.blur(20000);
+        c.display(30000, 10, true);
+        c.display(35000, 10, false);
+        check(!c.focused, "park display over another page after it was over: its close does not bring our page");
     }
     {   // the side view opened and left again within 2 s: over at the poll after 2 s (as the park display)
         Car c(true);

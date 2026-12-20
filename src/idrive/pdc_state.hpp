@@ -46,6 +46,15 @@ inline bool cameraDisplayOpening(int macroApp, bool open, const int apps[3], boo
     return open && (macroApp == apps[0] || (overOurPage && oeIsMacroApp(macroApp, apps)));
 }
 
+// iDrive opening its park display again while it still counts as on: the return to our page saved by the first open
+// stays. Car F06 (discussion 151, three of four cycles): a second open=1 2.6 to 2.9 s after the first, with
+// holdFocused=0 (the first had taken the focus), saved no return, and at the close iDrive did not bring our page back
+// within 6 s. From pawel20let-jpg's F06-001 patch.
+inline bool preserveParkReturn(int macroApp, int parkApp, bool pdcOn, bool savedHold)
+{
+    return macroApp == parkApp && pdcOn && savedHold;
+}
+
 // our page got the focus while the parking assistant counts as on: over when it has been on for kPdcFocusMinMs, in R
 // too. Car 2026-12-18 (f10test33): BACK in R brought our page back at 210.410 and the car stayed in R until 267.181;
 // with R keeping it on, that was 56.8 s of the hold page without the picture, every key dropped. BMW's camera stream
