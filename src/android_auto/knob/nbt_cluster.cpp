@@ -120,11 +120,12 @@ volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC
 volatile long long g_probeC04T = -1;                 // when the C04 answer came (ms), for the log
 uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as it came, for the log
 const uint8_t kColour = 0x02;                        // white in the palette test
-const uint8_t kHudArrow = 0x04;                      // the 6WB HUD's arrow: 4, the route colour, white by day and orange
-                                                     // at night (PCichowczyc, discussion 47, F11 6WB + HUD)
-const uint8_t kHudSignRing = kHudArrow, kHudSignDigits = 0x07;   // its speed sign: ring and alert in the route colour,
+const uint8_t kArrow = 0x04;                         // the 6WB's own arrow and lanes, cluster and HUD: 4, BMW's arrow,
+                                                     // white by day, in Sport and Eco Pro, orange in Comfort at night, on
+                                                     // every coding (KOMBI tables; PCichowczyc, discussion 47, F11 6WB + HUD)
+const uint8_t kHudSignRing = kArrow, kHudSignDigits = 0x07;   // its speed sign: ring and alert in the route colour,
                                                      // the number in 7, white by day and at night (PCichowczyc's F11, not
-                                                     // seen on the owner's F10); kHudSignDigits = kHudArrow: one colour
+                                                     // seen on the owner's F10); kHudSignDigits = kArrow: one colour
 const uint8_t kLaneGrey = 0x0e;                      // grey in the palette test (lanes not to take)
 const uint8_t kLine = 0x06;                          // outline width (219): 0x16 was far too thick (car 2026-11-08)
 // BMW's own guidance shapes on a 6WB and its HUD (gv_shapes.hpp): read at the start from the head unit's navigation, the
@@ -684,7 +685,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
 void visible(unsigned inst, bool on) { std::vector<uint8_t> b; put16(b, inst); b.push_back(on ? 1 : 0); send(0x204, b); }
 void swapInst(unsigned oldInst, unsigned newInst) { std::vector<uint8_t> b; put16(b, oldInst); put16(b, newInst); send(0x20E, b); }
 void clearInst(unsigned inst) { std::vector<uint8_t> b; put16(b, inst); send(0x220, b); }
-void colour(unsigned inst, uint8_t c) { std::vector<uint8_t> b; put16(b, inst); b.push_back(c); send(0x21B, b); gvForget(inst); }
+// a 6WB draws a line in its 218 colour, not 21B's (16E6 0x800A8070), so ours get both
+void colour(unsigned inst, uint8_t c) { std::vector<uint8_t> b; put16(b, inst); b.push_back(c); send(0x21B, b); if (!g_6wa) send(0x218, b); gvForget(inst); }
 void lineWidth(unsigned inst, uint8_t w) { std::vector<uint8_t> b; put16(b, inst); b.push_back(w); send(0x219, b); gvForget(inst); }
 void bar(int value, unsigned inst = kBar) {
     std::vector<uint8_t> b; put16(b, inst);
@@ -821,7 +823,7 @@ std::vector<Lane> parseLanes(const std::string& s) {      // "4h,1o,1o"
 // kLaneOther: one colour until a palette photo shows a dimmer one on both displays (grey 0x0E did not show, CLUSTER-
 // HUDTERMINAL.md). docs/2026-12-17-simulator-fidelity-lanes-sign.md, img/2026-12-17-sim/lanes-candidates.png.
 const double kLaneAng[10] = { 0, 0, -45, 45, -90, 90, -135, 135, 0, 0 };   // a lane's shape 0..9: its turn (8, 9 U-turns)
-const uint8_t kLaneTake = kColour, kLaneOther = kColour;
+const uint8_t kLaneTake = kArrow, kLaneOther = kArrow;
 // a glyph's centre line from its foot (0, 0) to its head's base (y down), G tall with the head (L long, hw half as wide);
 // bends of 45 or 90 degrees, U-turns and sharp turns bend at the top
 std::vector<carrow::V> lanePath(int sh, double G, double T, double L, double hw) {
@@ -2637,7 +2639,7 @@ int main(int argc, char** argv) {
                         } else {
                             if (g_gv[0].ok) { visible(kSymbol, false); visible(kGvArrow, false); }
                             clearInst(kDraw); g_item = 0x80;
-                            colour(kDraw, kColour); lineWidth(kDraw, kLine);
+                            colour(kDraw, kArrow); lineWidth(kDraw, kLine);
                             drawManeuver(carrow::style6wb(), big, n.hasAngle, n.angle, n.exits, exitNumber);
                         }
                     }
@@ -2655,7 +2657,7 @@ int main(int argc, char** argv) {
                             else {
                                 if (g_gv[1].ok) visible(kSymbol, false);
                                 carrow::Style st = carrow::style6wb(); st.filled = st.fillOnly = true;
-                                clearInst(kDraw); colour(kDraw, kHudArrow);
+                                clearInst(kDraw); colour(kDraw, kArrow);
                                 g_item = 0x80; g_hudCollect = g_outHud; g_hudHeld.clear();
                                 drawManeuver(st, big, n.hasAngle, n.angle, n.exits, exitNumber);
                                 hudFlush();
