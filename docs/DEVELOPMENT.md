@@ -270,9 +270,9 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
 - The stability notice (docs/DECODER.md) shows over iDrive's frame through an overlay in a copy of the emulator's GL
   bridge (`scripts/emulator/overlay_*.c`, built into `local\emulator\bridge\` with the emulator's Zig toolchain;
   `scripts\emulator.py --no-overlay` leaves it out); `nbt_notice` (`scripts/emulator/notice_emu.c`) draws it with
-  nbt_decoder's code. Every emulator start is a version's first, so the notice always comes; with
-  `set NBT_EMULATOR_SETUP=echo x > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-a/proven;` it does not;
-  `NBT_EMULATOR_NOTICE_LOOK=picture` draws it as over the phone's picture. nbt_decoder itself cannot go into the
+  nbt_decoder's code. Every emulator start is a version's first, so the emulator marks it proven: no 20 s held
+  splash and no notice. `set NBT_EMULATOR_NOTICE_LOOK=idrive` plays a version's first start with the notice
+  (`picture`: drawn as over the phone's picture). nbt_decoder itself cannot go into the
   image: with it the image did not boot (emulator 2026-12-11, the kernel stopped at once).
 - A real iPhone through ChairPlay (`modules/ChairPlay`, with `patches/chairplay`). With the CarPlay session (the
   default `--phone`), `build_all.py --emulator` builds it (`gradlew installDist`, JDK 17; the first build takes

@@ -57,9 +57,9 @@ made here from its DLLs, and the Khronos EGL / GLES2 headers, fetched once into 
 comes from nbt_notice (scripts/emulator/notice_emu.c: nbt_decoder's drawing, src/android_auto/decoder/nbt_notice.h;
 nbt_decoder itself, FFmpeg included, made the image too large to boot, emulator 2026-12-11): the box as the car shows
 it alone over iDrive (NBT_EMULATOR_NOTICE_LOOK=picture: as over the phone's picture), its lines (NBT_NOTICE) and the
-overlay thread's (NBT_OVERLAY) in serial_com1.log. Every emulator start is a version's first one (its RAM disk is new), so
-the plugin always checks; NBT_EMULATOR_SETUP='echo x > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-a/proven;' plays a
-proven one.
+overlay thread's (NBT_OVERLAY) in serial_com1.log. Every emulator start is a version's first one (its RAM disk is new):
+so the slot is marked proven (no 20 s held splash, no notice) unless NBT_EMULATOR_NOTICE_LOOK=idrive|picture asks for
+the notice.
 Emulator 2026-12-06: nbt_knob's start at boot brings the page up about 1 s after the session appears: MENU first to
 get to the main menu.
 
@@ -288,9 +288,12 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
                       "/fs/ram3/nbt-aa-step.tmp; /boot/bin/mv -f /fs/ram3/nbt-aa-step.tmp /fs/ram3/nbt-aa-step; "
                       "echo NBT_STEP $s; if [ \"$s\" = ready ]; then /boot/bin/sleep %d; else /boot/bin/sleep %d; fi; "
                       "done < %s' & " % (4 * STEP_PACE, STEP_PACE, STEPS_FILE))
-    if overlay and "nbt_notice" in guest:
+    look = os.environ.get("NBT_EMULATOR_NOTICE_LOOK", "").strip()
+    if look not in ("idrive", "picture"):
+        # a proven version (user 2026-12-21): the plugin neither holds the splash 20 s nor checks for 2 minutes
+        extra = "echo x > %s/proven; %s" % (slot, extra)
+    elif overlay and "nbt_notice" in guest:
         # the stability notice for the overlay, at 13 as the programs above, its lines into the serial log
-        look = "picture" if os.environ.get("NBT_EMULATOR_NOTICE_LOOK", "").strip() == "picture" else "idrive"
         extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '%s --look %s --to %s --font %s > /dev/ser1 2>&1' & "
                   % (GUEST["nbt_notice"][1], look, OVERLAY_FILE, NOTICE_FONT[1]))
     if "fake_diag" in guest:
