@@ -563,9 +563,10 @@ int main(void)
     check("the status file goes", access(LOC_RAM "/nbt-aa-location-status", F_OK) != 0);
     check("no position in the log", !strstr(g_said, "4807") && !strstr(g_said, "4811") && !strstr(g_said, "48.11"));
     /* Bluetooth CarPlayStartSession retry / timeout decision */
-    check("bt start: not held, nothing to send", !iap2_bt_start_now(90000, 0, 0));
-    check("bt start: held until 2 s after the iPhone is heard", !iap2_bt_start_now(4999, 1000, 3000) && iap2_bt_start_now(5000, 1000, 3000));
-    check("bt start: not heard: after 15 s", !iap2_bt_start_now(15999, 1000, 0) && iap2_bt_start_now(16000, 1000, 0));
+    check("bt start: not held, nothing to send", !iap2_bt_start_now(90000, 0, 0, 0));
+    check("bt start: held until 2 s after the iPhone is heard", !iap2_bt_start_now(4999, 1000, 3000, 2500) && iap2_bt_start_now(5000, 1000, 3000, 2500));
+    check("bt start: not heard: after 15 s", !iap2_bt_start_now(15999, 1000, 0, 0) && iap2_bt_start_now(16000, 1000, 0, 0));
+    check("bt start: its address from before it asked: at once when heard", !iap2_bt_start_now(1100, 1000, 0, 500) && iap2_bt_start_now(1200, 1000, 1200, 500));
     check("bt retry: nothing before first start", iap2_bt_start_retry(10000, 0, 0, 5000, 0, 0) == 0);
     check("bt retry: nothing once AirPlay is up", iap2_bt_start_retry(60000, 1000, 1000, 2000, 1, 1) == 0);
     check("bt retry: wait <3 s after DHCP lease", iap2_bt_start_retry(4999, 1000, 1000, 2000, 1, 0) == 0);
