@@ -46,6 +46,11 @@ The emulator plays the car's parts our programs talk to (user 2026-12-06: emulat
     (default: the emulated phone's);
   - iDrive's own trace (HmiMain3D's OTF output, filtered by the emulator's libnbt_otf_quiet.so) unfiltered
     (libnbt_otf_platform_debug.so, also in its image), copied into serial_com1.log again 260 s after the HMI start.
+  - made-up devices for the Connections pages (devices_script: NbtAndroidAutoRT/usb/<id>, bt-list, the ticked ones'
+    .on files), listed in serial_com1.log after NBT_EMULATOR_DEVICES; NBT_EMULATOR_DEVICES=none: none;
+  - NBT_EMULATOR_FEED=<script>: scripted guidance for nbt_cluster (scripts/emulator/nav_feed.c: nav.state and the
+    speed sign's files step by step, the cluster's drawing after each step in serial_com1.log), instead of nav_emu;
+    NBT_EMULATOR_CLUSTER=6wb | 6wa-f15: nbt_cluster as on a 6WB, or a 6WA with the other layout (default: a 6WA).
 
 The stability notice (user 2026-12-11; nbt_decoder.c "the stability notice"), unless --no-overlay: in the car
 nbt_decoder draws it into its own video window, which the emulator does not have (it shows HmiMain3D's frames only).
@@ -116,6 +121,7 @@ GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_sta
          "route_emu": ("scripts/emulator/route_emu.c", "/boot/aa/route_emu", ["-lsocket", "-lm"]),
          "nav_emu": ("scripts/emulator/nav_emu.c", "/boot/aa/nav_emu", ["-I" + str(ROOT / "src/carplay"),
                      "-I" + str(ROOT / "src/android_auto/decoder"), "-lsocket", "-lm"]),
+         "nav_feed": ("scripts/emulator/nav_feed.c", "/boot/aa/nav_feed", []),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
 KNOB = "/boot/aa/nbt_knob"
@@ -332,7 +338,41 @@ def check(emulator):
 
 NET_SCRIPT = "/boot/aa/emu-net.sh"
 # guest programs fetched over the network rather than put into the image (near its size limit, see WEB)
-NET_PROGRAMS = ("route_emu", "nav_emu")
+NET_PROGRAMS = ("route_emu", "nav_emu", "nav_feed")
+# scripted guidance instead of a phone's (scripts/emulator/nav_feed.c): NBT_EMULATOR_FEED = its script file on this PC,
+# NBT_EMULATOR_FEED_TICK = ms a tick (default 250); nbt_cluster's drawing after every step goes to the serial log
+# ("[feed] scene ..."), with any emulated phone, and no nav_emu then
+FEED = os.environ.get("NBT_EMULATOR_FEED", "").strip()
+FEED_FILE = "nav-feed.txt"                # in TFTP_DIR
+# made-up devices for the Connections pages (wave 1 contract: NbtAndroidAutoRT/usb/<id>, usb/<id>.on, bt-list,
+# bt/<addr>.on, and nbt_knob's list in RAM), created at every boot: a ticked and an unticked one of each kind, a long
+# serial, a device without name or serial, a phone that is only a telephone. NBT_EMULATOR_DEVICES=none: no devices
+DEVICES_SCRIPT = "/boot/aa/emu-devices.sh"
+FAKE_USB = (("0123456789ab", "Phone A", "iphone", True), ("0123456789cd", "Phone B", "android", False),
+            ("00008030-0123456789ABCDEF", "Phone C", "iphone", False), ("v0781p5567", "", "", False))
+FAKE_BT = (("0123456789ab", "0007", "Phone A", True), ("0123456789cd", "0003", "Phone B", False),
+           ("0123456789ef", "0001", "Phone D", False))
+
+
+def devices_script():
+    """The shell lines that create the made-up devices ("" with NBT_EMULATOR_DEVICES=none)."""
+    if os.environ.get("NBT_EMULATOR_DEVICES", "").strip().lower() == "none":
+        return ""
+    rt = RT_DIR
+    lines = ["# scripts/emulator.py devices_script: made-up devices for the Connections pages",
+             "/boot/bin/mkdir -p %s/usb %s/bt" % (rt, rt)]
+    for ident, name, kind, on in FAKE_USB:
+        lines.append("{ echo '%s'; echo '%s'; } > %s/usb/%s" % (name, kind, rt, ident))
+        if on:
+            lines.append("echo > %s/usb/%s.on" % (rt, ident))
+    lines.append("{ %s } > %s/bt-list" % (" ".join("echo '%s\t%s\t%s';" % (a, f, n) for a, f, n, _ in FAKE_BT), rt))
+    lines.append("/boot/bin/cp %s/bt-list /fs/ram3/nbt-aa-bt-list" % rt)
+    lines += ["echo > %s/bt/%s.on" % (rt, a) for a, _, _, on in FAKE_BT if on]
+    lines.append("echo NBT_EMULATOR_DEVICES; /boot/bin/ls %s/usb %s/bt; /boot/bin/cat %s/bt-list" % (rt, rt, rt))
+    return "\n".join(lines).replace("\\t", "\t") + "\n"
+
+
+CLUSTER_KIND = os.environ.get("NBT_EMULATOR_CLUSTER", "").strip().lower()   # "" (6wa), 6wb, 6wa-f15
 
 
 def net_script(guest=()):
@@ -349,17 +389,24 @@ def net_script(guest=()):
              "if test -e %s/cluster-off; then echo 'cluster guidance off (cluster-off)'; else" % rt,
              "  cd /fs/ram3/nbt-cluster-run",
              # boot.sh's choice; with neither file the owner's car's 6WA (no cluster answers here to ask; 6WB with
-             # NBT_EMULATOR_CLUSTER=6wb)
+             # NBT_EMULATOR_CLUSTER=6wb). A 6WA asks the cluster for its layout (C04 on area 0x15) and, as nothing
+             # answers here, draws the plain one 6 s later; NBT_EMULATOR_CLUSTER=6wa-f15: the other layout (--f15-hud,
+             # as the hidden file cluster-f15-hud)
              "  CA=--%s; test -e %s/cluster-6wa && CA=--6wa; test -e %s/cluster-6wb && CA=--6wb"
-             % ("6wb" if os.environ.get("NBT_EMULATOR_CLUSTER", "").strip().lower() == "6wb" else "6wa", rt, rt),
-             "  F15=; test -e %s/cluster-f15-hud && F15=--f15-hud" % rt,
+             % ("6wb" if CLUSTER_KIND == "6wb" else "6wa", rt, rt),
+             "  F15=%s; test -e %s/cluster-f15-hud && F15=--f15-hud" % ("--f15-hud" if CLUSTER_KIND == "6wa-f15" else "", rt),
              "  %s 10.0.2.2 nbt_cluster nbt_cluster && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_cluster $CA $F15 "
              "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1]),
              "fi",
              "cd /fs/ram3/nbt-web-server",
              "%s 10.0.2.2 nbt_remote nbt_remote && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1 &"
              % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1])]
-    if EMULATED_PHONE == "carplay":
+    if FEED and "nav_feed" in guest:
+        lines += ["/boot/bin/mkdir -p /fs/ram3/nbt-emu; cd /fs/ram3/nbt-emu",
+                  "%s 10.0.2.2 %s %s && %s 10.0.2.2 nav_feed nav_feed && /boot/bin/sleep 15 && ./nav_feed %s %d "
+                  "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], FEED_FILE, FEED_FILE, GUEST["tftp_get"][1], FEED_FILE,
+                                          int(os.environ.get("NBT_EMULATOR_FEED_TICK", "250") or 250))]
+    elif EMULATED_PHONE == "carplay":
         host, port = CHAIRPLAY_AT.rsplit(":", 1)
         host = "10.0.2.2" if host in ("127.0.0.1", "localhost") else host
         lines.append("/boot/bin/mkdir -p /fs/ram3/nbt-emu; cd /fs/ram3/nbt-emu")
@@ -415,6 +462,8 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
         # the network and what uses it, from a script in the image (net_script): the boot command has a length limit
         # (a longer one: "Unable to start /boot/bin/sh (22)", emulator 2026-12-21)
         extra += "/boot/bin/on -p 13 /boot/bin/sh %s > /dev/ser1 2>&1 & " % NET_SCRIPT
+    if devices_script():
+        extra = "/boot/bin/sh %s; %s" % (DEVICES_SCRIPT, extra)
     if "fake_diag" in guest:
         # the head unit's diagnostic server for nbt_reset; at 13, as the programs above
         extra = "/boot/bin/on -p 13 %s & %s" % (GUEST["fake_diag"][1], extra)
@@ -665,6 +714,10 @@ def build_image(emulator, payload, folder, knob=None, extra=None, guest=None, li
         steps.write_text("".join(s + "\n" for s in emulated_steps()), encoding="ascii", newline="\n")
         add[STEPS_FILE.lstrip("/")] = steps
     add.update(extra or {})
+    if devices_script():
+        devices = folder / "emu-devices.sh"
+        devices.write_text(devices_script(), encoding="ascii", newline="\n")
+        add[DEVICES_SCRIPT.lstrip("/")] = devices
     if WEB:
         net = folder / "emu-net.sh"
         net.write_text(net_script(guest or ()), encoding="ascii", newline="\n")
@@ -907,6 +960,8 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
         for name in NET_PROGRAMS:
             if name in guest:
                 shutil.copy2(guest[name], served / name)
+        if FEED:
+            shutil.copy2(FEED, served / FEED_FILE)
         for (_, there), path in zip((NIC_DRIVER, PCI_SERVER, ROUTE), sdk):
             extra[there.lstrip("/")] = path
         os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:0.0.0.0:%d-:%d "
