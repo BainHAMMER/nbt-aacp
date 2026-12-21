@@ -1,0 +1,267 @@
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDataFeed.kt b/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDataFeed.kt
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDataFeed.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/carplay/CarPlayDataFeed.kt
+@@ -2,6 +2,7 @@
+ 
+ import com.shilapi.xcertplay.iap2.wire.Iap2Frame
+ import com.shilapi.xcertplay.transport.Iap2ArtworkTransfer
++import io.github.numberonebot.chairplay.bridge.GuidanceShare
+ import io.github.numberonebot.chairplay.data.PhoneDataBus
+ import java.io.Closeable
+ 
+@@ -28,6 +29,7 @@
+     override fun onFrame(link: DataLink, frame: Iap2Frame) {
+         if (!CarPlayDataMessages.isData(frame.messageId)) return
+         log?.frame(link, frame)
++        GuidanceShare.frame(frame)   // test build: the route guidance as sent, for nbt-aacp's emulator
+         decoder.accept(frame)
+     }
+ 
+@@ -36,7 +38,10 @@
+         decoder.acceptArtwork(transfer)
+     }
+ 
+-    override fun onSessionEnded() = decoder.clear()
++    override fun onSessionEnded() {
++        GuidanceShare.end()
++        decoder.clear()
++    }
+ 
+     override fun close() {
+         log?.close()
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt b/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt
+--- a/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/ui/GrabRoutes.kt
+@@ -2,6 +2,7 @@
+ 
+ import com.sun.net.httpserver.HttpExchange
+ import io.github.numberonebot.chairplay.bridge.FrameGrab
++import io.github.numberonebot.chairplay.bridge.GuidanceShare
+ import java.net.URLDecoder
+ import java.nio.file.Files
+ import java.nio.file.Path
+@@ -14,6 +15,8 @@
+  * - `frame?after=<seq>&wait=<ms>&fmt=yuv|y`: the screen's latest picture once newer than `after` (waiting up to
+  *   `wait` ms, at most 10 s), as raw I420 (`yuv`, the default) or its luma alone (`y`); headers X-Width, X-Height,
+  *   X-Seq and X-Age-Ms. 204 when there has been no picture yet.
++ * - `guidance?session=<n>&after=<seq>&wait=<ms>`: the iPhone's route guidance messages as sent (GuidanceShare), for
++ *   nbt-aacp's emulator; 204 when nothing new came.
+  * - `h264?action=start|stop|state|get`: records the screen's H.264 stream (Annex B) into recordings\ next to the
+  *   app, stops it, says how far it is, or sends the last recording's file.
+  * Returns false for any other route.
+@@ -66,6 +69,25 @@
+             }
+             else -> answer(exchange, 200, grab.recordingState())
+         }
++        "guidance" -> {
++            // nbt-aacp's emulator: the route guidance messages after `after` in `session` (GuidanceShare), waiting up to
++            // `wait` ms; X-Session, X-Seq and X-Reset (1: the route's whole state, forget what you had). 204: nothing new.
++            val batch = GuidanceShare.since(query["session"]?.toIntOrNull() ?: 0, query["after"]?.toLongOrNull() ?: 0L,
++                (query["wait"]?.toLongOrNull() ?: 0L).coerceIn(0L, 10_000L))
++            if (batch == null) {
++                exchange.sendResponseHeaders(204, -1)
++                return true
++            }
++            exchange.responseHeaders.apply {
++                add("Content-Type", "application/octet-stream")
++                add("Cache-Control", "no-store")
++                add("X-Session", batch.session.toString())
++                add("X-Seq", batch.seq.toString())
++                add("X-Reset", if (batch.reset) "1" else "0")
++            }
++            exchange.sendResponseHeaders(200, if (batch.bytes.isEmpty()) -1 else batch.bytes.size.toLong())
++            exchange.responseBody.write(batch.bytes)
++        }
+         "log" -> {
+             // The newest logs\chairplay-*.log next to the app: its last `lines` lines (at most 5000), only those holding
+             // `grep` when given.
+diff --git a/src/main/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShare.kt b/src/main/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShare.kt
+new file mode 100644
+--- /dev/null
++++ b/src/main/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShare.kt
+@@ -0,0 +1,103 @@
++package io.github.numberonebot.chairplay.bridge
++
++import com.shilapi.xcertplay.iap2.wire.Iap2Frame
++import java.io.ByteArrayOutputStream
++import java.io.DataOutputStream
++
++/**
++ * Test build (nbt-aacp's emulator): the iPhone's route guidance as it sent it, for a head unit's own decoder
++ * (nbt-aacp's cp_iap2.c, which draws the instrument cluster's arrows from it): RouteGuidanceUpdate (0x5201),
++ * RouteGuidanceManeuverUpdate (0x5202) and LaneGuidanceInfoUpdate (0x5204), each message's body without the CSM header.
++ *
++ * Each message gets a number. A reader asks for those after the last number it has (GET guidance, GrabRoutes); one that
++ * is new or fell behind gets the route's state first: every maneuver of the route (the iPhone sends each once per
++ * route), the last lane update and the last route update. A CarPlay session's end clears it and starts a new session
++ * number, so a reader knows to forget what it had.
++ */
++object GuidanceShare {
++    private const val KEPT = 512
++
++    class Batch(val session: Int, val seq: Long, val reset: Boolean, val bytes: ByteArray)
++
++    private val lock = Object()
++    private var session = 1
++    private var seq = 0L
++    private val recent = ArrayDeque<Pair<Long, Iap2Frame>>()
++    private val maneuvers = sortedMapOf<Int, Iap2Frame>()
++    private var lanes: Iap2Frame? = null
++    private var route: Iap2Frame? = null
++
++    fun isGuidance(id: Int) = id == 0x5201 || id == 0x5202 || id == 0x5204
++
++    /** On the link's control thread: one of the iPhone's guidance messages. */
++    fun frame(frame: Iap2Frame) {
++        if (!isGuidance(frame.messageId)) return
++        synchronized(lock) {
++            when (frame.messageId) {
++                0x5201 -> route = frame
++                0x5204 -> lanes = frame
++                else -> maneuvers[maneuverIndex(frame)] = frame
++            }
++            recent.addLast(++seq to frame)
++            while (recent.size > KEPT) recent.removeFirst()
++            lock.notifyAll()
++        }
++    }
++
++    /** The session ended: no route any more, and a reader starts again. */
++    fun end() = synchronized(lock) {
++        ++session
++        recent.clear()
++        maneuvers.clear()
++        lanes = null
++        route = null
++        lock.notifyAll()
++    }
++
++    /**
++     * What came after [after] in [readerSession] (waiting up to [waitMillis] for something), or the whole state when the
++     * reader is in another session or fell behind; null when nothing new came.
++     */
++    fun since(readerSession: Int, after: Long, waitMillis: Long): Batch? {
++        val until = System.nanoTime() + waitMillis * 1_000_000
++        synchronized(lock) {
++            while (readerSession == session && seq <= after) {
++                val left = (until - System.nanoTime()) / 1_000_000
++                if (left <= 0) return null
++                lock.wait(left)
++            }
++            val fresh = readerSession != session || recent.isEmpty() || recent.first().first > after + 1
++            val frames = if (fresh) listOfNotNull(*maneuvers.values.toTypedArray(), lanes, route)
++                         else recent.filter { it.first > after }.map { it.second }
++            return Batch(session, seq, fresh, encode(frames))
++        }
++    }
++
++    /** Each frame as u16 message id, u32 length, its body (big-endian). */
++    private fun encode(frames: List<Iap2Frame>): ByteArray {
++        val bytes = ByteArrayOutputStream()
++        DataOutputStream(bytes).use { out ->
++            for (f in frames) {
++                val body = f.payload
++                out.writeShort(f.messageId)
++                out.writeInt(body.size)
++                out.write(body)
++            }
++        }
++        return bytes.toByteArray()
++    }
++
++    /** 0x5202's parameter 1, the maneuver's index (u16; parameter 0 is the display component's), else 0. */
++    private fun maneuverIndex(frame: Iap2Frame): Int {
++        val p = frame.payload
++        var at = 0
++        while (at + 4 <= p.size) {
++            val length = (p[at].toInt() and 0xff) shl 8 or (p[at + 1].toInt() and 0xff)
++            val id = (p[at + 2].toInt() and 0xff) shl 8 or (p[at + 3].toInt() and 0xff)
++            if (length < 4 || at + length > p.size) break
++            if (id == 1 && length >= 6) return (p[at + 4].toInt() and 0xff) shl 8 or (p[at + 5].toInt() and 0xff)
++            at += length
++        }
++        return 0
++    }
++}
+diff --git a/src/test/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShareTest.kt b/src/test/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShareTest.kt
+new file mode 100644
+--- /dev/null
++++ b/src/test/kotlin/io/github/numberonebot/chairplay/bridge/GuidanceShareTest.kt
+@@ -0,0 +1,77 @@
++package io.github.numberonebot.chairplay.bridge
++
++import com.shilapi.xcertplay.iap2.wire.Iap2Frame
++import org.junit.Assert.assertArrayEquals
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import java.io.ByteArrayInputStream
++import java.io.DataInputStream
++
++class GuidanceShareTest {
++    @Before
++    fun fresh() = GuidanceShare.end()
++
++    /** A 0x5202: the display component (parameter 0), its index (parameter 1, u16) and a type (parameter 3). */
++    private fun maneuver(index: Int, tag: Int) = Iap2Frame(0x5202, byteArrayOf(0, 6, 0, 0, 0, 7,
++        0, 6, 0, 1, (index shr 8).toByte(), index.toByte(), 0, 5, 0, 3, tag.toByte()))
++
++    private fun route(tag: Int) = Iap2Frame(0x5201, byteArrayOf(0, 5, 0, 1, tag.toByte()))
++
++    private fun frames(bytes: ByteArray): List<Iap2Frame> {
++        val input = DataInputStream(ByteArrayInputStream(bytes))
++        val out = mutableListOf<Iap2Frame>()
++        while (input.available() > 0) {
++            val id = input.readUnsignedShort()
++            out += Iap2Frame(id, ByteArray(input.readInt()).also { input.readFully(it) })
++        }
++        return out
++    }
++
++    @Test
++    fun `a new reader gets every maneuver, then the route`() {
++        GuidanceShare.frame(route(1))
++        GuidanceShare.frame(maneuver(1, 10))
++        GuidanceShare.frame(maneuver(0, 20))
++        GuidanceShare.frame(maneuver(1, 11))
++        GuidanceShare.frame(route(2))
++        val batch = GuidanceShare.since(0, 0, 0)!!
++        assertTrue(batch.reset)
++        val got = frames(batch.bytes)
++        assertEquals(listOf(0x5202, 0x5202, 0x5201), got.map { it.messageId })
++        assertArrayEquals(maneuver(0, 20).payload, got[0].payload)
++        assertArrayEquals(maneuver(1, 11).payload, got[1].payload)
++        assertArrayEquals(route(2).payload, got[2].payload)
++    }
++
++    @Test
++    fun `a reader that keeps up gets only what came after`() {
++        GuidanceShare.frame(maneuver(0, 1))
++        val first = GuidanceShare.since(0, 0, 0)!!
++        GuidanceShare.frame(route(5))
++        val next = GuidanceShare.since(first.session, first.seq, 0)!!
++        assertFalse(next.reset)
++        assertEquals(listOf(0x5201), frames(next.bytes).map { it.messageId })
++        assertNull(GuidanceShare.since(next.session, next.seq, 0))
++    }
++
++    @Test
++    fun `a session's end starts a new one with no route`() {
++        GuidanceShare.frame(maneuver(0, 1))
++        val before = GuidanceShare.since(0, 0, 0)!!
++        GuidanceShare.end()
++        val after = GuidanceShare.since(before.session, before.seq, 0)!!
++        assertTrue(after.reset)
++        assertTrue(after.session != before.session)
++        assertEquals(0, after.bytes.size)
++    }
++
++    @Test
++    fun `other messages are not kept`() {
++        GuidanceShare.frame(Iap2Frame(0x5001, byteArrayOf(0, 5, 0, 1, 1)))
++        assertEquals(0, GuidanceShare.since(0, 0, 0)!!.bytes.size)
++    }
++}

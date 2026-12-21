@@ -287,6 +287,13 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   The page's Route Simulation plays to ChairPlay's iPhone with the CarPlay session: `scripts/emulator/route_emu.c` does
   nbt_carplay's part (the drive the page writes, as a GPX track to ChairPlay's `POST /api/track`, its speed factor as
   `pace:`, the status for the page's map).
+  The cluster: `nbt_cluster` runs as boot.sh starts it (fetched over TFTP; no instrument cluster answers here, so a
+  6WB unless the package says `cluster-6wa`), and the page's simulated cluster shows what it draws. Its guidance
+  (`nav.state`) comes from `scripts/emulator/nav_emu.c`, which compiles nbt_carplay's own code: the iPhone's route
+  guidance (Apple Maps, Google Maps: cp_iap2.c) from ChairPlay's `GET /api/guidance` (`patches/chairplay/0003`, the
+  messages as the iPhone sent them), and Waze's turn card (cp_alt_card.h / cp_alt_pub.h, with "Show Waze arrows") from
+  ChairPlay's AltScreen picture. The network part of the boot is a script in the image (`/boot/aa/emu-net.sh`): the
+  boot command has a length limit.
 - A real iPhone through ChairPlay (`modules/ChairPlay`, with `patches/chairplay`). With the CarPlay session (the
   default `--phone`), `build_all.py --emulator` builds it (`gradlew installDist`, JDK 17; the first build takes
   minutes and the network) and starts it with its settings folder `local\emulator\chairplay\` (put its `offline-mfi\`

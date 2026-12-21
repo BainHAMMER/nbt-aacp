@@ -114,6 +114,7 @@ GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_sta
                            ["-shared", "-lsocket", "-DFRAME_PORT=8879"]),
          "libprio_floor.so": ("scripts/emulator/prio_floor.c", "/boot/aa/libprio_floor.so", ["-shared"]),
          "route_emu": ("scripts/emulator/route_emu.c", "/boot/aa/route_emu", ["-lsocket", "-lm"]),
+         "nav_emu": ("scripts/emulator/nav_emu.c", "/boot/aa/nav_emu", ["-I" + str(ROOT / "src/carplay"), "-lsocket", "-lm"]),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
 KNOB = "/boot/aa/nbt_knob"
@@ -290,6 +291,43 @@ def check(emulator):
         raise SystemExit("emulator: %s is only a Git LFS pointer: git lfs pull in %s" % (image, emulator))
 
 
+NET_SCRIPT = "/boot/aa/emu-net.sh"
+# guest programs fetched over the network rather than put into the image (near its size limit, see WEB)
+NET_PROGRAMS = ("route_emu", "nav_emu")
+
+
+def net_script(guest=()):
+    """The guest's network (QEMU's user network: the guest 10.0.2.15, this PC 10.0.2.2; io-pkt already runs, lo0 only),
+    and what uses it: nbt_cluster and nbt_remote, fetched from QEMU's TFTP server (TFTP_DIR; the image has no room), and
+    with the CarPlay session ChairPlay's helpers: route_emu (the page's Route Simulation) and nav_emu (the cluster's
+    guidance). nbt_cluster as boot.sh starts it: 6WA or 6WB from the package's files (no cluster answers here: 6WB)."""
+    rt = RT_DIR
+    lines = ["# scripts/emulator.py net_script: the emulator's network and what uses it",
+             PCI_SERVER[1], "/boot/bin/mount -T io-pkt " + NIC_DRIVER[1], "/boot/bin/sleep 1",
+             "/boot/bin/ifconfig wm0 10.0.2.15/24 up", ROUTE[1] + " add default 10.0.2.2", "/boot/bin/sleep 20",
+             "/boot/bin/ln -sP %s /opt/sys/lib/libwal_nvidia.so" % GUEST["libwal_emu.so"][1],
+             "/boot/bin/mkdir -p /fs/ram3/nbt-web-server /fs/ram3/nbt-cluster-run",
+             "if test -e %s/cluster-off; then echo 'cluster guidance off (cluster-off)'; else" % rt,
+             "  cd /fs/ram3/nbt-cluster-run",
+             "  CA=; test -e %s/cluster-6wa && CA=--6wa; test -e %s/cluster-6wb && CA=--6wb" % (rt, rt),
+             "  F15=; test -e %s/cluster-f15-hud && F15=--f15-hud" % rt,
+             "  %s 10.0.2.2 nbt_cluster nbt_cluster && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_cluster $CA $F15 "
+             "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1]),
+             "fi",
+             "cd /fs/ram3/nbt-web-server",
+             "%s 10.0.2.2 nbt_remote nbt_remote && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1 &"
+             % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1])]
+    if EMULATED_PHONE == "carplay":
+        host, port = CHAIRPLAY_AT.rsplit(":", 1)
+        host = "10.0.2.2" if host in ("127.0.0.1", "localhost") else host
+        lines.append("/boot/bin/mkdir -p /fs/ram3/nbt-emu; cd /fs/ram3/nbt-emu")
+        for name in NET_PROGRAMS:
+            if name in guest:
+                lines.append("%s 10.0.2.2 %s %s && ./%s %s %s %s > /dev/ser1 2>&1 &"
+                             % (GUEST["tftp_get"][1], name, name, name, host, port, CHAIRPLAY_AT))
+    return "\n".join(lines) + "\n"
+
+
 def install_commands(services=False, guest=(), version="emulator build", overlay=False):
     slot = RT_DIR + "/slot-a"
     extra = ""
@@ -328,20 +366,9 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
         extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '%s --look %s --to %s --font %s > /dev/ser1 2>&1' & "
                   % (GUEST["nbt_notice"][1], look, OVERLAY_FILE, NOTICE_FONT[1]))
     if WEB:
-        # QEMU's user network: the guest at 10.0.2.15; io-pkt already runs (the image's startup, lo0 only)
-        extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '%s; /boot/bin/mount -T io-pkt %s; /boot/bin/sleep 1; "
-                  "/boot/bin/ifconfig wm0 10.0.2.15/24 up; %s add default 10.0.2.2; /boot/bin/sleep 20; "
-                  "/boot/bin/mkdir -p /fs/ram3/nbt-web-server; /boot/bin/ln -sP %s /opt/sys/lib/libwal_nvidia.so; "
-                  "cd /fs/ram3/nbt-web-server; %s 10.0.2.2 nbt_remote nbt_remote > /dev/ser1 2>&1 && "
-                  "NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1' & "
-                  % (PCI_SERVER[1], NIC_DRIVER[1], ROUTE[1], GUEST["libwal_emu.so"][1], GUEST["tftp_get"][1], DSI_LIB,
-                     GUEST["libprio_floor.so"][1]))
-        if EMULATED_PHONE == "carplay" and "route_emu" in guest:
-            # the page's Route Simulation to ChairPlay's iPhone (route_emu.c); this PC is 10.0.2.2 for the guest
-            host, port = CHAIRPLAY_AT.rsplit(":", 1)
-            extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '/boot/bin/sleep 25; %s %s %s %s > /dev/ser1 2>&1' & "
-                      % (GUEST["route_emu"][1], "10.0.2.2" if host in ("127.0.0.1", "localhost") else host, port,
-                         CHAIRPLAY_AT))
+        # the network and what uses it, from a script in the image (net_script): the boot command has a length limit
+        # (a longer one: "Unable to start /boot/bin/sh (22)", emulator 2026-12-21)
+        extra += "/boot/bin/on -p 13 /boot/bin/sh %s > /dev/ser1 2>&1 & " % NET_SCRIPT
     if "fake_diag" in guest:
         # the head unit's diagnostic server for nbt_reset; at 13, as the programs above
         extra = "/boot/bin/on -p 13 %s & %s" % (GUEST["fake_diag"][1], extra)
@@ -583,7 +610,8 @@ def build_image(emulator, payload, folder, knob=None, extra=None, guest=None, li
     if knob:
         add[KNOB.lstrip("/")] = knob
     for name, path in (guest or {}).items():
-        add[GUEST[name][1].lstrip("/")] = path
+        if not (WEB and name in NET_PROGRAMS):
+            add[GUEST[name][1].lstrip("/")] = path
     if "nbt_notice" in (guest or {}):
         add[NOTICE_FONT[1].lstrip("/")] = ROOT / NOTICE_FONT[0]
     if knob and emulated_steps():
@@ -591,6 +619,10 @@ def build_image(emulator, payload, folder, knob=None, extra=None, guest=None, li
         steps.write_text("".join(s + "\n" for s in emulated_steps()), encoding="ascii", newline="\n")
         add[STEPS_FILE.lstrip("/")] = steps
     add.update(extra or {})
+    if WEB:
+        net = folder / "emu-net.sh"
+        net.write_text(net_script(guest or ()), encoding="ascii", newline="\n")
+        add[NET_SCRIPT.lstrip("/")] = net
     repack(source, output, replace, add, add_mode=0o755)
     return output
 
@@ -823,7 +855,12 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
     if knob and all(n in guest for n in needed) and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
         served = folder / TFTP_DIR
         served.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(payload / "slot/nbt_remote", served / "nbt_remote")
+        for program in ("nbt_remote", "nbt_cluster"):
+            if (payload / "slot" / program).is_file():
+                shutil.copy2(payload / "slot" / program, served / program)
+        for name in NET_PROGRAMS:
+            if name in guest:
+                shutil.copy2(guest[name], served / name)
         for (_, there), path in zip((NIC_DRIVER, PCI_SERVER, ROUTE), sdk):
             extra[there.lstrip("/")] = path
         os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:0.0.0.0:%d-:%d "
