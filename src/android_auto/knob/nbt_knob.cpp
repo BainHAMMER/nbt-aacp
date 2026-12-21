@@ -2220,12 +2220,13 @@ void telIfNeeded() {
 // meantime drops the resume. A long press is the Google Assistant (CcsInput, NBT_PTT_ASSISTANT): nothing here.
 // Calls (user 2026-11-20: pause on a call made / answered in iDrive, play again after it). Car 2026-11-20: a call
 // does not mute Android Auto's source with state 04; it adds connection 090 to the 100E table (00 f6 01 00 90 01, then
-// 00 f6 00 00 90 00). While 090 (or 093, the second phone's in the same category: a guess) is in the table, the
-// phone is paused if it played on Android Auto's source; it plays again when the call connection is gone.
+// 00 f6 00 00 90 00). iDrive's telephone 2 has its own: 163 ringing, 160 talking (car 2026-12-22: a call on it was not
+// seen, and iDrive's call screen stayed over Android Auto); 093 is the ring of telephone 1. While one of them is in the
+// table, the phone is paused if it played on Android Auto's source; it plays again when the call connection is gone.
 // NBT_CALL_PAUSE=0 off.
 bool g_callPause = true;
 bool g_callActive = false, g_callPaused = false;   // under g_voiceMx
-bool isCallConnection(unsigned id) { return id == 0x090 || id == 0x093; }
+bool isCallConnection(unsigned id) { return id == 0x090 || id == 0x093 || id == 0x160 || id == 0x163; }
 bool g_voiceHeld = false;
 long long g_voiceDownMs = 0;
 bool g_voicePaused = false, g_voiceMuted = false;

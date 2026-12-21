@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
+  call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
+
 ### In short: what test/next has that the release 2026.12.14.48 does not
 
 For testers. One line per change; the entries below this list have the details. After each line: **car** = seen

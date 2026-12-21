@@ -698,7 +698,7 @@ bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
     return true;
 }
 // iDrive's call screens (user 2026-11-20: during calls iDrive takes the screen from Android Auto; NAV brought it back).
-// A call that starts (connection 090 in the 100E table; nbt_knob: /fs/ram3/nbt-aa-call while it is up) with Android
+// A call that starts (its connection in the 100E table: isCallConnection in nbt_knob.cpp; nbt_knob: /fs/ram3/nbt-aa-call while it is up) with Android
 // Auto on screen, or left less than 3 s before (the call screen can come first), is "over Android Auto" until 6 s after
 // it ends. Meanwhile our page losing the focus for 2.5 s without an iDrive key is one of iDrive's call screens (car
 // 2026-11-20: one when the call is made, another ~8 s after the other party answered, which the Checker's hold did not
@@ -1814,7 +1814,7 @@ void TargetPoll::run() {
         const bool up=access(kCall,F_OK)==0;
         if(up!=g_callUp){
             g_callUp=up;
-            plog(up?"call: connection 090 up":"call: connection 090 gone",0);
+            plog(up?"call: connection up":"call: connection gone",0);
             if(up){
                 g_callStartMs=now;
                 g_callOverAa=running&&(access(kHidden,F_OK)!=0||now-g_aaLeftMs<3000);
