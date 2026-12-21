@@ -421,6 +421,7 @@ static void* bt_thread(void* arg)
     /* Register the 128-bit Wireless AA UUID in the single DevB slot; if a crashed run left it
      * registered, deregister and retry once. */
     for (attempt = 0; attempt < 2 && !registered && !g_stop; ++attempt) {
+        const char* err;
         int rrc;
         buf[0] = '\0';
         snprintf(cmd, sizeof(cmd),
@@ -435,7 +436,11 @@ static void* bt_thread(void* arg)
             registered = 1;
             break;
         }
-        printf("AA_BT_UUID_REGISTER_ATTEMPT n=%d rc=%d resp=%.120s\n", attempt + 1, rrc, buf);
+        /* WICOME's error name only: with rc 0 or -1 buf is another message, maybe a BSS_GAP_SERVICE_REQUEST with the
+         * phone's address (read below) */
+        err = rrc > 0 ? strstr(buf, "BSS_GAP_ERROR_") : NULL;
+        printf("AA_BT_UUID_REGISTER_ATTEMPT n=%d rc=%d err=%.*s\n", attempt + 1, rrc,
+               err ? (int)strcspn(err, " ;'") : 0, err ? err : "");
         if (attempt == 0) {
             snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "' ;",
                      call_id++);
