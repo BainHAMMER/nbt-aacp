@@ -187,17 +187,50 @@ def git(*args, check=True, quiet=False):
                           stdout=subprocess.DEVNULL if quiet else None, stderr=subprocess.DEVNULL if quiet else None)
 
 
+def patched_files(patches):
+    """The paths the patches touch (their "diff --git a/<path>" lines)."""
+    paths = set()
+    for patch in patches:
+        for line in patch.read_text(encoding="utf-8").splitlines():
+            if line.startswith("diff --git a/"):
+                paths.add(line.split()[2][2:])
+    return paths
+
+
+def applied_count(folder, patches):
+    """How many of the patches (in order) the module has: the most, from the last down, that reverse one after the
+    other. Tried on a copy of the files they touch, in a scratch repository with the module's line-ending setting
+    (git apply reads the files as the module's checkout does): a later patch may change a file an earlier one made
+    (chairplay 0003 on 0002's GrabRoutes.kt), so one patch alone does not say whether it is applied."""
+    import tempfile
+    autocrlf = subprocess.run(["git", "-C", str(folder), "config", "core.autocrlf"], capture_output=True,
+                              text=True).stdout.strip() or "false"
+    files = patched_files(patches)
+    for count in range(len(patches), 0, -1):
+        with tempfile.TemporaryDirectory() as scratch:
+            subprocess.run(["git", "init", "-q", scratch], check=True)
+            subprocess.run(["git", "-C", scratch, "config", "core.autocrlf", autocrlf], check=True)
+            for path in files:
+                if (folder / path).is_file():
+                    (Path(scratch) / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(folder / path, Path(scratch) / path)
+            if all(subprocess.run(["git", "-C", scratch, "apply", "--reverse", "--whitespace=nowarn", str(p)],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+                   for p in reversed(patches[:count])):
+                return count
+    return 0
+
+
 def prepare_modules():
     """The submodules checked out (git submodule update --init the first time), the emulator's image through Git LFS,
-    and our patches applied: each one unless it already is (git apply --reverse --check)."""
+    and our patches applied in order, from the first the module does not have yet (applied_count)."""
     for path, patches in MODULES:
         folder = ROOT / path
         if not (folder / ".git").exists():
             print("module %s: checking out" % path)
             git("submodule", "update", "--init", "--recursive", path)
-        for patch in sorted((ROOT / patches).glob("*.patch")):
-            if git("-C", str(folder), "apply", "--reverse", "--check", str(patch), check=False, quiet=True).returncode == 0:
-                continue
+        todo = sorted((ROOT / patches).glob("*.patch"))
+        for patch in todo[applied_count(folder, todo):]:
             if git("-C", str(folder), "apply", "--check", str(patch), check=False, quiet=True).returncode != 0:
                 raise SystemExit("module %s: %s neither applies nor is applied (the module changed?)" % (path, patch.name))
             git("-C", str(folder), "apply", "--whitespace=nowarn", str(patch))
