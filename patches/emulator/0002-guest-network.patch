@@ -1,0 +1,15 @@
+diff --git a/work/graphics-port/hmi-runner/run_hmi.py b/work/graphics-port/hmi-runner/run_hmi.py
+--- a/work/graphics-port/hmi-runner/run_hmi.py
++++ b/work/graphics-port/hmi-runner/run_hmi.py
+@@ -350,7 +350,10 @@
+                 f"shift={icount_shift},sleep=on" if idle_sleep else f"shift={icount_shift},sleep=off"),
+                "-kernel", str(envelope), "-display", "none",
+                "-serial", "file:" + str(serial_path), "-monitor", "none",
+-               "-qmp", f"tcp:127.0.0.1:{monitor_port},server=on,wait=off", "-nic", "none",
++               "-qmp", f"tcp:127.0.0.1:{monitor_port},server=on,wait=off",
++               # NBT_EMULATOR_NET: QEMU arguments for a network card for the guest, e.g. "-netdev
++               # user,id=net0,hostfwd=tcp:127.0.0.1:8000-:8000 -device e1000,netdev=net0,romfile="; none without it
++               *(os.environ.get("NBT_EMULATOR_NET", "").split() or ["-nic", "none"]),
+                "-no-reboot", "-no-shutdown"]
+     if not instruction_counting:
+         at = command.index('-icount')

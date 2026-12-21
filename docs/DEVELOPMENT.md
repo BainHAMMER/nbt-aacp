@@ -274,6 +274,12 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   splash and no notice. `set NBT_EMULATOR_NOTICE_LOOK=idrive` plays a version's first start with the notice
   (`picture`: drawn as over the phone's picture). nbt_decoder itself cannot go into the
   image: with it the image did not boot (emulator 2026-12-11, the kernel stopped at once).
+- The web page (`nbt_remote`, docs/REMOTE.md) at `http://127.0.0.1:8000/` (admin / admin): QEMU gets a network
+  card with that port forwarded (`patches/emulator/0002`, `NBT_EMULATOR_NET`), the guest a PCI server and its driver
+  from the QNX SDK (`pci-bios`, `devnp-e1000.so`). `nbt_remote` does not fit into the image (2.9 MB larger, the kernel
+  stopped at its start), so it is fetched at boot from QEMU's TFTP server (`scripts/emulator/tftp_get.c`,
+  `local\emulator\tftp\`). Menus, settings and keys work; the screen picture does not (it needs the car's
+  `libwal_nvidia.so`).
 - A real iPhone through ChairPlay (`modules/ChairPlay`, with `patches/chairplay`). With the CarPlay session (the
   default `--phone`), `build_all.py --emulator` builds it (`gradlew installDist`, JDK 17; the first build takes
   minutes and the network) and starts it with its settings folder `local\emulator\chairplay\` (put its `offline-mfi\`
