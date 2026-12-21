@@ -211,10 +211,13 @@ def prepare_modules():
 CHAIRPLAY = ROOT / MODULES[1][0]
 CHAIRPLAY_AT = "127.0.0.1:7529"            # its ui.port's default; another PC's with --chairplay (NBT_CHAIRPLAY)
 # ChairPlay as the car's screens: CarPlay 1280x480 at 30 fps (nbt_carplay's main screen) and the AltScreen as
-# cp_alt.c declares it (1280x200, the turn card: Waze's card for the cluster)
+# cp_alt.c declares it (1280x200, the turn card: Waze's card for the cluster); and its position to the iPhone over
+# CarPlay, for the web page's Route Simulation (route_emu.c): off, ChairPlay played the drive but the iPhone got nothing
+# ("carplay-reconnect-needed", emulator 2026-12-21); the iPhone learns of it when it connects
 CHAIRPLAY_SETTINGS = {"display.width": "1280", "display.height": "480", "display.fps": "30",
                       "altscreen.enabled": "true", "altscreen.width": "1280", "altscreen.height": "200",
                       "altscreen.content": "card"}
+CHAIRPLAY_GPS = {"gps.enabled": "true", "gps.method": "carplay"}   # in its file; a running one: POST gps-enabled
 
 
 def chairplay_api(route, body=None):
@@ -242,8 +245,10 @@ def chairplay(folder, at=None):
         os.environ["NBT_CHAIRPLAY"] = CHAIRPLAY_AT   # the viewer, and so the renderer, inherit it
     if chairplay_api("state") is not None:
         answer = chairplay_api("settings", {"changes": CHAIRPLAY_SETTINGS})
-        print("chairplay: running at %s, its settings set (%s); a changed screen size applies from the next "
-              "connection" % (CHAIRPLAY_AT, "done" if answer is not None else "refused"))
+        gps = chairplay_api("gps-enabled", {"enabled": True})
+        print("chairplay: running at %s, its settings set (%s), its GPS to the iPhone on (%s); a changed screen size and "
+              "the GPS apply from the next connection" % (CHAIRPLAY_AT, "done" if answer is not None else "refused",
+                                                          "done" if gps is not None else "refused"))
         return
     if at:
         print("chairplay: nothing answers at %s (started there? port open in its firewall?): the emulator asks it "
@@ -264,8 +269,9 @@ def chairplay(folder, at=None):
     folder.mkdir(parents=True, exist_ok=True)
     settings = folder / "settings.properties"
     lines = settings.read_text(encoding="utf-8").splitlines() if settings.is_file() else []
-    lines = [l for l in lines if l.split("=", 1)[0].strip() not in CHAIRPLAY_SETTINGS]
-    settings.write_text("\n".join(lines + ["%s=%s" % kv for kv in CHAIRPLAY_SETTINGS.items()]) + "\n", encoding="utf-8")
+    wanted = dict(CHAIRPLAY_SETTINGS, **CHAIRPLAY_GPS)
+    lines = [l for l in lines if l.split("=", 1)[0].strip() not in wanted]
+    settings.write_text("\n".join(lines + ["%s=%s" % kv for kv in wanted.items()]) + "\n", encoding="utf-8")
     launcher = CHAIRPLAY / "build/install/chairplay/bin/chairplay.bat"
     subprocess.Popen(["cmd", "/c", str(launcher), "run"], cwd=str(folder), env=env, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
