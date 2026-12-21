@@ -14,6 +14,13 @@ knob, push, BACK, OPTION and MENU. Imported by scripts/emulator.py's viewer star
     configuration, C30, first; until then keys are refused, "controller_configured" in controller-events.jsonl);
   - adds the tilts and the other hard keys of the car's controller (MEDIA, NAV, TEL, COM);
   - adds "press:<key>" and "release:<key>" actions (a key held as long as the caller waits, e.g. a long BACK);
+  - keeps a held key held through a new knob configuration: iDrive sends one (C30, a new handle) on MENU, and the
+    emulator's controller then forgot its held keys, so MENU's release was never sent and iDrive and nbt_knob took
+    it as held for good: no later MENU did anything (emulator 2026-12-21);
+  - sends the controller's status (E5/0F C06) every STATUS_S seconds as the car's controller does: nbt_knob takes
+    iDrive's address from it for the MENU and BACK it hands back to iDrive (sendHmiKey). The emulator's controller
+    sent it once, before nbt_knob ran, so nbt_knob sent them to the car's 2021, not to the emulator's iDrive: MENU
+    on our page did nothing until another key (emulator 2026-12-21);
   - makes the viewer's buttons and keys hold as the car's do (user 2026-12-06: long presses from the interface): a
     button sends the press when the mouse button goes down and the release when it comes up, a key on its key down
     and key up (Esc / Backspace BACK, Enter OK, M MENU, O OPTION, left / right tilt, F1 MENU, F3 MEDIA, F4 NAV,
@@ -22,8 +29,14 @@ knob, push, BACK, OPTION and MENU. Imported by scripts/emulator.py's viewer star
     does nothing here.
 Nothing in the emulator's folder is changed: its modules are patched in memory.
 """
+import threading
+
 import native_controls
 import run_hmi
+import session
+
+STATUS = "nbt:status"   # the action for the periodic status
+STATUS_S = 2            # the car's controller: every 2 s (nbt_knob.cpp, sendHmiKey)
 
 TILTS = {"tilt_up": 1, "tilt_right": 2, "tilt_down": 4, "tilt_left": 8}
 HARD_KEYS = {"com": (0, 0x08), "media": (0, 0x10), "nav": (0, 0x20), "tel": (0, 0x40)}
@@ -57,15 +70,33 @@ def _tilt(self, name, down):
         return [self._status(0xE5, 1, 0xC20, payload)]
 
 
+def _held(self):
+    """The keys pressed and not yet released, whatever the knob configurations in between ("pressed" is cleared on
+    each new one)."""
+    if not hasattr(self, "nbt_held"):
+        self.nbt_held = set()
+    return self.nbt_held
+
+
 def _press_key(self, name):
-    return _tilt(self, name, True) if name in TILTS else _press(self, name)
+    with self._lock:
+        out = _tilt(self, name, True) if name in TILTS else _press(self, name)
+        if out:
+            _held(self).add(name)
+        return out
 
 
 def _release_key(self, name):
-    return _tilt(self, name, False) if name in TILTS else _release(self, name)
+    with self._lock:
+        if name in _held(self):
+            _held(self).discard(name)
+            self.pressed.add(name)   # dropped by a new configuration since its press: its release still goes out
+        return _tilt(self, name, False) if name in TILTS else _release(self, name)
 
 
 def _click(self, name):
+    if name == STATUS:
+        return [self.readiness_frame()]
     if name.startswith("press:"):
         return self.press(name[6:])
     if name.startswith("release:"):
@@ -124,7 +155,22 @@ def _install_viewer():
     viewer.LiveViewer.__init__ = __init__
 
 
+_start = session.NativeInputSession.start
+
+
+def _start_with_status(self):
+    """The session, and the controller's periodic status once iDrive has configured the controller."""
+    _start(self)
+
+    def status():
+        while not self.stop_event.wait(STATUS_S):
+            if self.ready:
+                self.actions.put(STATUS)
+    threading.Thread(target=status, name="nbt-ccs-status", daemon=True).start()
+
+
 def install():
+    session.NativeInputSession.start = _start_with_status
     run_hmi.run = _run_without_hal
     Peripheral.BUTTONS = dict(Peripheral.BUTTONS, **HARD_KEYS)
     Peripheral.press, Peripheral.release, Peripheral.click = _press_key, _release_key, _click
