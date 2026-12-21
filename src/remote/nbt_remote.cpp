@@ -2362,19 +2362,15 @@ int main(int argc, char** argv) {
             if (!c->sniffed) continue;
             ssize_t n = 0;
             int why = 0;                            // errno of the last read: handling what came may change errno
-            bool got = false;
             for (int k = 0; k < 32; ++k) {          // TLS may hold more than the socket says: all of it
                 n = connRecv(c, b, sizeof(b));
                 why = errno;
                 if (n <= 0) break;
-                got = true;
                 c->last = nowMs();
                 c->in.append(b, (size_t)n);
+                if (c->in.size() > web::kMaxHeader + web::kMaxBody + sizeof(b)) { over[i] = true; break; }
+                received(c);                        // after each read: an upload over TLS would pile up past the limit
                 if (!c->tls) break;
-            }
-            if (got) {
-                if (c->in.size() > web::kMaxHeader + web::kMaxBody + sizeof(b)) over[i] = true;
-                else received(c);
             }
             if (tlsFailed(c) || n == 0 || (n < 0 && why != EAGAIN && why != EWOULDBLOCK && why != EINTR)) over[i] = true;
         }
