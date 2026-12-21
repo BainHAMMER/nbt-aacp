@@ -9,6 +9,7 @@
  * (BSS_GAP_SupportedServicesGet) but nothing after it: a WICOME that stays quiet. aa_bt_stop() must still return
  * (native_service kills the program 5 s after its SIGTERM, nbt_native_service.c end()) and the UUID's deregister must
  * have gone out. Stopped once registered, and once while the register's answer is still awaited.
+ * And whose phone gets the service: only one ticked for wireless (aa_bt_allowed; its tick files in /tmp/nbt-tests).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -17,9 +18,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
+#define AA_BT_TICK_DIR "/tmp/nbt-tests/aa-bt"
 static int fake_open(const char* path, int flags, ...);
 #define open fake_open
 #include "aa_bt.c"
@@ -132,6 +135,25 @@ int main(void)
     ok &= same("WifiInfoResponse", f, encode_info_response(f, sizeof(f), &up), info, sizeof(info) - 1);
     ok &= stop(0);
     ok &= stop(1);
+    {   /* whose phone: the tick of Settings > Connections > Wireless (addresses made up) */
+        char shape[32];
+        FILE* t;
+        int tick;
+        mkdir("/tmp/nbt-tests", 0755);
+        mkdir(AA_BT_TICK_DIR, 0755);
+        unlink(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+        t = fopen(AA_BT_TICK_DIR "/021a2b3c4d5e.on", "w");
+        if (t)
+            fclose(t);
+        tick = aa_bt_allowed("02:1A:2B:3C:4D:5E", shape, sizeof(shape)) == 1 && !strcmp(shape, "hh:hh:hh:hh:hh:hh") &&
+               aa_bt_allowed("021a2b3c4d5e", 0, 0) == 1 && aa_bt_allowed("0x021A2B3C4D5E", 0, 0) == 1 &&
+               aa_bt_allowed("02-1A-2B-3C-4D-5E", 0, 0) == 1 && aa_bt_allowed("02:1A:2B:3C:4D:5F", 0, 0) == 0 &&
+               aa_bt_allowed("a phone", shape, sizeof(shape)) == -1 && !strcmp(shape, "h?phonh") &&
+               aa_bt_allowed("", 0, 0) == -1;
+        if (!tick)
+            puts("FAIL the tick for wireless (aa_bt_allowed)");
+        ok &= tick;
+    }
     puts(ok ? "ALL PASSED" : "FAILED");
     return !ok;
 }

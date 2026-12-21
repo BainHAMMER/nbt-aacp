@@ -16,12 +16,17 @@
  *        Phone -> HU: WifiStartResponse (msg_id=7) / WifiConnectStatus (msg_id=6)
  *   7. On stop: BSS_USPP_Disconnect + BSS_GAP_SppUuidDeregister + close(/dev/scp_pss).
  *
+ *
+ * Settings > Connections > Wireless (owner 2026-12-21, nbt_devices.h): step 5 only for a phone that is ticked there
+ * (bt/<addr>.on); another phone's request gets no answer (aa_bt_allowed).
+ *
  * Privacy: phone Bluetooth names, MAC addresses, and Wi-Fi passphrases are never logged.
  *
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 #include "aa_bt.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -33,6 +38,7 @@
 
 #include "../wifi/wifi_link.h"
 #include "aa_video_capture.h"
+#include "nbt_devices.h"
 
 #define AA_BT_SCP_PATH "/dev/scp_pss"
 #define AA_BT_CLIENT   "AAWifi"
@@ -212,6 +218,28 @@ static int gcf_int(const char* msg, const char* key, int* out)
         return -1;
     *out = (int)v;
     return 0;
+}
+
+/* ---- whose phone ----
+ * 1 = ticked for wireless, 0 = not ticked, -1 = WICOME's address text is not understood (it has not been looked at on
+ * a car: taken with or without colons or dashes, and with "0x" in front): such a phone cannot be told apart and is
+ * served as before. shape (may be 0): the text with every hex digit as 'h', for the log, never the address itself. */
+#ifndef AA_BT_TICK_DIR
+#define AA_BT_TICK_DIR NBT_BT_DIR
+#endif
+static int aa_bt_allowed(const char* address, char* shape, size_t shape_size)
+{
+    char hex[13];
+    size_t i;
+    for (i = 0; shape && i + 1 < shape_size && address[i]; ++i)
+        shape[i] = isxdigit((unsigned char)address[i]) ? 'h' : address[i] >= 0x21 && address[i] < 0x7f ? address[i] : '?';
+    if (shape && shape_size)
+        shape[i < shape_size ? i : shape_size - 1] = '\0';
+    if (address[0] == '0' && (address[1] == 'x' || address[1] == 'X'))
+        address += 2;
+    if (nbt_bt_hex(address, hex))
+        return -1;
+    return nbt_bt_on(AA_BT_TICK_DIR, hex);
 }
 
 /* ---- /dev/AA1 RFCOMM worker ---- */
@@ -488,6 +516,16 @@ static void* bt_thread(void* arg)
             if (busy) {
                 puts("AA_BT_SERVICE_REQUEST_IGNORED reason=session-active");
                 continue;
+            }
+            {
+                char shape[32];
+                const int allowed = aa_bt_allowed(addr, shape, sizeof(shape));
+                if (!allowed) {
+                    puts("AA_BT_SERVICE_REQUEST_IGNORED reason=not-ticked-for-wireless");
+                    continue;
+                }
+                if (allowed < 0)
+                    printf("AA_BT_ADDRESS_NOT_UNDERSTOOD shape=%s: served without its tick\n", shape);
             }
             puts("AA_BT_SERVICE_REQUEST service=" AA_BT_SERVICE);
             snprintf(cmd, sizeof(cmd),
