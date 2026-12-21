@@ -33,6 +33,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../android_auto/nbt_devices.h"
 #include "cp.h"
 #include "cp_mdns.h"
 #include "cp_tel.h"
@@ -64,9 +65,11 @@ struct link {
     long long carplay_first_at, carplay_last_at;
     long long start_held_at, start_heard_at, start_asked_at;   /* iap2_bt_start_now() */
     int start_timed_out;
-    int peer;                  /* local wireless Bluetooth: its 4e0e came (bt_phone) */
-    long long other_at;        /* ... another of the car's phones than the driver's: held since then (0: not) */
-    long long wifi_asked_at;   /* ... its 5702 waits for that since then (0: none) */
+    int peer;                  /* our own Wi-Fi (wifi_gated): its 4e0e came (bt_phone) */
+    int refused;               /* ... and names a phone that is not ticked for wireless */
+    unsigned char bt[6];       /* ... that phone's Bluetooth address */
+    long long refused_at;      /* ... the tick looked at again then */
+    long long wifi_asked_at;   /* ... its 5702 waits for its 4e0e since then (0: none) */
     int basic;   /* the identification without the cluster's messages (PHONE_MSGS), after the iPhone rejected them */
     long long lists_at;   /* StartListUpdates once more then (0: done) */
     long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
@@ -554,73 +557,80 @@ int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent
     return 0;
 }
 
-/* Two phones (owner 2026-12-21: a friend's phone on the car's Bluetooth first, ours on our Wi-Fi, CarPlay on neither).
- * /dev/IAP1 is the iAP channel of whichever iPhone has the car's Bluetooth audio, and that one got our Wi-Fi (an iPhone
- * joins on 5703 at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point keeps one station
- * (wifi_ap.c: one that joins puts the other off). Its 4e0e names its Bluetooth address (6 bytes; as text taken too; which
- * one, the log says: not seen on the car yet). One in the car's device list that is not the driver's CarPlay phone
- * (BT_USER, the last CarPlay phone) is another phone: no Wi-Fi and no CarPlayStartSession for BT_OTHER_HOLD_MS, while
- * BT_WAIT_FLAG has nbt_knob ask the car for the driver's phone (its audio, which takes the iAP channel off this one and
- * ends this link); then they go to this one after all (a friend driving alone). Until its 4e0e (0.3 s after its 5702 on
- * the car) the Wi-Fi waits, 2 s at most. */
-#ifndef BT_OTHER_HOLD_MS
-#define BT_OTHER_HOLD_MS 45000
+/* Whose iPhone (owner 2026-12-21: Settings > Connections > Wireless, a tick per phone of the car's; the same day,
+ * before it: a friend's phone on the car's Bluetooth first, ours on our Wi-Fi, CarPlay on neither). /dev/IAP1 is the
+ * iAP channel of whichever iPhone has the car's Bluetooth audio, and that one got our Wi-Fi (an iPhone joins on 5703
+ * at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point keeps one station (wifi_ap.c:
+ * one that joins puts the other off). Its 4e0e names its Bluetooth address (parameter 0, 6 bytes or text; car
+ * 2026-12-21: 57 bytes on the Bluetooth link, 0.3 s after its 5702, and in the tunnel; what is in them the log says
+ * from now on). A phone that is not ticked (bt/<addr>.on, nbt_devices.h) gets nothing of our own Wi-Fi:
+ *   - on the car's Bluetooth: no Wi-Fi (5703) and no CarPlayStartSession for as long as the link lasts, while
+ *     BT_WAIT_FLAG has nbt_knob ask the car for the last CarPlay phone (if that one is ticked: its audio takes the iAP
+ *     channel off this phone and ends this link). Ticked meanwhile (looked at once a second): it goes on;
+ *   - over the cable ("set up over the cable", the offer of our network): no offer, the wired session goes on;
+ *   - in the tunnel (it came over Wi-Fi by itself: it knew the network from before): the session ends.
+ * Until its 4e0e the Wi-Fi waits, 2 s at most; without one, or with no address in it, the phone cannot be told apart
+ * and gets what it got before (logged: "not told apart"). The bridge board's sessions are not looked at. */
+#ifndef BT_TICK_DIR
+#define BT_TICK_DIR NBT_BT_DIR
 #endif
-int iap2_bt_phone(const unsigned char* v, unsigned n, const unsigned char* list, int list_n, const char* user,
-                  unsigned char a[6])
+int iap2_bt_addr(const unsigned char* v, unsigned n, unsigned char a[6])
 {
-    unsigned char u[6];
     char t[19];
-    int i;
-    if (n == 6)
+    if (n == 6) {
         memcpy(a, v, 6);
-    else if (n > 18)
-        return -1;
-    else {
-        memcpy(t, v, n);
-        t[n] = 0;
-        if (hex12(t, a))
-            return -1;
-    }
-    if (!user || hex12(user, u))
         return 0;
-    if (!memcmp(u, a, 6))
-        return 1;
-    for (i = 0; i + 6 <= list_n; ++i)
-        if (!memcmp(list + i, a, 6))
-            return 2;
-    return 0;
+    }
+    if (n > 18)
+        return -1;
+    memcpy(t, v, n);
+    t[n] = 0;
+    return hex12(t, a) ? -1 : 0;
 }
 
-/* 4e0e on the car's Bluetooth: whose iPhone (see above); 1 = another phone's, held */
+/* the links our own Wi-Fi goes over: the car's Bluetooth and the tunnel of the local wireless mode, the cable's offer */
+static int wifi_gated(const struct link* l)
+{
+    return l->mode == IAP2_WIRED ? l->cp->wireless_offer : g_opt.wireless_local;
+}
+
+static int bt_ticked(const unsigned char a[6])
+{
+    char hex[13];
+    nbt_bt_hex6(a, hex);
+    return nbt_bt_on(BT_TICK_DIR, hex);
+}
+
+/* 4e0e on such a link: whose iPhone (see above); 1 = one that is not ticked, refused */
 static int bt_phone(struct link* l, const unsigned char* p, unsigned n)
 {
-    static const char* const said[] = {"not known as the car's", "the driver's CarPlay phone",
-                                       "another of the car's phones than the driver's CarPlay phone"};
-    unsigned char list[1024], a[6];
-    char user[64];
     unsigned len[2] = {0, 0}, id;
-    const int ln = file_read(BT_LIST, list, sizeof(list)), un = file_read(BT_USER, user, sizeof(user) - 1);
     int k = -1;
-    user[un > 0 ? un : 0] = 0;
     for (id = 0; id < 2 && k < 0; ++id) {
         const unsigned char* v = prm_find(p, n, id, &len[id]);
         if (v)
-            k = iap2_bt_phone(v, len[id], list, ln, un > 0 ? user : 0, a);
+            k = iap2_bt_addr(v, len[id], l->bt);
     }
     l->peer = 1;
     if (k < 0) {
-        say("%s: no Bluetooth address in its 4e0e (parameters 0 / 1: %u / %u bytes)", l->name, len[0], len[1]);
+        say("%s: no Bluetooth address in its 4e0e (parameters 0 / 1: %u / %u bytes): not told apart, taken as ticked",
+            l->name, len[0], len[1]);
         return 0;
     }
-    say("%s: the iPhone's Bluetooth %02x:%02x:%02x:%02x:%02x:%02x (4e0e parameter %u): %s", l->name, a[0], a[1], a[2],
-        a[3], a[4], a[5], id - 1, said[k]);
-    if (k != 2)
+    l->refused = !bt_ticked(l->bt);
+    say("%s: the iPhone's Bluetooth %02x:%02x:%02x:%02x:%02x:%02x (4e0e parameter %u, %u bytes): %s", l->name, l->bt[0],
+        l->bt[1], l->bt[2], l->bt[3], l->bt[4], l->bt[5], id - 1, len[id - 1],
+        !l->refused                 ? "ticked for wireless"
+        : l->mode == IAP2_BLUETOOTH ? "not ticked for wireless (Settings > Connections > Wireless): no Wi-Fi and no CarPlay for it"
+        : l->mode == IAP2_TUNNEL    ? "not ticked for wireless (Settings > Connections > Wireless): its session ends"
+                                    : "not ticked for wireless: our Wi-Fi is not offered to it");
+    if (!l->refused)
         return 0;
-    say("%s: no Wi-Fi and no CarPlay for it for %d s: nbt_knob asks the car for the driver's phone", l->name,
-        BT_OTHER_HOLD_MS / 1000);
-    l->other_at = ms_now();
-    flag_set(BT_WAIT_FLAG, 0);
+    l->refused_at = ms_now();
+    if (l->mode == IAP2_BLUETOOTH)
+        flag_set(BT_WAIT_FLAG, 0);
+    else if (l->mode == IAP2_TUNNEL)
+        g_stop = 1;
     return 1;
 }
 
@@ -1380,7 +1390,7 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
     case 0x5702:   /* RequestAccessoryWiFiConfigurationInformation */
         if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_sent >= 5)
             break;
-        if (l->mode == IAP2_BLUETOOTH && g_opt.wireless_local && (!l->peer || l->other_at)) {   /* see bt_phone */
+        if (wifi_gated(l) && (!l->peer || l->refused)) {   /* see bt_phone */
             if (!l->wifi_asked_at)
                 l->wifi_asked_at = ms_now();
             break;
@@ -1393,9 +1403,9 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
         say("%s: wireless CarPlay %savailable", l->name, v && len && v[0] ? "" : "not ");
         break;
     case 0x4e0e:   /* DeviceTransportIdentifierNotification: the Wi-Fi once more, as xcertplay */
-        if (l->mode == IAP2_BLUETOOTH && g_opt.wireless_local && !l->peer && bt_phone(l, p, n))
+        if (wifi_gated(l) && !l->peer && bt_phone(l, p, n))
             break;
-        if (!(l->cp->wireless || l->cp->wireless_offer) || l->wifi_after >= 2)
+        if (l->refused || !(l->cp->wireless || l->cp->wireless_offer) || l->wifi_after >= 2)
             break;
         ++l->wifi_after;
         wifi_configuration(l);
@@ -1624,20 +1634,25 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             say("%s: no identification within 60 s", l->name);
             break;
         }
-        if (l->other_at && now - l->other_at >= BT_OTHER_HOLD_MS) {   /* bt_phone */
-            say("%s: the driver's phone did not take the car's Bluetooth in %d s: this iPhone gets the Wi-Fi and CarPlay",
-                l->name, BT_OTHER_HOLD_MS / 1000);
-            l->other_at = 0;
-            flag_clear(BT_WAIT_FLAG);
-            if (l->start_held_at)
-                l->start_held_at = now, l->start_heard_at = 0;
+        if (l->refused && now - l->refused_at >= 1000) {   /* bt_phone: ticked in the menu meanwhile */
+            l->refused_at = now;
+            if (bt_ticked(l->bt)) {
+                say("%s: the iPhone was ticked for wireless: it goes on", l->name);
+                l->refused = 0;
+                if (mode == IAP2_BLUETOOTH)
+                    flag_clear(BT_WAIT_FLAG);
+                if (l->start_held_at)
+                    l->start_held_at = now, l->start_heard_at = 0;
+            }
         }
-        if (l->wifi_asked_at && !l->other_at && (l->peer || now - l->wifi_asked_at >= 2000)) {
+        if (l->wifi_asked_at && !l->refused && (l->peer || now - l->wifi_asked_at >= 2000)) {
+            if (!l->peer)
+                say("%s: no 4e0e 2 s after its 5702: not told apart, taken as ticked", l->name);
             l->wifi_asked_at = 0;
             ++l->wifi_sent;
             wifi_configuration(l);
         }
-        if (l->start_held_at && !l->carplay_sent && !l->other_at) {
+        if (l->start_held_at && !l->carplay_sent && !l->refused) {
             if (!l->start_heard_at && wifi_link_heard_ms() >= l->start_held_at) {
                 l->start_heard_at = now;
                 say("%s: the iPhone is on our Wi-Fi (%lld ms after it asked)", l->name, now - l->start_held_at);
@@ -1688,7 +1703,8 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
         memset(&g_fav, 0, sizeof(g_fav));
         g_np.written[0] = 0;
     }
-    r = (l->authenticated && !l->start_timed_out && !l->other_at) ? 0 : -1;   /* held: no CarPlay coming, start again */
+    /* a phone refused on the car's Bluetooth: no CarPlay coming, start again */
+    r = (l->authenticated && !l->start_timed_out && !(l->refused && mode == IAP2_BLUETOOTH)) ? 0 : -1;
     while (l->queued)
         free(l->queue[--l->queued]);
     free(l);

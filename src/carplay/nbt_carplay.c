@@ -53,6 +53,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "psa/crypto.h"
+#include "../android_auto/nbt_devices.h"
 #include "cp.h"
 #include "cp_lockdown.h"
 #include "cp_mdns.h"
@@ -562,7 +563,10 @@ static void wired_offer(struct iap2_carplay* cp)
     int n = file_read(WIFI_AP_FILE, text, sizeof(text) - 1);
     if (n <= 0)
         n = file_read(WIFI_AP_KEPT, text, sizeof(text) - 1);
-    if (n <= 0 || g_opt.wireless || (getenv("NBT_WIFI_OFFER") && !strcmp(getenv("NBT_WIFI_OFFER"), "0")))
+    /* only while a phone is ticked for wireless (Settings > Connections > Wireless); which phone this one is, its 4e0e
+     * says (cp_iap2.c, bt_phone: one that is not ticked gets no network) */
+    if (n <= 0 || g_opt.wireless || !nbt_bt_any(NBT_BT_DIR) ||
+        (getenv("NBT_WIFI_OFFER") && !strcmp(getenv("NBT_WIFI_OFFER"), "0")))
         return;
     text[n] = 0;
     while (*p) {
