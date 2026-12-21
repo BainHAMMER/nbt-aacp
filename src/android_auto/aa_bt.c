@@ -361,11 +361,12 @@ static int gcf_read(int scp_fd, char* buf, size_t cap)
     return (int)r;
 }
 
-/* Read up to `max_msgs` GCF messages until one contains `match`. Returns 1 if matched, 0 if not, -1 on read error. */
+/* Read up to `max_msgs` GCF messages until one contains `match`. Returns 1 if matched, 0 if not, -1 on read error.
+ * Once g_stop is set nothing more is waited for: a read then returns only with aa_bt_stop()'s gcf_wake() answer. */
 static int gcf_wait_reply(int scp_fd, const char* match, char* out, size_t cap, int max_msgs)
 {
     int i;
-    for (i = 0; i < max_msgs; ++i) {
+    for (i = 0; i < max_msgs && !g_stop; ++i) {
         const int n = gcf_read(scp_fd, out, cap);
         if (n < 0)
             return -1;
