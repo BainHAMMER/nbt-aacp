@@ -134,6 +134,18 @@ int main() {
         check("2 bytes: no C01", !cdetect::listsC01(two, 2));
         check("0 bytes: no C01", !cdetect::listsC01(one, 0));
     }
+    {   // the colour layout by area 0x15's size answer (Rainer's and dontpannic88's F11), a plain 6WA's refusal
+        const std::vector<uint8_t> f11 = bytes("00 15 01 1E 00 96"), seven = bytes("00 15 01 01 1E 00 96"),
+                                   zero = bytes("00 15 00 00 00 00"), other = bytes("00 17 01 35 01 4A"), err = bytes("05");
+        check("0x15 answers 286 x 150: the colour layout", cdetect::colourLayout(0xD, &f11[0], f11.size()) == 1);
+        check("the same in a 7-byte answer", cdetect::colourLayout(0xD, &seven[0], seven.size()) == 1);
+        check("0x15 answers 0 x 0: plain", cdetect::colourLayout(0xD, &zero[0], zero.size()) == 0);
+        check("refused (Error 05, a plain 6WA): plain", cdetect::colourLayout(0xF, &err[0], err.size()) == 0);
+        check("refused with an ErrorAck: plain", cdetect::colourLayout(0x9, &err[0], err.size()) == 0);
+        check("another area's answer: not this question's", cdetect::colourLayout(0xD, &other[0], other.size()) == -1);
+        check("a ProcessingAck: no answer yet", cdetect::colourLayout(0xA, &f11[0], f11.size()) == -1);
+        check("too short: no answer", cdetect::colourLayout(0xD, &f11[0], 4) == -1);
+    }
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }
