@@ -7,7 +7,7 @@
 // A model phone sends frames of 8192 bytes (2048 stereo frames) while fewer than 10 are unacked, and the queue acks
 // them as they are played (consumed callback). A burst past that window must play out whole, the queue going back to
 // its normal fill by itself; a phone that ignores the acks must stay bounded; guidance and system sounds keep their
-// limits; NBT_AA_MEDIA_MAX / NBT_AA_MEDIA_CUT_TO bring the old limits back.
+// limits.
 #include "aa_media_out.cpp"
 
 using namespace nbt::mediaout;
@@ -27,7 +27,7 @@ const unsigned kWindow = 10;       // the session's ack window (frames)
 static uint8_t g_pcm[kPhoneFrame];
 static size_t g_sent;              // media bytes the model phone has sent
 
-// as start() leaves it, without the A2I library and threads (the environment as the test set it)
+// as start() leaves it, without the A2I library and threads
 static void fresh() {
     for (int i = 0; i < S_N; ++i) { free(g_s[i].buf); memset(&g_s[i], 0, sizeof(g_s[i])); }
     initStreams();
@@ -57,14 +57,6 @@ static void play(unsigned frames, bool paced) {
     }
 }
 
-static char g_envMax[64], g_envCut[64];
-static void env(const char* max, const char* cut) {
-    snprintf(g_envMax, sizeof(g_envMax), "NBT_AA_MEDIA_MAX=%s", max);
-    snprintf(g_envCut, sizeof(g_envCut), "NBT_AA_MEDIA_CUT_TO=%s", cut);
-    putenv(g_envMax);   // empty value: unset (the neighbours' keys read it the same way)
-    putenv(g_envCut);
-}
-
 // normal play with the window full, then `extra` frames at once past it; true if nothing was cut. *maxQ: peak queue
 static bool burst(unsigned extra, unsigned* maxQ, unsigned* settled) {
     fresh();
@@ -83,7 +75,6 @@ int main() {
     unsigned peak = 0, settled = 0;
 
     // (1) a burst the acks will absorb is played whole, and the queue goes back to its normal fill by itself
-    env("", "");
     fresh();
     play(48000 * 3, true);
     const unsigned normal = g_s[S_MEDIA].count;
@@ -115,42 +106,15 @@ int main() {
     check(lowAfterCut != 0xffffffffu && lowAfterCut > kWindow * 2048, "runaway: a cut leaves more than the acked fill");
 
     // (3) guidance / system: as before (about 1.9 s queued before a cut, then 1 s)
-    for (int pass = 0; pass < 2; ++pass) {
-        if (pass) env("24000", "9600");           // the media keys do not touch them
-        fresh();
-        static uint8_t mono[4096];
-        memset(mono, 0x22, sizeof(mono));
-        for (unsigned i = 0; i < 44; ++i) onAudio(8, mono, sizeof(mono));      // 44 x 2048 = 90112 frames at 48 kHz
-        for (unsigned i = 0; i < 28; ++i) onAudio(16, mono, 2048);   // 28 x 1024 frames at 16 kHz: ~1.8 s
-        const bool keep = g_s[S_GUIDE].cut == 0 && g_s[S_GUIDE].count == 90112 && g_s[S_SYSTEM].cut == 0;
-        onAudio(8, mono, sizeof(mono));
-        check(keep, pass ? "guidance / system with the media keys set: 1.9 s queued, no cut"
-                         : "guidance / system: 1.9 s queued, no cut");
-        check(g_s[S_GUIDE].latencyCuts == 1 && g_s[S_GUIDE].count == 48000, "guidance past ~1.9 s: cut to 1 s");
-    }
-
-    // (4) the keys: the old limits back (the same burst is cut to 200 ms), a bad value falls back
-    env("24000", "9600");
     fresh();
-    check(g_mediaMax == 24000 && g_mediaCutTo == 9600, "keys read");
-    play(48000 * 3, true);
-    unsigned before = 0;
-    for (unsigned i = 0; i < 4 && !g_s[S_MEDIA].latencyCuts; ++i) { before = g_s[S_MEDIA].count; send(); }
-    check(g_s[S_MEDIA].latencyCuts == 1 && g_s[S_MEDIA].count == 9600 && before + 2048 <= 12 * 2048,
-          "old limits: a burst to 12 frames is cut to 9600");
-    env("24000", "");
-    fresh();
-    check(g_mediaMax == 24000 && g_mediaCutTo == 9600, "the limit alone: the level after a cut 2/5 of it");
-    env("1000", "");
-    fresh();
-    check(g_mediaMax == kMediaMax && g_mediaCutTo == kMediaCutTo, "a limit out of range: the defaults");
-    env("", "0");
-    fresh();
-    check(g_mediaMax == kMediaMax && g_mediaCutTo == kMediaMax * 2 / 5, "a level under the reserve: 2/5 of the limit");
-    env("", "");
-    fresh();
-    check(g_mediaMax == kMediaMax && g_mediaCutTo == kMediaCutTo, "keys unset: the defaults");
-    check(burst(12, &peak, &settled), "keys unset again: the burst plays whole");
+    static uint8_t mono[4096];
+    memset(mono, 0x22, sizeof(mono));
+    for (unsigned i = 0; i < 44; ++i) onAudio(8, mono, sizeof(mono));      // 44 x 2048 = 90112 frames at 48 kHz
+    for (unsigned i = 0; i < 28; ++i) onAudio(16, mono, 2048);   // 28 x 1024 frames at 16 kHz: ~1.8 s
+    check(g_s[S_GUIDE].cut == 0 && g_s[S_GUIDE].count == 90112 && g_s[S_SYSTEM].cut == 0,
+          "guidance / system: 1.9 s queued, no cut");
+    onAudio(8, mono, sizeof(mono));
+    check(g_s[S_GUIDE].latencyCuts == 1 && g_s[S_GUIDE].count == 48000, "guidance past ~1.9 s: cut to 1 s");
 
     logStats();
     printf("%d checks, %d failed\n", g_checks, g_failed);

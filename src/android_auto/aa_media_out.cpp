@@ -743,24 +743,14 @@ void* promptWriter(void*) {
     return 0;
 }
 
-// Music queue limit / level after a cut (frames at 48 kHz). The phone is paced by the deferred acks: 10 frames of 2048
-// (20480) stay queued in normal play, and after a pause or a short stall it may send a few past its window. A limit of
-// 24000 cut such a burst to 9600: music thrown away, acked as played and sent again at once, heard as a jump for
-// nothing. Now a burst the acks will absorb drains by itself; only a real runaway (more than 1.25 s) is cut, to 1 s,
-// above the acked fill, so at most 0.3 s goes and the phone does not refill it at once.
-// NBT_AA_MEDIA_MAX / NBT_AA_MEDIA_CUT_TO override (24000 / 9600: as before; a level under the reserve or not under
-// the limit: 2/5 of the limit).
-const unsigned kMediaMax = 60000, kMediaCutTo = 48000;
-unsigned g_mediaMax = kMediaMax, g_mediaCutTo = kMediaCutTo;
-
 // reserve before playing / queue limit / level after a cut (frames at 48 kHz). Prompts may wait up to ~2 s for b8.
+// Music: the phone is paced by the deferred acks, 10 frames of 2048 (20480) stay queued in normal play, and after a
+// pause or a short stall it may send a few past its window. A limit of 24000 cut such a burst to 9600: music thrown
+// away, acked as played and sent again at once, heard as a jump for nothing. Now a burst the acks will absorb drains
+// by itself; only a real runaway (more than 1.25 s) is cut, to 1 s, above the acked fill, so at most 0.3 s goes and
+// the phone does not refill it at once.
 void initStreams() {
-    g_mediaMax = kMediaMax; g_mediaCutTo = kMediaCutTo;
-    if (const char* m = getenv("NBT_AA_MEDIA_MAX")) if (*m) g_mediaMax = (unsigned)strtoul(m, 0, 0);
-    if (const char* c = getenv("NBT_AA_MEDIA_CUT_TO")) if (*c) g_mediaCutTo = (unsigned)strtoul(c, 0, 0);
-    if (g_mediaMax <= 4800 || g_mediaMax > 92000) g_mediaMax = kMediaMax;   // above the reserve, room for a push in the ring
-    if (g_mediaCutTo < 4800 || g_mediaCutTo >= g_mediaMax) g_mediaCutTo = g_mediaMax * 2 / 5;   // a reserve's worth at least
-    g_s[S_MEDIA].init("media", 48000, 2, 4800, g_mediaMax, g_mediaCutTo);   // 100 ms / 1.25 s / 1 s
+    g_s[S_MEDIA].init("media", 48000, 2, 4800, 60000, 48000);   // 100 ms / 1.25 s / 1 s
     g_s[S_GUIDE].init("guidance", 48000, 1, 2400, 92000, 48000); // 50 ms / ~1.9 s
     g_s[S_SYSTEM].init("system", 16000, 1, 2400, 92000, 48000);
     g_s[S_MEDIA].channel = 9; g_s[S_GUIDE].channel = 8; g_s[S_SYSTEM].channel = 16;
@@ -800,8 +790,6 @@ bool start(const char* endpoint) {
         if (FILE* f = fopen(kOutOpen, "w")) { fprintf(f, "%s\n", g_main.endpoint); fclose(f); }
     }
     initStreams();
-    if (g_mediaMax != kMediaMax || g_mediaCutTo != kMediaCutTo)
-        printf("AA_MEDIA_OUT media queue limit %u, after a cut %u frames\n", g_mediaMax, g_mediaCutTo);
     // the filter tables, made now rather than in the first buffer (a few ms each); kept for the life of the program
     g_hqrs_off = access(HQRS_OFF_FILE, F_OK) == 0;
     if (g_main.multich && !hqrs_table(kRate, kMultiRate))
