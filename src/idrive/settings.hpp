@@ -69,23 +69,24 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWifiAa, kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlags };
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
                                      "tel-to-carplay","favourites-first","nav-to-phone","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
-                                     "mini-screen","car-gps-on","wifi-aa","web-server","push-long-home",
+                                     "mini-screen","car-gps-on","web-server","push-long-home",
                                      "decoder.panelpage2"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
-// hud-top-mode, nav-street-name and decoder.screennav.
+// hud-top-mode, nav-street-name and decoder.screennav; since 2026-12-22 wifi-aa (the wireless program is chosen by
+// the phone that comes).
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
                                "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
                                "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on","hud-modern-3d",
-                               "hud-top-mode","nav-street-name","decoder.screennav"};
+                               "hud-top-mode","nav-street-name","decoder.screennav","wifi-aa"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
 // a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
 // "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
@@ -117,7 +118,7 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
-                    {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},{3207,3208,kFlagWifiAa,true},
+                    {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},
                     {3301,3302,kFlagWebServer,true},{4401,4402,kFlagPushHome,true},{4404,4405,kFlagSpeed,true},
                     {4407,4408,kFlagAltOverlay,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
@@ -127,48 +128,70 @@ const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
 const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
-// The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout:
-// [Full screen]"); its push opens a page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox
-// class underneath, so the plugin keeps exactly one ticked and ticks the chosen one again if a click unticked it),
-// each with what it does under it in grey. A pick writes the package file (none for the default) and goes back, unless
-// the page has more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1,
-// its raAction base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5);
-// option i: raAction base + 10 + i, raBoolModel base + 14 + i. name and shown: the row's two texts (English, as free
-// text; the left one has room for about 22 characters, the box for about 13: emulator 2026-12-21).
+// The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
+// [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
+// what it does; one line where the options need no words) with a check mark at the chosen one, as iDrive's Settings >
+// Time/date > Time zone. A pick writes the package file (none for the default) and goes back, unless the page has
+// more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
+// base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5); the page's list
+// base + 7, its raListModel base + 8, its raAction base + 9 (its value: the row). name and shown: the row's two
+// texts (the name has room for about 21 letters before the box, the box for about 13: emulator 2026-12-22; the box
+// cannot be moved, see rules_patch.hpp); titles and about: an option's two lines (about 0: one line; a line of
+// about has room for about 77 letters). All English, as free text.
 struct Choice { const char* file; const char* name; int n, def; unsigned base, page; bool stays;
-                const char* const* values; const char* const* shown; };
+                const char* const* values; const char* const* shown; const char* const* titles; const char* const* about; };
 const char* const kOpenValues[]={"never","startup","always"};      // nbt_knob (openMode)
 const char* const kOpenShown[]={"Never","Only at startup","Always"};
+const char* const kOpenAbout[]={"Session is never brought to front after starting",
+                                "Brings session to front only if started as soon as iDrive started",
+                                "Brings session to front as soon as it starts at all times"};
 const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0","3","6","9","12","15","18","21","24"}; // dB
 const char* const kSideValues[]={"auto","left","right"};           // native_service (drive_side)
 const char* const kSideShown[]={"Automatic","Left-hand","Right-hand"};
+const char* const kSideTitles[]={"Automatic","Left-hand drive","Right-hand drive"};
+const char* const kSideAbout[]={"Adjusts session image based on steering wheel position in the vehicle","Driver sits on the left",
+                                "Driver sits on the right"};
 const char* const kSchemeValues[]={"auto","day","night"};          // patch 57: night mode
 const char* const kSchemeShown[]={"Automatic","Always Light","Always Dark"};
 const char* const kAudioSourceValues[]={"f3","f6"};                // native_service (audio_source_f6)
 const char* const kAudioSourceShown[]={"Automatic","Legacy"};
 const char* const kVolumeValues[]={"bmw","compact","off"};         // nbt_decoder: the volume popup
 const char* const kVolumeShown[]={"Regular","Compact","Disabled"};
+const char* const kVolumeAbout[]={"Displays a BMW-like overlay over the image","Displays a compact overlay at the top of the image",
+                                  "Does not show any overlay on the image"};
 const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
 const char* const kLayoutShown[]={"Full screen","Split screen","MINI"};
+const char* const kLayoutAbout[]={"1280x480, CarPlay / Android Auto covers the entire display",
+                                  "800x480, leaves room on the right for iDrive split screen",
+                                  "Session's image leaves the rounded edges free"};
 const char* const kBtValues[]={"auto","always"};                   // boot.sh (maintain-bt-on)
 const char* const kBtShown[]={"Automatic","Always"};
+const char* const kBtAbout[]={"Maintains connection only for Android Auto sessions","Maintains connection for both CarPlay and Android Auto"};
 const char* const kOverlayValues[]={"trip","vehicle","all","none"}; // nbt_decoder's box, as nbt_knob's overlaySet()
 const char* const kOverlayShown[]={"Trip","Vehicle","All","None"};
+const char* const kOverlayTitles[]={"Trip computer","Vehicle information","All of the above","None"};
+const char* const kOverlayAbout[]={"Shows start time, duration, distance, average consumption and average speed",
+                                   "Shows range, fuel level, consumption, temperatures and battery voltage",
+                                   "Shows all data above in a larger box","Do not overlay any information over the stream"};
 const char* const kBmwValues[]={"back","menu","fav8","none"};      // nbt_knob: the car's icon in CarPlay / Android Auto
 const char* const kBmwShown[]={"Send BACK","Send MENU","Shortcut 8","Do nothing"};
-const Choice kChoices[]={{"open-on-connect","Bring session to front:",3,1,4000,46,false,kOpenValues,kOpenShown},
-                         {"drive-side","Driver side:",3,0,4020,48,false,kSideValues,kSideShown},
-                         {"color-scheme","Appearance:",3,0,4040,49,false,kSchemeValues,kSchemeShown},
-                         {"audio-source","Playback method:",2,0,4060,57,false,kAudioSourceValues,kAudioSourceShown},
-                         {"decoder.volpill","Show volume changes:",3,0,4080,64,false,kVolumeValues,kVolumeShown},
-                         {"mini-screen","Layout:",3,0,4100,69,false,kLayoutValues,kLayoutShown},
-                         {"maintain-bt-on","Keep phone connected:",2,0,4120,72,false,kBtValues,kBtShown},
-                         {"panel-at-start","Overlay:",4,3,4140,74,true,kOverlayValues,kOverlayShown},
-                         {"bmw-app","BMW app should:",4,0,4160,76,false,kBmwValues,kBmwShown}};
+const char* const kBmwTitles[]={"Send BACK","Send MENU","Trigger shortcut 8","Do nothing"};
+const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens iDrive's main menu",
+                               "Press button 8 on the user programmable preset row of buttons",
+                               "Clicking the icon will have the running session remain on screen"};
+const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
+                         {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
+                         {"color-scheme","Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,0},
+                         {"audio-source","Playback method",2,0,4060,57,false,kAudioSourceValues,kAudioSourceShown,kAudioSourceShown,0},
+                         {"decoder.volpill","Show volume changes",3,0,4080,64,false,kVolumeValues,kVolumeShown,kVolumeShown,kVolumeAbout},
+                         {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
+                         {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
+                         {"panel-at-start","Overlay",4,3,4140,74,true,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
+                         {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+3+3+2+4+4;
-static inline unsigned choiceAction(const Choice& c,int i) { return c.base+10+(unsigned)i; }
-static inline unsigned choiceModel(const Choice& c,int i) { return c.base+14+(unsigned)i; }
+static inline unsigned choiceList(const Choice& c) { return c.base+7; }
+static inline unsigned choiceListModel(const Choice& c) { return c.base+8; }
+static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
 // Four of them are not one file with the value (choiceGet / choiceSet keep each consistent):
 //   "Playback method" (kAudioSourceChoice): the main audio source the phone's sound plays as, F3 (iDrive's Online
 //     Entertainment 1, input_multich_0, the default: Automatic) or F6 (Online Entertainment 2, input_stereo_1, as
@@ -192,7 +215,7 @@ const int kAudioSourceChoice=3, kVolumeChoice=4, kLayoutChoice=5, kBtChoice=6, k
 // on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
 // updates text model 932 ("Audio gain: +3 dB", texts 175 .. 191) in real time; raAction 931 commits audio-gain on
 // flash (none for 0 dB) and removes kGainLive. As a Choice for choiceGet / choiceSet, without actions or option models.
-const Choice kGain={"audio-gain","Audio gain",17,8,0,0,false,kGainValues,0};
+const Choice kGain={"audio-gain","Audio gain",17,8,0,0,false,kGainValues,0,0,0};
 const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933, kGainTextModel=932, kGainText=175;
 const int kGainMin=-24, kGainStep=3;
 const char* const kGainLive="/fs/ram3/nbt-aa-gain";
@@ -206,7 +229,7 @@ const char* const kGainLive="/fs/ram3/nbt-aa-gain";
 // session asks native_service to connect it again (kReconnectFile, user 2026-12-08: right away): ByeBye, a USB reset of
 // the phone, a new session with the new DPI (a few seconds without picture and sound).
 const char* const kDpiValues[]={"100","110","120","130","140","150","160","170","180","190","200"};
-const Choice kDpi={"interface-dpi","Android Auto DPI",11,5,0,0,false,kDpiValues,0};   // def: dpiChoice()
+const Choice kDpi={"interface-dpi","Android Auto DPI",11,5,0,0,false,kDpiValues,0,0,0};   // def: dpiChoice()
 const unsigned kDpiAction=1105, kDpiModel=1107, kDpiTextModel=1106, kDpiText=164;
 const int kDpiMin=100, kDpiStep=10;
 const char* const kDpiBoot="/fs/ram3/nbt-aa-dpi-boot";

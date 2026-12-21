@@ -6,7 +6,7 @@
 // writes what is in src/idrive/settings.hpp, the plugin's own list. So a new page, row or setting is on the web page as soon as iDrive
 // has it. Only here: buttons that do something (kButtons). A control that nothing here knows is greyed ("Manage Bluetooth
 // devices": iDrive's own page). The XML's lists are filled here as the plugin fills them: a row with a value (settings.hpp
-// kChoices: it opens its selection page) and the devices of Connections (src/idrive/devices.hpp).
+// kChoices: it opens its selection page), a selection page's options and the devices of Connections (src/idrive/devices.hpp).
 #ifndef NBT_REMOTE_MENU_HPP
 #define NBT_REMOTE_MENU_HPP
 
@@ -47,7 +47,8 @@ inline Str deviceRows(unsigned list) {
 
 // {"values":{action: 0 / 1 or a gauge's value}, "gauges":{action:[name, unit]}, "buttons":{action: what it does},
 //  "greyed":[components], "texts":{model: text},
-//  "lists":{list component: {"opens": page, "rows":[[name, value]]} or {"action": its action, "rows":[[ticked, text] ...]}}};
+//  "lists":{list component: {"opens": page, "rows":[[name, value]]} or {"action": its action, "rows":[[ticked, text] ...]}
+//           or, a selection page's, {"action": its action, "one": 1, "rows":[[chosen, name, what it does (if any)] ...]}}};
 // running: the slot in use or 0
 inline Str json(char running) {
     using namespace settings;
@@ -55,7 +56,10 @@ inline Str json(char running) {
     for (int i = 0; i < kBoxCount; ++i) values += item(values, kBoxes[i].action, boxTicked(i) ? "1" : "0");
     for (int c = 0; c < kChoiceCount; ++c) {
         const int now = choiceGet(kChoices[c]);
-        for (int i = 0; i < kChoices[c].n; ++i) values += item(values, choiceAction(kChoices[c], i), i == now ? "1" : "0");
+        Str options;
+        for (int i = 0; i < kChoices[c].n; ++i)
+            options += Str(i ? "," : "") + "[" + (i == now ? "1" : "0") + "," + web::Json::quote(kChoices[c].titles[i]) + (kChoices[c].about ? "," + web::Json::quote(kChoices[c].about[i]) : Str()) + "]";
+        lists += item(lists, choiceList(kChoices[c]), "{\"action\":" + web::num((long long)choiceListAction(kChoices[c])) + ",\"one\":1,\"rows\":[" + options + "]}");
         lists += item(lists, kChoices[c].base, "{\"opens\":" + web::num((long long)kChoices[c].page) + ",\"rows\":[[" + web::Json::quote(kChoices[c].name) + "," + web::Json::quote(kChoices[c].shown[now]) + "]]}");
     }
     const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
@@ -98,11 +102,12 @@ inline Did act(unsigned action, int value, bool live, char running) {
         boxSet(i, value != 0);
         return kBoxes[i].flag == kFlagWebServer ? kWebServer : kDone;
     }
-    for (int c = 0; c < kChoiceCount; ++c) if (action >= choiceAction(kChoices[c], 0) && action < choiceAction(kChoices[c], kChoices[c].n)) {
-        choiceSet(kChoices[c], (int)(action - choiceAction(kChoices[c], 0)));
+    // the lists: value = the row
+    for (int c = 0; c < kChoiceCount; ++c) if (action == choiceListAction(kChoices[c])) {
+        if (value < 0 || value >= kChoices[c].n) return kUnknown;
+        choiceSet(kChoices[c], value);
         return kDone;
     }
-    // the device lists: value = the row
     if (action == kUsbListAction) return devices::usbRowPush(value, false) ? kDone : kUnknown;
     if (action == kForgetListAction) return devices::usbRowPush(value, true) ? kDone : kUnknown;
     if (action == kBtListAction) return devices::btRowPush(value) ? kDone : kUnknown;

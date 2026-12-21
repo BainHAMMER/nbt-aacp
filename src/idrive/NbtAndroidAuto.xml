@@ -8,12 +8,15 @@
      by the entry and by the plugin's actionEvent 785. OPTION there: Settings, page 40.
      The menu (owner 2026-12-21): Settings opens Connections (65), Display (66), Sound (67), Interaction (68),
      Navigation (58) and System (42). What each control writes: settings.hpp, devices.hpp. A row that shows its value
-     ("Layout: Full screen") is a list of one row whose model has modelType "Language": with the plugin's rule
+     ("Layout [Full screen]") is a list of one row whose model has modelType "Language": with the plugin's rule
      (rules_patch.hpp) iDrive draws it as Settings > Time/date draws "Time zone", the value in a box; its push (the
      list's raAction, 4000 + 20 k + 2) has the plugin open the selection page by the action event 4000 + 20 k + 3.
+     The selection page's list (4000 + 20 k + 7, its model + 8, its raAction + 9; modelType "Choice", the plugin's
+     third rule): per option a row of two lines as Time/date > Time zone's, column 1 the check mark, 2 its name, 3
+     what it does; where the options need no words, modelType "Tick" and one line.
      The device lists (modelType "Tick", the plugin's second rule): column 1 the picture of iDrive's own checkbox,
      column 2 the device; any number of rows.
-     Ids: a choice k has 4000 + 20 k .. + 19, other new ones 4400 .., labels and radiobuttons 5000 .., text models 6000 .. -->
+     Ids: a choice k has 4000 + 20 k .. + 19, other new ones 4400 .., labels 5000 .., text models 6000 .. -->
 <pluginApps>
   <pluginApp applicationType="CarSharing" applicationWeight="200" text="CarPlay / Android Auto">
     <entryButton id="1" action="2" model="3"/>
@@ -61,8 +64,10 @@
       <hmiAction id="4463" target="70"/>
       <hmiAction id="4465" target="71"/>
       <raAction id="4002"/>
+      <raAction id="4009"/>
       <combinedAction id="4004"><actions><raAction id="4005"/><hmiAction id="4006" target="46"/></actions></combinedAction>
       <raAction id="4122"/>
+      <raAction id="4129"/>
       <combinedAction id="4124"><actions><raAction id="4125"/><hmiAction id="4126" target="72"/></actions></combinedAction>
       <raAction id="4422"/>
       <raAction id="2601"/>
@@ -71,63 +76,43 @@
       <raAction id="4429"/>
       <raAction id="4432"/>
       <raAction id="4434"/>
-      <raAction id="4010"/>
-      <raAction id="4011"/>
-      <raAction id="4012"/>
-      <raAction id="4130"/>
-      <raAction id="4131"/>
       <raAction id="4102"/>
+      <raAction id="4109"/>
       <combinedAction id="4104"><actions><raAction id="4105"/><hmiAction id="4106" target="69"/></actions></combinedAction>
       <raAction id="4022"/>
+      <raAction id="4029"/>
       <combinedAction id="4024"><actions><raAction id="4025"/><hmiAction id="4026" target="48"/></actions></combinedAction>
       <raAction id="4042"/>
+      <raAction id="4049"/>
       <combinedAction id="4044"><actions><raAction id="4045"/><hmiAction id="4046" target="49"/></actions></combinedAction>
       <raAction id="4142"/>
+      <raAction id="4149"/>
       <combinedAction id="4144"><actions><raAction id="4145"/><hmiAction id="4146" target="74"/></actions></combinedAction>
-      <raAction id="4110"/>
-      <raAction id="4111"/>
-      <raAction id="4112"/>
-      <raAction id="4030"/>
-      <raAction id="4031"/>
-      <raAction id="4032"/>
-      <raAction id="4050"/>
-      <raAction id="4051"/>
-      <raAction id="4052"/>
-      <raAction id="4150"/>
-      <raAction id="4151"/>
-      <raAction id="4152"/>
-      <raAction id="4153"/>
       <raAction id="4407"/>
       <raAction id="723"/>
       <raAction id="703"/>
       <raAction id="931"/>
       <raAction id="1111"/>
       <raAction id="4082"/>
+      <raAction id="4089"/>
       <combinedAction id="4084"><actions><raAction id="4085"/><hmiAction id="4086" target="64"/></actions></combinedAction>
       <raAction id="4062"/>
+      <raAction id="4069"/>
       <combinedAction id="4064"><actions><raAction id="4065"/><hmiAction id="4066" target="57"/></actions></combinedAction>
       <raAction id="903"/>
       <raAction id="1108"/>
       <raAction id="733"/>
       <raAction id="1115"/>
-      <raAction id="4090"/>
-      <raAction id="4091"/>
-      <raAction id="4092"/>
-      <raAction id="4070"/>
-      <raAction id="4071"/>
       <raAction id="712"/>
       <raAction id="906"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
+      <raAction id="4169"/>
       <combinedAction id="4164"><actions><raAction id="4165"/><hmiAction id="4166" target="76"/></actions></combinedAction>
       <raAction id="996"/>
       <raAction id="738"/>
       <raAction id="740"/>
       <raAction id="4401"/>
-      <raAction id="4170"/>
-      <raAction id="4171"/>
-      <raAction id="4172"/>
-      <raAction id="4173"/>
       <raAction id="1131"/>
       <raAction id="4404"/>
       <raAction id="3001"/>
@@ -144,7 +129,6 @@
       <raAction id="1105"/>
       <raAction id="736"/>
       <raAction id="739"/>
-      <raAction id="3207"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1" preinst="false"/>
@@ -229,9 +213,10 @@
       <textIdModel id="6006" textId="236" preinst="false"/>
       <textIdModel id="6007" textId="237" preinst="false"/>
       <raListModel id="4001" modelType="Language"/>
+      <raListModel id="4008" modelType="Choice"/>
       <raListModel id="4121" modelType="Language"/>
+      <raListModel id="4128" modelType="Choice"/>
       <textIdModel id="6008" textId="238" preinst="false"/>
-      <textIdModel id="6009" textId="239" preinst="false"/>
       <raListModel id="4421" modelType="Tick"/>
       <raBoolModel id="2602"/>
       <textIdModel id="6010" textId="240" preinst="false"/>
@@ -239,88 +224,45 @@
       <raListModel id="4426" modelType="Tick"/>
       <textIdModel id="6012" textId="242" preinst="false"/>
       <textIdModel id="6013" textId="243" preinst="false"/>
-      <textIdModel id="6014" textId="244" preinst="false"/>
       <raListModel id="4431" modelType="Tick"/>
       <textIdModel id="6015" textId="245" preinst="false"/>
-      <raBoolModel id="4014"/>
-      <textIdModel id="6016" textId="246" preinst="false"/>
-      <raBoolModel id="4015"/>
-      <textIdModel id="6017" textId="247" preinst="false"/>
-      <textIdModel id="6018" textId="248" preinst="false"/>
-      <raBoolModel id="4016"/>
-      <textIdModel id="6019" textId="249" preinst="false"/>
-      <textIdModel id="6020" textId="250" preinst="false"/>
       <textIdModel id="6021" textId="251" preinst="false"/>
       <textIdModel id="6022" textId="252" preinst="false"/>
       <textIdModel id="6023" textId="253" preinst="false"/>
-      <raBoolModel id="4134"/>
-      <textIdModel id="6024" textId="254" preinst="false"/>
-      <raBoolModel id="4135"/>
-      <textIdModel id="6025" textId="255" preinst="false"/>
-      <textIdModel id="6026" textId="256" preinst="false"/>
       <textIdModel id="6027" textId="257" preinst="false"/>
       <raListModel id="4101" modelType="Language"/>
+      <raListModel id="4108" modelType="Choice"/>
       <raListModel id="4021" modelType="Language"/>
+      <raListModel id="4028" modelType="Choice"/>
       <raListModel id="4041" modelType="Language"/>
+      <raListModel id="4048" modelType="Tick"/>
       <raListModel id="4141" modelType="Language"/>
-      <raBoolModel id="4114"/>
-      <textIdModel id="6028" textId="258" preinst="false"/>
-      <textIdModel id="6029" textId="259" preinst="false"/>
-      <raBoolModel id="4115"/>
-      <textIdModel id="6030" textId="260" preinst="false"/>
-      <textIdModel id="6031" textId="261" preinst="false"/>
-      <raBoolModel id="4116"/>
-      <textIdModel id="6032" textId="262" preinst="false"/>
+      <raListModel id="4148" modelType="Choice"/>
       <textIdModel id="6033" textId="263" preinst="false"/>
-      <raBoolModel id="4034"/>
-      <textIdModel id="6034" textId="264" preinst="false"/>
-      <textIdModel id="6035" textId="265" preinst="false"/>
-      <raBoolModel id="4035"/>
-      <textIdModel id="6036" textId="266" preinst="false"/>
-      <raBoolModel id="4036"/>
-      <textIdModel id="6037" textId="267" preinst="false"/>
       <textIdModel id="6038" textId="268" preinst="false"/>
       <textIdModel id="6039" textId="269" preinst="false"/>
-      <raBoolModel id="4054"/>
-      <raBoolModel id="4055"/>
-      <raBoolModel id="4056"/>
       <textIdModel id="6040" textId="270" preinst="false"/>
-      <raBoolModel id="4154"/>
-      <textIdModel id="6041" textId="271" preinst="false"/>
-      <textIdModel id="6042" textId="272" preinst="false"/>
-      <raBoolModel id="4155"/>
-      <textIdModel id="6043" textId="273" preinst="false"/>
-      <textIdModel id="6044" textId="274" preinst="false"/>
-      <raBoolModel id="4156"/>
-      <textIdModel id="6045" textId="275" preinst="false"/>
-      <raBoolModel id="4157"/>
-      <textIdModel id="6046" textId="276" preinst="false"/>
       <raBoolModel id="4408"/>
       <raBoolModel id="798"/>
       <textIdModel id="6047" textId="277" preinst="false"/>
       <raBoolModel id="791"/>
       <raListModel id="4081" modelType="Language"/>
+      <raListModel id="4088" modelType="Choice"/>
       <raListModel id="4061" modelType="Language"/>
+      <raListModel id="4068" modelType="Tick"/>
       <raBoolModel id="904"/>
       <raBoolModel id="1109"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1116"/>
       <textIdModel id="6048" textId="278" preinst="false"/>
-      <raBoolModel id="4094"/>
-      <textIdModel id="6049" textId="279" preinst="false"/>
-      <raBoolModel id="4095"/>
-      <textIdModel id="6050" textId="280" preinst="false"/>
-      <raBoolModel id="4096"/>
-      <textIdModel id="6051" textId="281" preinst="false"/>
       <textIdModel id="6052" textId="282" preinst="false"/>
       <textIdModel id="6053" textId="283" preinst="false"/>
-      <raBoolModel id="4074"/>
-      <raBoolModel id="4075"/>
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
       <raBoolModel id="907"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
+      <raListModel id="4168" modelType="Choice"/>
       <raBoolModel id="997"/>
       <textIdModel id="6056" textId="286" preinst="false"/>
       <raBoolModel id="781"/>
@@ -331,16 +273,6 @@
       <textIdModel id="6059" textId="289" preinst="false"/>
       <textIdModel id="6060" textId="290" preinst="false"/>
       <textIdModel id="6061" textId="291" preinst="false"/>
-      <raBoolModel id="4174"/>
-      <textIdModel id="6062" textId="292" preinst="false"/>
-      <raBoolModel id="4175"/>
-      <textIdModel id="6063" textId="293" preinst="false"/>
-      <raBoolModel id="4176"/>
-      <textIdModel id="6064" textId="294" preinst="false"/>
-      <textIdModel id="6065" textId="295" preinst="false"/>
-      <raBoolModel id="4177"/>
-      <textIdModel id="6066" textId="296" preinst="false"/>
-      <textIdModel id="6067" textId="297" preinst="false"/>
       <textIdModel id="6068" textId="298" preinst="false"/>
       <raBoolModel id="1132"/>
       <raBoolModel id="4405"/>
@@ -352,7 +284,6 @@
       <raBoolModel id="797"/>
       <raBoolModel id="788"/>
       <raBoolModel id="782"/>
-      <raBoolModel id="3208"/>
     </models>
     <events>
       <actionEvent id="785" action="727"/>
@@ -428,8 +359,7 @@
       <!-- USB: the list is filled by the plugin (one row per learned device: a tick and its name; a row's push switches usb/<id>.on) -->
       <hmiState id="70" parentId="65" textModel="6006" text="USB">
         <components>
-          <label id="5000" model="6008" text="Use CarPlay / Android Auto over USB"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5001" model="6009" text="with the following devices:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="5000" model="6008" text="Use CarPlay / Android Auto over USB with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4420" model="4421" action="4422"><properties><property id="6" value="41,*"/></properties></list>
           <!-- carplay.500ma: the iPhone is offered 500 mA instead of 1000 (cp_iap2.c), from the next connection -->
           <checkbox id="2600" action="2601" model="2602" text="Limit supplied power for connected device"/>
@@ -447,34 +377,22 @@
       <!-- Wireless: the car's paired phones (nbt_knob's list), a row's push switches bt/<address>.on; the last row opens iDrive's own Bluetooth page (the focus events below) -->
       <hmiState id="71" parentId="65" textModel="6007" text="Wireless">
         <components>
-          <label id="5003" model="6013" text="Use CarPlay / Android Auto wirelessly (over WiFi)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5004" model="6014" text="with the following Bluetooth devices:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="5003" model="6013" text="Use CarPlay / Android Auto wirelessly with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4430" model="4431" action="4432"><properties><property id="6" value="41,*"/></properties></list>
           <button id="4433" action="4434" model="6015" text="Manage Bluetooth devices"/>
         </components>
       </hmiState>
-      <!-- the selection pages: radiobuttons (the plugin keeps one ticked), under each what it does, in grey -->
+      <!-- the selection pages: a list of the options (settings.hpp kChoices), a check mark at the chosen one -->
       <hmiState id="46" parentId="65" textModel="6021" text="Bring session to front">
         <components>
-          <radiobutton id="5005" action="4010" model="4014" text="Never"/>
-          <label id="5006" model="6016" text="Session is never brought to front after starting"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5007" action="4011" model="4015" text="Only at startup"/>
-          <label id="5008" model="6017" text="Brings session to front only if started"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5009" model="6018" text="as soon as iDrive started"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5010" action="4012" model="4016" text="Always"/>
-          <label id="5011" model="6019" text="Brings session to front as soon as it starts"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5012" model="6020" text="at all times"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4007" model="4008" action="4009"/>
         </components>
       </hmiState>
       <hmiState id="72" parentId="65" textModel="6027" text="Keep telephone connected">
         <components>
           <label id="5013" model="6022" text="Keep telephone connected over Bluetooth"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <label id="5014" model="6023" text="(requires reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5015" action="4130" model="4134" text="Automatic"/>
-          <label id="5016" model="6024" text="Maintains connection only for Android Auto sessions"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5017" action="4131" model="4135" text="Always"/>
-          <label id="5018" model="6025" text="Maintains connection for both CarPlay"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5019" model="6026" text="and Android Auto"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4127" model="4128" action="4129"/>
         </components>
       </hmiState>
       <!-- Display -->
@@ -492,49 +410,24 @@
       </hmiState>
       <hmiState id="69" parentId="66" textModel="6033" text="Layout">
         <components>
-          <radiobutton id="5020" action="4110" model="4114" text="Full screen"/>
-          <label id="5021" model="6028" text="1280x480, CarPlay / Android Auto covers"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5022" model="6029" text="the entire display"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5023" action="4111" model="4115" text="Split screen"/>
-          <label id="5024" model="6030" text="800x480, leaves room on the right"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5025" model="6031" text="for iDrive split screen"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5026" action="4112" model="4116" text="MINI"/>
-          <label id="5027" model="6032" text="Session's image leaves the rounded edges free"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4107" model="4108" action="4109"/>
         </components>
       </hmiState>
       <hmiState id="48" parentId="66" textModel="6038" text="Driver side">
         <components>
-          <radiobutton id="5028" action="4030" model="4034" text="Automatic"/>
-          <label id="5029" model="6034" text="Adjusts session image based on steering wheel"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5030" model="6035" text="position in the vehicle"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5031" action="4031" model="4035" text="Left-hand drive"/>
-          <label id="5032" model="6036" text="Driver sits on the left"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5033" action="4032" model="4036" text="Right-hand drive"/>
-          <label id="5034" model="6037" text="Driver sits on the right"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4027" model="4028" action="4029"/>
         </components>
       </hmiState>
       <hmiState id="49" parentId="66" textModel="6039" text="Appearance">
         <components>
-          <label id="5035" model="6039" text="Appearance"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5036" action="4050" model="4054" text="Automatic"/>
-          <radiobutton id="5037" action="4051" model="4055" text="Always Light"/>
-          <radiobutton id="5038" action="4052" model="4056" text="Always Dark"/>
+          <list id="4047" model="4048" action="4049"><properties><property id="6" value="41,*"/></properties></list>
         </components>
       </hmiState>
       <!-- Overlay: the box's content (a pick stays on the page), its side and the frame rate -->
       <hmiState id="74" parentId="66" textModel="6047" text="Overlay">
         <components>
           <label id="5039" model="6040" text="Display the following info over the stream"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5040" action="4150" model="4154" text="Trip computer"/>
-          <label id="5041" model="6041" text="Shows start time, duration, distance,"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5042" model="6042" text="average consumption and average speed"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5043" action="4151" model="4155" text="Vehicle information"/>
-          <label id="5044" model="6043" text="Shows range, fuel level, consumption,"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5045" model="6044" text="temperatures and battery voltage"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5046" action="4152" model="4156" text="All of the above"/>
-          <label id="5047" model="6045" text="Shows all data above in a larger box"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5048" action="4153" model="4157" text="None"/>
-          <label id="5049" model="6046" text="Do not overlay any information over the stream"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4147" model="4148" action="4149"/>
           <!-- decoder.altoverlay: the box on the left, clear of the phone's navigation bar -->
           <checkbox id="4406" action="4407" model="4408" text="Show overlay on the left side"/>
           <checkbox id="833" action="723" model="798" text="Show frame rate"/>
@@ -561,19 +454,13 @@
       <hmiState id="64" parentId="67" textModel="6052" text="Show volume changes">
         <components>
           <label id="5050" model="6048" text="Show volume changes in session"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5051" action="4090" model="4094" text="Regular"/>
-          <label id="5052" model="6049" text="Displays a BMW-like overlay over the image"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5053" action="4091" model="4095" text="Compact"/>
-          <label id="5054" model="6050" text="Displays a compact overlay at the top of the image"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5055" action="4092" model="4096" text="Disabled"/>
-          <label id="5056" model="6051" text="Does not show any overlay on the image"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4087" model="4088" action="4089"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
         <components>
           <label id="5057" model="6053" text="Playback method (requires reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5058" action="4070" model="4074" text="Automatic"/>
-          <radiobutton id="5059" action="4071" model="4075" text="Legacy"/>
+          <list id="4067" model="4068" action="4069"><properties><property id="6" value="41,*"/></properties></list>
         </components>
       </hmiState>
       <!-- Interaction -->
@@ -602,16 +489,7 @@
       <hmiState id="76" parentId="68" textModel="6068" text="BMW app">
         <components>
           <label id="5064" model="6061" text="Clicking the BMW app should"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5065" action="4170" model="4174" text="Send BACK"/>
-          <label id="5066" model="6062" text="Go back to the previous screen in iDrive"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5067" action="4171" model="4175" text="Send MENU"/>
-          <label id="5068" model="6063" text="Opens iDrive's main menu"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5069" action="4172" model="4176" text="Trigger shortcut 8"/>
-          <label id="5070" model="6064" text="Press button 8 on the user programmable"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5071" model="6065" text="preset row of buttons"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <radiobutton id="5072" action="4173" model="4177" text="Do nothing"/>
-          <label id="5073" model="6066" text="Clicking the icon will have the running"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5074" model="6067" text="session remain on screen"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4167" model="4168" action="4169"/>
         </components>
       </hmiState>
       <!-- Navigation -->
@@ -654,8 +532,6 @@
           <checkbox id="838" action="736" model="788" text="Rounded corners in CarPlay"/>
           <!-- favourites-first: the CarPlay-only call mode's PHONE key; greyed out while the telephone is always kept -->
           <checkbox id="845" action="739" model="782" text="Phone button shows Favourites first"/>
-          <!-- wifi-aa: the local wireless session is Android Auto's (native_service) -->
-          <checkbox id="3206" action="3207" model="3208" text="Wireless: Android Auto instead of CarPlay"/>
         </components>
       </hmiState>
       <!-- Logging (user 2026-12-07): the checkbox, then in grey whether logging runs this start, the sessions logged,

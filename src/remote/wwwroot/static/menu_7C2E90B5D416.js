@@ -15,7 +15,8 @@ function Menu_Text(row) {
     return own !== undefined ? own : row.getAttribute("text") || "";
 }
 // A list of the XML, its rows from menu.hpp: a row with its value at the right that opens a page ("opens"), or rows with a
-// tick each, whose click sends the list's action with the row
+// tick each (one of them: "one"; then what the row does under its name, if it has that), whose click sends the list's
+// action with the row
 function Menu_List(row) {
     const list = (menu_values.lists || {})[row.getAttribute("id")], id = "menu" + row.getAttribute("id") + "_";
     if (!list) return [];
@@ -35,12 +36,19 @@ function Menu_List(row) {
         const item = document.createElement("div"), box = document.createElement("div"), label = document.createElement("label"), input = document.createElement("input");
         item.className = "list-group-item";
         box.className = "form-check mb-0";
-        input.type = "checkbox";
+        input.type = list.one ? "radio" : "checkbox";
+        if (list.one) input.name = id;
         input.id = label.htmlFor = id + i;
         input.className = "form-check-input";
         input.checked = r[0] == 1;
         label.className = "form-check-label w-100";
         label.textContent = r[1];
+        if (r[2]) {
+            const about = document.createElement("div");
+            about.className = "small text-secondary";
+            about.textContent = r[2];
+            label.append(about);
+        }
         input.addEventListener("change", () => Menu_Send(list.action, i));
         box.append(input, label);
         item.append(box);

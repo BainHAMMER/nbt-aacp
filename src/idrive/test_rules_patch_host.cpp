@@ -4,7 +4,7 @@
 // Host test of rules_patch.hpp:
 //   g++ -Wall -Wextra -Isrc/idrive src/idrive/test_rules_patch_host.cpp -o /tmp/trp && /tmp/trp [RULES.pbg [EXPECTED.pbg]]
 // A made-up rules file always; with RULES.pbg (a car's hmigen_generationrules.pbg, not in the repository) also that
-// one: the result is the file with two rules more, every other byte as it was, and EXPECTED.pbg's bytes when given.
+// one: the result is the file with three rules more, every other byte as it was, and EXPECTED.pbg's bytes when given.
 #include "rules_patch.hpp"
 #include <stdio.h>
 #include <string>
@@ -51,19 +51,24 @@ int main(int argc,char** argv) {
     const std::string in=file(plain+button+base+plain);
     std::string out,again;
     check("a rules file with the base rule: patched",run(in,out)==kPatched);
-    // ours: the base rule with the widget's name, no column properties, the box property and the hint
+    // ours: the base rule with the widget's name, no column properties, the two properties and the hint
     const std::string sizes=field(1,"moveable")+field(2,sizeEntry("default",678,false))+field(2,sizeEntry("wide",928,false));
-    const std::string ours=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kBoxedWidget)+field(5,sizes)+field(11,num(1,2514)+num(2,32))))
+    const std::string ours=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kBoxedWidget)+field(5,sizes)+field(10,num(1,2093)+field(2,"noCut"))+field(11,num(1,2514)+num(2,32))))
                            +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Language")+num(9,0);
     // the tick's: the plain list rule, its widget with LeftMarginWidth 2088 = 2 and Column1Y 861 = 0.70 after it
     const std::string props("\x5a\x05\x08\xa8\x10\x10\x02\x82\x01\x08\x08\xdd\x06\x15\x33\x33\x33\x3f",18);
     const std::string tick=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,"column7listrowdyn2d")+field(5,sizes)+props))
                            +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Tick")+num(9,0);
-    check("the file plus our two rules after the base rule, the rest byte for byte",out==file(plain+button+base+field(1,ours)+field(1,tick)+plain));
+    // the options': the base rule with the two line widget's name, no column properties, the Time zone list's
+    const std::string choiceProps=field(10,num(1,3347)+field(2,"noCut"))+field(10,num(1,521)+field(2,"left-top"))+field(11,num(1,481)+num(2,22));
+    const std::string choice=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kChoiceWidget)+field(5,sizes)+choiceProps))
+                             +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Choice")+num(9,0);
+    check("the file plus our three rules after the base rule, the rest byte for byte",out==file(plain+button+base+field(1,ours)+field(1,tick)+field(1,choice)+plain));
     check("patched again (read back through the link): already there",run(out,again)==kAlready);
     check("no base rule: not understood",run(file(plain+button),out)==kNotUnderstood);
     check("no plain list rule: not understood",run(file(button+base),out)==kNotUnderstood);
     check("only one of ours there: not understood",run(file(plain+base+field(1,ours)),out)==kNotUnderstood);
+    check("only two of ours there (the rules of the version before): not understood",run(file(plain+base+field(1,ours)+field(1,tick)),out)==kNotUnderstood);
     check("empty: not understood",run("",out)==kNotUnderstood);
     check("cut short: not understood",run(in.substr(0,in.size()-3),out)==kNotUnderstood);
     check("something after the rules: not understood",run(in+num(2,1),out)==kNotUnderstood);
@@ -89,12 +94,12 @@ int main(int argc,char** argv) {
             while(same<body.size()&&out[headLen+same]==body[same])++same;
             check("the car's file: its rules before ours and after it unchanged",at!=std::string::npos&&same<at&&at<headLen+same+added&&
                   out.compare(headLen+same+added,std::string::npos,body,same,std::string::npos)==0);
-            check("the car's file: two rules of fewer than 2000 bytes added",added>0&&added<2000);
+            check("the car's file: three rules of fewer than 2000 bytes added",added>0&&added<2000);
         }else check("the car's file: grew",false);
         check("the car's file: patched again is already there",run(out,again)==kAlready);
         if(argc>2){
             if(!readFile(argv[2],expected)){printf("cannot read %s\n",argv[2]);return 2;}
-            check("the car's file: the bytes of the rules made by hand (emulator 2026-12-21)",out==expected);
+            check("the car's file: the bytes of the rules seen to work (emulator 2026-12-22)",out==expected);
         }
     }
     printf("%d checks, %d failed\n",g_n,g_fail);

@@ -1,23 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
-// rules_patch.hpp - two more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
+// rules_patch.hpp - three more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
 // iDrive picks a plugin component's widget by the rules in /opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg
 // (protobuf: one message, field 1, of rules, field 1 each; a rule: 3 = the component with its widget (5: 1 name,
-// 5 sizes, then widget properties: 11 an int, 16 a float), 4 = the XML tag, 8 = the model's modelType). Ours, for a
-// <list> whose raListModel has that modelType:
+// 5 sizes, then widget properties: 10 a text, 11 an int, 16 a float), 4 = the XML tag, 8 = the model's modelType).
+// Ours, for a <list> whose raListModel has that modelType:
 //   "Language": drawn as Settings > Time/date draws "Time zone" (the widget lista1_language2d: a text, and its value
-//     in a box at the right), which no rule gives a plugin. The car's rule for a list with modelType
-//     "HeaderAndDetail", with the widget's name changed, the sizes' column properties (fields other than 1, 3 .. 6)
-//     left out and the widget property 2514 = 32 (as on the Time/date page) added.
+//     in a box), which no rule gives a plugin. The car's rule for a list with modelType "HeaderAndDetail", with the
+//     widget's name changed, the sizes' column properties (fields other than 1, 3 .. 6) left out and two widget
+//     properties added: RightFontSize 2514 = 32 (as on the Time/date page) and LeftTextCuttingStyle 2093 = noCut (the
+//     text's column is 324 wide, about 18 letters; a longer name goes on into the gap before the box: about 21).
+//     Where the box is: the widget's layout in /opt/hmi/data/ro/common/view/views.pbvs has fixed columns (the text
+//     324, a gap 74, the box 230), made for Settings' 678 wide pages; on a plugin's 928 wide page the box so ends
+//     264 short of the right edge. No property moves it (the list's own column property 6 neither), and iDrive
+//     reads the views before it creates the plugin: with a changed copy linked over that file in create()
+//     Time/date drew as before (emulator 2026-12-22).
 //   "Tick": a row with a tick at its left as iDrive's checkbox rows have it (column 1 a picture of iDrive's own
 //     checkbox, column 2 the text). The car's plain list rule (no modelType) with two widget properties added:
 //     LeftMarginWidth 2088 = 2 (the row starts where a checkbox row does) and Column1Y 861 = 0.70 (the picture at the
 //     text's height).
-// Both go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 (the
-// same rules in the same place, made by hand then): the rows drew that way; without them the same lists draw as plain
-// columns (the tick 14 px right and 8 px low). No STL (the plugin is built without exceptions).
-// Pure, host-tested (test_rules_patch_host.cpp).
+//   "Choice": a row of two lines with a picture at its left, as Time/date > Time zone's rows (there listb2type2d,
+//     whose check mark is the row's own state, which a plugin's list cannot set; listc2type2d is the same row with
+//     the picture out of the list: column 1 the mark, 2 the name, 3 what it does). The "HeaderAndDetail" rule with
+//     the widget's name changed, the sizes' column properties left out and the Time zone list's properties added
+//     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 22 (there
+//     32: about 58 letters in a line, 24: about 71; ours has up to 75).
+// All go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
+// rows drew that way; without the rules the same lists draw as plain columns.
+// No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
 #ifndef NBT_RULES_PATCH_HPP
 #define NBT_RULES_PATCH_HPP
 
@@ -26,13 +37,17 @@
 
 namespace rulespatch {
 
-const char* const kBoxedHint="Language";            // the raListModel's modelType in NbtAndroidAuto.xml
+const char* const kBoxedHint="Language";            // the raListModels' modelType in NbtAndroidAuto.xml
 const char* const kBoxedWidget="lista1_language2d";
 const char* const kBaseHint="HeaderAndDetail";
-const unsigned kBoxProperty=2514, kBoxValue=32;
+const unsigned kBoxProperty=2514, kBoxValue=32;   // RightFontSize
 const char* const kTickHint="Tick";
 const unsigned kTickMargin=2088, kTickMarginValue=2, kTickY=861;
 const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-endian
+const char* const kChoiceHint="Choice";
+const char* const kChoiceWidget="listc2type2d";
+const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=22;
+const unsigned kBoxedLeftCut=2093;
 
 struct Buf { unsigned char* d; size_t n, cap; bool bad; };
 inline void bufInit(Buf& b) { b.d=0;b.n=b.cap=0;b.bad=false; }
@@ -102,12 +117,28 @@ inline bool sizes(const unsigned char* p,size_t n,Buf& out) {
     }
     return true;
 }
-// the widget: its name ours (exactly one), its sizes without their properties, then the box property
-inline bool widget(const unsigned char* p,size_t n,Buf& out) {
+inline void propNum(Buf& out,unsigned id,unsigned value) {
+    Buf prop;bufInit(prop);
+    putNum(prop,1,id);putNum(prop,2,value);
+    putBytes(out,11,prop.d,prop.n);
+    if(prop.bad)out.bad=true;
+    bufFree(prop);
+}
+inline void propText(Buf& out,unsigned id,const char* value) {
+    Buf prop;bufInit(prop);
+    putNum(prop,1,id);putBytes(prop,2,value,strlen(value));
+    putBytes(out,10,prop.d,prop.n);
+    if(prop.bad)out.bad=true;
+    bufFree(prop);
+}
+enum Kind { kBoxed, kTick, kChoice };
+// the widget: its name ours (exactly one), its sizes without their properties, then ours
+inline bool widget(const unsigned char* p,size_t n,Buf& out,Kind kind) {
     const unsigned char* end=p+n;Field f;int names=0;
+    const char* const name=kind==kBoxed?kBoxedWidget:kChoiceWidget;
     while(p<end){
         if(!next(p,end,f))return false;
-        if(f.field==1&&f.wire==2){putBytes(out,1,kBoxedWidget,strlen(kBoxedWidget));++names;}
+        if(f.field==1&&f.wire==2){putBytes(out,1,name,strlen(name));++names;}
         else if(f.field==5&&f.wire==2){
             Buf s;bufInit(s);
             const bool ok=sizes(f.data,f.len,s);
@@ -116,11 +147,13 @@ inline bool widget(const unsigned char* p,size_t n,Buf& out) {
             if(!ok||bad)return false;
         }else put(out,f.raw,f.rawLen);
     }
-    Buf prop;bufInit(prop);
-    putNum(prop,1,kBoxProperty);putNum(prop,2,kBoxValue);
-    putBytes(out,11,prop.d,prop.n);
-    const bool bad=prop.bad;bufFree(prop);
-    return names==1&&!bad;
+    if(kind==kBoxed){propText(out,kBoxedLeftCut,"noCut");propNum(out,kBoxProperty,kBoxValue);}
+    else{
+        propText(out,kChoiceTopCut,"noCut");
+        propText(out,kChoiceBottomAlign,"left-top");
+        propNum(out,kChoiceBottomFont,kChoiceBottomFontValue);
+    }
+    return names==1&&!out.bad;
 }
 // the plain list's widget as it is, then the two properties of a ticked row
 inline bool tickWidget(const unsigned char* p,size_t n,Buf& out) {
@@ -139,13 +172,13 @@ inline bool tickWidget(const unsigned char* p,size_t n,Buf& out) {
     const bool bad=prop.bad;bufFree(prop);
     return names==1&&!bad;
 }
-inline bool component(const unsigned char* p,size_t n,Buf& out,bool tick) {
+inline bool component(const unsigned char* p,size_t n,Buf& out,Kind kind) {
     const unsigned char* end=p+n;Field f;int widgets=0;
     while(p<end){
         if(!next(p,end,f))return false;
         if(f.field!=5||f.wire!=2){put(out,f.raw,f.rawLen);continue;}
         Buf w;bufInit(w);
-        const bool ok=tick?tickWidget(f.data,f.len,w):widget(f.data,f.len,w);
+        const bool ok=kind==kTick?tickWidget(f.data,f.len,w):widget(f.data,f.len,w,kind);
         putBytes(out,5,w.d,w.n);
         const bool bad=w.bad;bufFree(w);
         if(!ok||bad)return false;
@@ -165,7 +198,7 @@ inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* unde
 }
 
 // one of ours out of the car's rule: its component's widget changed, hint as its modelType; as an entry of the rules
-inline bool derive(const Field& from,const char* hint,bool tick,Buf& entry) {
+inline bool derive(const Field& from,const char* hint,Kind kind,Buf& entry) {
     Buf ours;bufInit(ours);
     const unsigned char* r=from.data;const unsigned char* const re=r+from.len;
     Field f;int components=0,hints=0;bool ok=true;
@@ -173,7 +206,7 @@ inline bool derive(const Field& from,const char* hint,bool tick,Buf& entry) {
         if(!next(r,re,f)){ok=false;break;}
         if(f.field==3&&f.wire==2){
             Buf c;bufInit(c);
-            ok=component(f.data,f.len,c,tick)&&!c.bad;
+            ok=component(f.data,f.len,c,kind)&&!c.bad;
             putBytes(ours,3,c.d,c.n);
             bufFree(c);
             ++components;
@@ -187,26 +220,27 @@ inline bool derive(const Field& from,const char* hint,bool tick,Buf& entry) {
 }
 
 enum Result { kPatched, kAlready, kNotUnderstood };
-// in: the rules file. kPatched: out = the file with our two rules after the HeaderAndDetail one. kAlready: it has
+// in: the rules file. kPatched: out = the file with our three rules after the HeaderAndDetail one. kAlready: it has
 // them (ours, read back through the link). kNotUnderstood: not the file this was written for, out is not to be used.
 inline Result patch(const unsigned char* in,size_t n,Buf& out) {
     const unsigned char* p=in;const unsigned char* const end=in+n;
     Field top;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,understood=true;
+    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,choice=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kBoxedHint,&understood))boxed=true;
         if(listRule(rule.data,rule.len,kTickHint,&understood))ticked=true;
+        if(listRule(rule.data,rule.len,kChoiceHint,&understood))choice=true;
         if(!haveBase&&listRule(rule.data,rule.len,kBaseHint,&understood)){base=rule;haveBase=true;}
         if(!havePlain&&listRule(rule.data,rule.len,"",&understood)){plain=rule;havePlain=true;}
         if(!understood)return kNotUnderstood;
     }
-    if(boxed&&ticked)return kAlready;
-    if(boxed||ticked||!haveBase||!havePlain)return kNotUnderstood;
+    if(boxed&&ticked&&choice)return kAlready;
+    if(boxed||ticked||choice||!haveBase||!havePlain)return kNotUnderstood;
     Buf entries;bufInit(entries);
-    bool ok=derive(base,kBoxedHint,false,entries)&&derive(plain,kTickHint,true,entries);
+    bool ok=derive(base,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
     if(ok){
         const unsigned char* const after=base.raw+base.rawLen;
         putVarint(out,1u<<3|2);putVarint(out,top.len+entries.n);

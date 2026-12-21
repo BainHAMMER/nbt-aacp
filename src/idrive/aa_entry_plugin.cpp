@@ -206,10 +206,10 @@ unsigned holdText(unsigned text) {
 //       the car's GPS (car-gps-on, see CdsSubscribe; after a reboot), Dead reckoning (61, see kDrState)
 //     System (42): Developer Options (77: Logging, 56; the web server, web-server: web-server.sh of the slot starts
 //       nbt_remote or ends it; Hide image; software decoding and 30 FPS, after a reboot; Android Auto DPI, a gauge,
-//       kDpi; rounded corners; Favourites first; wifi-aa), Reset (44: every setting to its default, no device used),
+//       kDpi; rounded corners; Favourites first), Reset (44: every setting to its default, no device used),
 //       Reboot (33 / 34), About (52: the slots, Reboot and use slot B / A, 53)
 //   A row with a value is a list of one row, drawn with its value in a box by our rule (rulesLink); its push opens
-//   the selection page (choiceRowAction). The device lists are lists with a tick as their first column (deviceTable).
+//   the selection page (choiceRowAction), a list of the options (choiceTable, choiceListAction). The device lists are lists with a tick as their first column (deviceTable).
 // Checkboxes are raActions (PluginApp::addHandler(action, delegate)): the plugin flips the flag file and sets the
 // raBoolModel. Flags are read live by their users (native_service before every connection, nbt_knob on every BACK,
 // nbt_decoder every second); those marked * (in the text) only apply after a reboot.
@@ -251,6 +251,9 @@ const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=k
 // checkablebutton2d in this firmware's /opt/hmi/data/ro/common/view/views.pbvs, emulator 2026-12-21). Not checked on
 // another firmware version: there a row may show another picture or none (its text and its push are not affected).
 const unsigned kTickOn=62743, kTickOff=62740;
+// The mark of a selection page's chosen option: the check mark iDrive's own selection lists show (their widgets'
+// CheckIcon in the same file), and its empty picture for the others.
+const unsigned kMarkOn=58527, kMarkOff=62332;
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -926,7 +929,6 @@ public:
     void run();
 };
 struct BoxSlot { Entry* e; int i; };
-struct ChoiceSlot { Entry* e; int c, i; };
 struct RowSlot { Entry* e; int c; };    // a row with a value (kChoices[c])
 struct PageSlot { Entry* e; int i; };   // kPages[i]
 // a list's cells (bmw::Variant): a text, one of iDrive's own pictures
@@ -947,7 +949,6 @@ const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];
-    ChoiceSlot choiceSlots[kChoiceSlots];
     RowSlot rowSlots[kChoiceCount];
     PageSlot pageSlots[kPageCount];
     int shownChoice[kChoiceCount];
@@ -979,11 +980,7 @@ public:
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
-        int k=0;
-        for(int c=0;c<kChoiceCount;++c){
-            shownChoice[c]=shownRow[c]=-1;rowSlots[c].e=this;rowSlots[c].c=c;
-            for(int i=0;i<kChoices[c].n;++i,++k){choiceSlots[k].e=this;choiceSlots[k].c=c;choiceSlots[k].i=i;}
-        }
+        for(int c=0;c<kChoiceCount;++c){shownChoice[c]=shownRow[c]=-1;rowSlots[c].e=this;rowSlots[c].c=c;}
         for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
         shownUsb=shownForget=shownBt=0;manageBtUses=0;
         shownGain=-1;shownDpi=-1;
@@ -1039,7 +1036,7 @@ public:
             const int v=choiceGet(ch);
             if(v!=shownRow[c]){rowTable(ch,v);shownRow[c]=v;}
             if(v==shownChoice[c])continue;
-            for(int i=0;i<ch.n;++i)app->updateModel(choiceModel(ch,i),i==v);
+            choiceTable(ch,v);
             shownChoice[c]=v;
         }
         {   // "Audio gain": the gauge's value in dB and its text
@@ -1093,6 +1090,19 @@ public:
         m[1][row].obj=new TextCell(ch.shown[v]);
         bmw::DataTableBase t(m,2);
         app->updateModel(ch.base+1,t);
+    }
+    // a selection page's list: per option the check mark (at the chosen one), its name and, where the options have
+    // them, what it does (a row of two lines with our rule "Choice"; without: one line, the rule "Tick")
+    void choiceTable(const Choice& ch,int v) {
+        const int columns=ch.about?3:2;
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[columns];
+        for(unsigned r=0;r<(unsigned)ch.n;++r){
+            m[0][r].obj=new PictureCell((int)r==v?kMarkOn:kMarkOff);
+            m[1][r].obj=new TextCell(ch.titles[r]);
+            if(ch.about)m[2][r].obj=new TextCell(ch.about[r]);
+        }
+        bmw::DataTableBase t(m,columns);
+        app->updateModel(choiceListModel(ch),t);
     }
     // a device list: per row the tick (iDrive's checkbox picture) and the device
     void tickTable(unsigned model,const bool* on,const char text[][96],int n) {
@@ -1363,18 +1373,18 @@ public:
         if(b.flag==kFlagWebServer)webServerSync();
         return true;
     }
-    // a radiobutton of a selection page: that option (see kChoices), then back to the row's page (not from a page
+    // a row of a selection page's list: that option (see kChoices), then back to the row's page (not from a page
     // with more on it)
-    static bool choiceAction(void* self,const bmw::Parcel&) {
-        ChoiceSlot* slot=static_cast<ChoiceSlot*>(self);
+    static bool choiceListAction(void* self,const bmw::Parcel& p) {
+        RowSlot* slot=static_cast<RowSlot*>(self);
         Entry* e=slot->e;
         const Choice& ch=kChoices[slot->c];
         const long long tm=now_ms();
-        if(tm-e->lastBoxMs<300){plog("selection ignored: pressed just before",(int)settings::choiceAction(ch,slot->i));return true;}
+        int row;
+        if(tm-e->lastBoxMs<300){plog("selection ignored: pressed just before",(int)settings::choiceListAction(ch));return true;}
         e->lastBoxMs=tm;
-        choiceSet(ch,slot->i);
-        plog(ch.name,slot->i);
-        e->shownChoice[slot->c]=-1;   // every option's model again: a click on the ticked one may have unticked it
+        if(!listRow(p,ch.name,&row)||row<0||row>=ch.n)return true;
+        choiceSet(ch,row);
         e->showModels(false);
         if(!ch.stays)e->backAdvanced.go(300);
         return true;
@@ -3753,12 +3763,12 @@ void StartMenu::run() {
     app->post(this,5000);
 }
 
-// Our two rules for the menu's lists (rules_patch.hpp: a row's value in a box, a device row's tick in a checkbox
-// row's place): the car's rules file with them is written to RAM and linked over the car's path (pathmgr_symlink,
-// as ln -sP; it lasts until the head unit restarts), before iDrive reads the rules: it does so after create()
-// (emulator 2026-12-21; not seen in a car yet). Only when the file is as expected and what was written reads back the
-// same; otherwise no link, and the lists draw with iDrive's plain list rule (columns, no box). A second create() in
-// one start reads ours through the link: nothing to do.
+// Our three rules for the menu's lists (rules_patch.hpp: a row's value in a box, a device row's tick in a checkbox
+// row's place, an option's two lines): the car's rules file with them is written to RAM and linked over the car's
+// path (pathmgr_symlink, as ln -sP; it lasts until the head unit restarts), before iDrive reads the rules: it does so
+// after create() (emulator 2026-12-21; the car 2026-12-22: the boxes were there). Only when the file is as expected
+// and what was written reads back the same; otherwise no link, and the lists draw with iDrive's plain list rule
+// (columns, no box). A second create() in one start reads ours through the link: nothing to do.
 const char* const kRulesFile="/opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg";
 const char* const kRulesOurs="/fs/ram3/nbt-aa-rules.pbg";
 unsigned char* wholeFile(const char* path,size_t* size) {
@@ -3795,7 +3805,7 @@ void rulesLink() {
         free(again);
         if(!same){unlink(kRulesOurs);plog("rules: ours could not be written to RAM, the lists stay plain; errno",errno);}
         else if(pathmgr_symlink(kRulesOurs,kRulesFile)!=0)plog("rules: no link over the car's file, the lists stay plain; errno",errno);
-        else plog("rules: the car's file with our two rules linked over it, bytes",(int)out.n);
+        else plog("rules: the car's file with our three rules linked over it, bytes",(int)out.n);
     }
     rulespatch::bufFree(out);
 }
@@ -3852,17 +3862,13 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kResetYes,onYes);
     app->addHandler(kResetNo,onNo);
     {
-        int k=0;
-        for(int c=0;c<kChoiceCount;++c)
-            for(int i=0;i<kChoices[c].n;++i,++k){
-                bmw::ActionDelegate onChoice={&entry.choiceSlots[k],&Entry::choiceAction};
-                app->addHandler(settings::choiceAction(kChoices[c],i),onChoice);
-            }
-        for(int c=0;c<kChoiceCount;++c){   // the rows with a value: their push, and their event's action
+        for(int c=0;c<kChoiceCount;++c){   // the rows with a value: their push, their event's action, their page's list
             bmw::ActionDelegate onRow={&entry.rowSlots[c],&Entry::choiceRowAction};
             bmw::ActionDelegate onOpened={&entry.rowSlots[c],&Entry::choiceRowOpened};
+            bmw::ActionDelegate onChoice={&entry.rowSlots[c],&Entry::choiceListAction};
             app->addHandler(kChoices[c].base+2,onRow);
             app->addHandler(kChoices[c].base+5,onOpened);
+            app->addHandler(settings::choiceListAction(kChoices[c]),onChoice);
         }
     }
     bmw::ActionDelegate onUsbList={&entry,&Entry::usbListAction},onForgetList={&entry,&Entry::forgetListAction},
