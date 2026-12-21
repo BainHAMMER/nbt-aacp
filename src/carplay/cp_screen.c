@@ -258,7 +258,6 @@ static void* screen_thread(void* arg)
                            (reader_keys && unlink("/fs/ram3/nbt-aa-native/reader.key") == 0)) {
             *(g_paused ? &hidden_asked : &reader_asked) = ms_now();
             const int need_base =
-                access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.screennav", F_OK) == 0 &&
                 access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-nav-off", F_OK) != 0 &&
                 access("/fs/ram3/nbt-aa-native/decoder.hw", F_OK) == 0 &&
                 access("/fs/ram3/nbt-aa-native/decoder.hwfail", F_OK) != 0;

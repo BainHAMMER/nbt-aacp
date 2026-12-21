@@ -305,7 +305,7 @@ void nav_update(uint16_t id, const uint8_t* b, size_t len)
                 g_nav.has_angle = true;
             }
         }
-        const bool cue = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-street-name", F_OK) == 0;
+        const bool cue = true;   // always (an option, nav-street-name, until 2026-12-21)
         step_road(st, sn, cue, g_nav.road);
         // lanes of this step: field 3 repeated {1 repeated LaneDirection {1 shape, 2 highlighted}} -> "4h,1o,1o" (left to
         // right; per lane the highlighted direction, else the first; shape 1 straight, 2/3 slight, 4/5 normal, 6/7 sharp,

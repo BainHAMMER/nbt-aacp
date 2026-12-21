@@ -3109,8 +3109,8 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
 static void settings_poll(long long now)
 {
     layout_poll();
-    const int sn_on = g_carplay && access(RT_DIR "/decoder.screennav", F_OK) == 0 &&
-                      access(RT_DIR "/cluster-nav-off", F_OK) != 0;   /* the Advanced checkboxes */
+    /* always with CarPlay unless the arrows are off (an option, decoder.screennav, until 2026-12-21) */
+    const int sn_on = g_carplay && access(RT_DIR "/cluster-nav-off", F_OK) != 0;
     if (sn_on != g_sn.on)
         say("screen-nav %s", sn_on ? "on" : "off");
     static int said;
