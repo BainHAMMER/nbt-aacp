@@ -29,6 +29,10 @@ has no driver for such a stick, so `nbt_wifi` brings its own: the RTL8821AU part
 (`src/wifi/rtwn/`; its headers the build downloads from FreeBSD at a pinned commit, `scripts/wifi_deps.py`), and
 Realtek's firmware ([Firmware](#firmware)).
 
+The **TP-Link Archer T3U Nano (2357:012e)** uses the same RTL8812BU driver and firmware as the T3U below.
+Wireless CarPlay was tested with this USB ID on a BMW X5 F15 with NBT. Check the USB ID before assuming
+another hardware revision works.
+
 Also the **TP-Link Archer T3U AC1300, USB ID 2357:012d (Realtek RTL8812BU)**, not working in a car until dcd766a7, not car-tested since ([Seen in the car](#seen-in-the-car-and-not-known-yet)): Linux's own
 driver for it, rtw88 (GPL-2.0 OR BSD-3-Clause), compiled unchanged; the build downloads its files from the kernel at a
 pinned commit (`scripts/wifi_deps.py`) and `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211
@@ -196,7 +200,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| the stick 2357:011e or 2357:012d, nothing above | local wireless |
+| the stick 2357:011e, 2357:012d or 2357:012e, nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
