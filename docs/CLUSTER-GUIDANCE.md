@@ -155,8 +155,10 @@ filled polygons after the arrow in its buffers, the sign at 119,36 (radius 26) a
 then ends at x 90). In the HUD: on a 6WB's (`hud.on`) as filled polygons after the arrow on its plane, the sign left of the arrow's
 box and the alert under it (x 9..45, y 34..98 of 176 x 116); in a 6WA's at 18,49 and 102,49 (also with `hud-6wa-05`), on
 the colour HUD at the bottom left (ring and triangle colour 0x02, digits 0x04). The 6WA's places are his; none of the
-places is car-tested yet. A 6WA drawing into 0x09 / 0x0A (BMW's shapes) has the sign at 175,34 (radius 25, 64 sides: a
-white disc, a red ring 0x0B, black digits 0x0A) and the alert at 175,88, right of BMW's pictures and left of its bar: car.
+places is car-tested yet. A 6WA drawing into 0x09 / 0x0A (BMW's shapes) has the sign at 168,96 (radius 28, 64 sides: a
+white disc, a red ring 0x0B, black digits 0x0A) and the alert above it at 168,49 (radius 28), the picture moved 13 right
+and drawn at 80 % (the owner's values from the Cluster page, 2026-12-21; until then the sign at 175,34 r 25, the alert
+at 175,88 r 16, the picture as it comes).
 
 Test options of `nbt_cluster` (stop the running one first: both would use the same link; each logs every answer):
 `--fill X,Y,W,H [--inst HEX] [--colour HEX]` a rectangle into an area (without `--inst` a 6WA's arrow pair);

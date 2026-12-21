@@ -170,7 +170,8 @@ const char* const kTuneFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-6wa
 const char* const kLayoutFile = "/fs/ram3/nbt-cluster-layout";
 const char* const kDemoFile = "/fs/ram3/nbt-cluster-demo";
 struct Tune6wa { double dx, dy, scale, signX, signY, signR, alertX, alertY, alertR; unsigned version; std::string text; };
-const Tune6wa kTuneDefault = { 0, 0, 1, 175, 34, 25, 175, 88, 16, 0, "" };
+// owner 2026-12-21 (tuned on the Cluster page): the picture 13 right and 80 %, the sign under the alert, both radius 28
+const Tune6wa kTuneDefault = { 13, 0, 0.8, 168, 96, 28, 168, 49, 28, 0, "" };
 Tune6wa g_tune = kTuneDefault;
 bool g_tuneXf = false;   // polyline(): the tune's move and scale (our and BMW's drawing in a plain 6WA's area, not the badges)
 double g_tuneExtra = 1;  // ... times this: a sharp turn's near view at 95 % (owner 2026-12-19: a little big)
