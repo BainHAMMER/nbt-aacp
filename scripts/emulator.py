@@ -114,7 +114,8 @@ GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_sta
                            ["-shared", "-lsocket", "-DFRAME_PORT=8879"]),
          "libprio_floor.so": ("scripts/emulator/prio_floor.c", "/boot/aa/libprio_floor.so", ["-shared"]),
          "route_emu": ("scripts/emulator/route_emu.c", "/boot/aa/route_emu", ["-lsocket", "-lm"]),
-         "nav_emu": ("scripts/emulator/nav_emu.c", "/boot/aa/nav_emu", ["-I" + str(ROOT / "src/carplay"), "-lsocket", "-lm"]),
+         "nav_emu": ("scripts/emulator/nav_emu.c", "/boot/aa/nav_emu", ["-I" + str(ROOT / "src/carplay"),
+                     "-I" + str(ROOT / "src/android_auto/decoder"), "-lsocket", "-lm"]),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
 KNOB = "/boot/aa/nbt_knob"
@@ -369,7 +370,10 @@ def net_script(guest=()):
             lines.append("  %s 10.0.2.2 %s %s/%s > /dev/null" % (GUEST["tftp_get"][1], name, bin_, rel))
         lines.append("  /boot/bin/ln -sP %s /fs/sda0/opt/nav" % GV_RAM)
     lines += ["  cd /fs/ram3/nbt-cluster-run",
-             "  CA=; test -e %s/cluster-6wa && CA=--6wa; test -e %s/cluster-6wb && CA=--6wb" % (rt, rt),
+             # boot.sh's choice; with neither file the owner's car's 6WA (no cluster answers here to ask; 6WB with
+             # NBT_EMULATOR_CLUSTER=6wb)
+             "  CA=--%s; test -e %s/cluster-6wa && CA=--6wa; test -e %s/cluster-6wb && CA=--6wb"
+             % ("6wb" if os.environ.get("NBT_EMULATOR_CLUSTER", "").strip().lower() == "6wb" else "6wa", rt, rt),
              "  F15=; test -e %s/cluster-f15-hud && F15=--f15-hud" % rt,
              "  %s 10.0.2.2 nbt_cluster nbt_cluster && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_cluster $CA $F15 "
              "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1]),
@@ -417,6 +421,10 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
                       "/fs/ram3/nbt-aa-step.tmp; /boot/bin/mv -f /fs/ram3/nbt-aa-step.tmp /fs/ram3/nbt-aa-step; "
                       "echo NBT_STEP $s; if [ \"$s\" = ready ]; then /boot/bin/sleep %d; else /boot/bin/sleep %d; fi; "
                       "done < %s' & " % (4 * STEP_PACE, STEP_PACE, STEPS_FILE))
+    if WEB and EMULATED_PHONE == "carplay":
+        # the settings start fresh at every boot (the RAM disk is new): "Show Waze arrows" and "Phone map speed limit"
+        # on, the cluster's guidance from Waze being what the emulator is for (owner 2026-12-21); off in the menu
+        extra = "echo > %s/decoder.screennav; echo > %s/decoder.speedlimit; %s" % (RT_DIR, RT_DIR, extra)
     look = os.environ.get("NBT_EMULATOR_NOTICE_LOOK", "").strip()
     if look not in ("idrive", "picture"):
         # a proven version (user 2026-12-21): the plugin neither holds the splash 20 s nor checks for 2 minutes

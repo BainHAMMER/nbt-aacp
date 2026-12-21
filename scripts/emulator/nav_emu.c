@@ -6,7 +6,9 @@
  * card on the AltScreen (cp_alt.c with cp_alt_card.h / cp_alt_pub.h). The emulator's iPhone is ChairPlay's, so this
  * takes the same two from ChairPlay (patches/chairplay: GET /api/guidance, the iPhone's guidance messages as sent; GET
  * /api/frame?screen=alt, the AltScreen's picture) and hands them to that very code, compiled in here: nav.state is what
- * the car's would be. Built and started by scripts/emulator.py (QNX toolchain).
+ * the car's would be. And nbt_decoder's part of it: Waze's speed limit sign off the CarPlay picture (nbt_sli.h, as
+ * nbt_decoder: twice a second at most, only while Waze guides, with "Phone map speed limit" on) into
+ * /fs/ram3/nbt-aa-speedlimit. Built and started by scripts/emulator.py (QNX toolchain).
  *
  *   nav_emu HOST PORT HOST_HEADER   ChairPlay as the guest reaches it (10.0.2.2 is the PC), the Host it checks
  */
@@ -19,6 +21,7 @@
 #include <sys/time.h>
 #include "cp_iap2.c"
 #include "cp_alt_pub.h"
+#include "nbt_sli.h"   /* nbt_decoder's speed limit sign reader (src/android_auto/decoder) */
 
 /* ---- what cp_iap2.c needs of the rest of nbt_carplay (as src/carplay/test_iap2_nav_host.c) ---- */
 struct cp_options g_opt;
@@ -280,6 +283,37 @@ static void altscreen(void)
     }
 }
 
+/* ---- Waze's speed limit sign on the CarPlay picture, as nbt_decoder reads it ---- */
+#ifndef FLAG_SIGN
+#define FLAG_SIGN "/var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.speedlimit"
+#endif
+#define SIGN_EVERY_MS 500
+
+static void speed_sign(void)
+{
+    static long long last, seq;
+    const long long now = ms_now();
+    /* nbt_decoder: the sign only while Waze guides (nav.state is its card, not the iPhone's own guidance) */
+    const int waze = g_pub.have_shown && g_pub.shown.status == 1 && !iap2_nav_active();
+    if (now - last < SIGN_EVERY_MS || !waze || access(FLAG_SIGN, F_OK) != 0 || access(FLAG_NAV_OFF, F_OK) == 0)
+        return;
+    last = now;
+    char path[100];
+    struct answer a;
+    snprintf(path, sizeof path, "/api/frame?after=%lld&wait=0", seq);
+    if (get(path, &a) == 200 && a.body && a.width > 0 && a.height > 0 &&
+        a.n >= (unsigned)(a.width * a.height + 2 * ((a.width + 1) / 2) * ((a.height + 1) / 2))) {
+        const int w = (int)a.width, h = (int)a.height, cw = (w + 1) / 2;
+        const uint8_t* u = a.body + (size_t)w * h;
+        int alert = 0;
+        seq = a.seq;
+        const int speed = sli_analyze_yuv_aspect(a.body, w, u, u + (size_t)cw * ((h + 1) / 2), cw, w & ~1, h & ~1, 256,
+                                                 &alert);
+        sli_track(speed, alert, ms_now());
+    }
+    free(a.body);
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 4) {
@@ -296,6 +330,7 @@ int main(int argc, char** argv)
         guidance();
         if (GUIDING && ms_now() - g_rg.written > 5000) nav_write();   /* as nbt_carplay: fresh for nbt_cluster */
         altscreen();
+        speed_sign();
         if (ms_now() - began < 100) usleep(100000);   /* never a tight loop, whatever ChairPlay answers */
     }
 }
