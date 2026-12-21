@@ -918,24 +918,29 @@ void drawLanes(const std::vector<Lane>& lanes, double w, double h, bool hud) {
     g_inst = kDraw;
 }
 // ---- BMW's own shapes (kGvView) -------------------------------------------------------------------------------------
-void gvLoad() {
-    DIR* d = opendir(kGvRoot);
-    if (!d) printf("[gv] no %s: our own shapes\n", kGvRoot);
-    while (struct dirent* e = d ? readdir(d) : 0) {
-        if (e->d_name[0] == '.') continue;
-        const std::string bin = std::string(kGvRoot) + "/" + e->d_name + "/bin";
-        for (int k = 0; k < (g_hudDev ? 2 : 1); ++k) {
-            if (g_gv[k].ok) continue;
-            const int view = g_6wa ? kGvView6wa : kGvView + 1000 * k;
-            const char* why = gv::load(bin, view, g_gv[k]);
-            printf("[gv] %s, view %d: %s\n", bin.c_str(), view, why ? why : "BMW's shapes");
-            for (int v = 1; v < 4 && g_gv[k].ok; ++v) {
-                why = gv::load(bin, view / 1000 * 1000 + kGvNear[v], g_gvNear[k][v]);
-                printf("[gv] %s, view %d: %s\n", bin.c_str(), view / 1000 * 1000 + kGvNear[v], why ? why : "BMW's shapes");
-            }
+// the views still missing, from one navigation folder's bin
+void gvFrom(const std::string& bin) {
+    for (int k = 0; k < (g_hudDev ? 2 : 1); ++k) {
+        if (g_gv[k].ok) continue;
+        const int view = g_6wa ? kGvView6wa : kGvView + 1000 * k;
+        const char* why = gv::load(bin, view, g_gv[k]);
+        printf("[gv] %s, view %d: %s\n", bin.c_str(), view, why ? why : "BMW's shapes");
+        for (int v = 1; v < 4 && g_gv[k].ok; ++v) {
+            why = gv::load(bin, view / 1000 * 1000 + kGvNear[v], g_gvNear[k][v]);
+            printf("[gv] %s, view %d: %s\n", bin.c_str(), view / 1000 * 1000 + kGvNear[v], why ? why : "BMW's shapes");
         }
     }
+}
+// the head unit's navigation first (the first folder under kGvRoot that has them), then the copy built in from
+// local/arrows (gv_shapes.hpp readFile, "builtin/..."; owner 2026-12-21)
+void gvLoad() {
+    DIR* d = opendir(kGvRoot);
+    if (!d) printf("[gv] no %s\n", kGvRoot);
+    while (struct dirent* e = d ? readdir(d) : 0)
+        if (e->d_name[0] != '.') gvFrom(std::string(kGvRoot) + "/" + e->d_name + "/bin");
     if (d) closedir(d);
+    if (!g_gv[0].ok || (g_hudDev && !g_gv[1].ok)) gvFrom("builtin");
+    if (!g_gv[0].ok) printf("[gv] none: our own shapes\n");
 }
 // a style setter (k: 0 21B, 1 218, 2 219) of the terminal OneTerminal picked, sent when the value changes
 void gvSet(unsigned inst, int k, uint16_t fkt, int v) {

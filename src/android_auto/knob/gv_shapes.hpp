@@ -23,7 +23,17 @@ typedef std::vector<uint8_t> Bytes;
 typedef carrow::V P;
 inline uint32_t le32(const Bytes& d, size_t o) { return d[o] | d[o + 1] << 8 | d[o + 2] << 16 | (uint32_t)d[o + 3] << 24; }
 inline unsigned le16(const Bytes& d, size_t o) { return d[o] | d[o + 1] << 8; }
+#ifdef GV_BUILTIN   // the build's copy of local/arrows (scripts/build_qnx.py gv_builtin): "builtin/<its path>"
+#include "gv_builtin.h"
+#endif
 inline bool readFile(const std::string& path, Bytes& out) {   // up to 1 MB (the largest file read is 105 KB)
+#ifdef GV_BUILTIN
+    if (!path.compare(0, 8, "builtin/")) {
+        for (const GvBuiltin* b = kGvBuiltin; b->path; ++b)
+            if (!path.compare(8, std::string::npos, b->path)) { out.assign(b->data, b->data + b->n); return true; }
+        return false;
+    }
+#endif
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
     out.resize(1 << 20);

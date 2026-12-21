@@ -102,6 +102,12 @@ For `--install`, which installs on the car without asking. The first line is the
 echo ts^&SK412>local\password.txt
 ```
 
+### `arrows\`: guidance shapes for the cluster (optional)
+
+nbt_cluster draws the arrows with the navigation's own guidance shapes: first from the head unit's navigation
+(`/fs/sda0/opt/nav/<region>/bin/gvStyleDB`), then from a copy built into it from `arrows\` (that `bin` folder's
+`gvStyleDB\...`, as in the car); without either, its own shapes. Your car's are BMW's: for testing, never shipped.
+
 ### Fetched by the build itself
 
 Once, into `local\`: NBT-AAD at commit 41975f2 (`reference-nbt-aad\`; keep it unmodified, the build applies our
@@ -288,10 +294,8 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   nbt_carplay's part (the drive the page writes, as a GPX track to ChairPlay's `POST /api/track`, its speed factor as
   `pace:`, the status for the page's map).
   The cluster: `nbt_cluster` runs as boot.sh starts it (fetched over TFTP; no instrument cluster answers here, so a
-  6WB unless the package says `cluster-6wa`), and the page's simulated cluster shows what it draws. BMW's guidance
-  shapes, as the car's navigation has them, from `local\bmw-gv\gvStyleDB\` (a copy of the car's
-  `/fs/sda0/opt/nav/eceusa/bin/gvStyleDB`; BMW's files, git-ignored; `NBT_EMULATOR_BMW_GV` for another folder): fetched
-  at boot into the same place; without them nbt_cluster draws its own. Its guidance
+  6WB unless the package says `cluster-6wa`), and the page's simulated cluster shows what it draws. Its guidance
+  shapes come from the copy built into nbt_cluster (below), as the emulator has no navigation. Its guidance
   (`nav.state`) comes from `scripts/emulator/nav_emu.c`, which compiles nbt_carplay's own code: the iPhone's route
   guidance (Apple Maps, Google Maps: cp_iap2.c) from ChairPlay's `GET /api/guidance` (`patches/chairplay/0003`, the
   messages as the iPhone sent them), and Waze's turn card (cp_alt_card.h / cp_alt_pub.h, with "Show Waze arrows") from
