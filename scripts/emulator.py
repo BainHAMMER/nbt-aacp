@@ -601,27 +601,39 @@ if os.environ.get("NBT_EMULATOR_FRAMES"):   # the frame the window shows, as PNG
     import http.server, threading, time, zlib, struct
     import webui
     seen = [None, 0.0]
+    good = [None]   # the last picture made: served when the frame cannot be read now
+
+    def read_frame():
+        # the renderer replaces frame.ppm several times a second: a read on its replacement fails (3 of 100 while the
+        # screen changed, emulator 2026-12-21, and each such answer held nbt_remote's pictures up for 3 to 10 s)
+        for attempt in range(5):
+            try:
+                return (seen[0] / "frame.ppm").read_bytes()
+            except OSError:
+                time.sleep(0.01)
+        return b""
 
     def frame_png():
         if time.monotonic() - seen[1] > 2:
             seen[0], seen[1] = webui.current()[0], time.monotonic()
-        data = (seen[0] / "frame.ppm").read_bytes() if seen[0] else b""
+        data = read_frame() if seen[0] else b""
         parts = data.split(b"\\n", 3)
         if len(parts) < 4 or parts[0] != b"P6":
-            return None
+            return good[0]
         w, h = map(int, parts[1].split())
         px, row = parts[3], w * 3
         raw = b"".join(b"\\0" + px[r * row:(r + 1) * row] for r in range(h))
         chunk = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
-        return (b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
-                chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+        good[0] = (b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                   chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+        return good[0]
 
     class Frames(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             try:
                 png = frame_png() if self.path == "/frame.png" else None
-            except OSError:
-                png = None
+            except (OSError, ValueError):
+                png = good[0] if self.path == "/frame.png" else None
             self.send_response(200 if png else 404)
             self.send_header("Content-Length", str(len(png or b"")))
             self.end_headers()

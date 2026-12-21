@@ -29,12 +29,12 @@ void* _ZN3wal15WalHmiInterface9createPtrEv(void)
     return &g_self;
 }
 
-/* wal::WalHmiInterface::screenshot(const char* path): the PNG into path, nothing there when the PC does not answer */
-void _ZN3wal15WalHmiInterface10screenshotEPKc(void* self, const char* path)
+/* one fetch of the PNG into path; 1 when it is there */
+static int fetch(const char* path)
 {
-    (void)self;
+    int done = 0;
     const int s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0) return;
+    if (s < 0) return 0;
     struct timeval tv = {5, 0};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -46,7 +46,7 @@ void _ZN3wal15WalHmiInterface10screenshotEPKc(void* self, const char* path)
     static const char req[] = "GET /frame.png HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n";
     if (connect(s, (struct sockaddr*)&a, sizeof a) != 0 || send(s, req, sizeof req - 1, 0) != (int)sizeof req - 1) {
         close(s);
-        return;
+        return 0;
     }
     size_t cap = 1 << 20, got = 0;
     char* buf = malloc(cap);
@@ -72,9 +72,19 @@ void _ZN3wal15WalHmiInterface10screenshotEPKc(void* self, const char* path)
             const size_t len = got - (size_t)(body - buf);
             const int ok = write(fd, body, len) == (ssize_t)len;
             close(fd);
-            if (ok) rename(tmp, path);
+            if (ok) done = rename(tmp, path) == 0;
             else unlink(tmp);
         }
     }
     free(buf);
+    return done;
+}
+
+/* wal::WalHmiInterface::screenshot(const char* path): the PNG into path; nbt_remote waits up to 10 s for it and then
+ * holds its pictures up, so a fetch that failed is tried again at once (a few in a hundred did, emulator 2026-12-21) */
+void _ZN3wal15WalHmiInterface10screenshotEPKc(void* self, const char* path)
+{
+    (void)self;
+    for (int attempt = 0; attempt < 3 && !fetch(path); attempt++)
+        usleep(20000);
 }
