@@ -13,6 +13,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdarg.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -80,10 +81,14 @@ struct answer {
     unsigned n;
 };
 
+/* a header's number; names in any case (ChairPlay's Java HttpServer sends "X-seq" for "X-Seq": looked up as written,
+ * none was found, every request got the whole state at once, and the loop took the guest's CPU through io-pkt) */
 static long long header(const char* head, const char* name)
 {
-    const char* p = strstr(head, name);
-    return p ? atoll(p + strlen(name)) : -1;
+    const size_t n = strlen(name);
+    for (const char* p = head; *p; p++)
+        if (!strncasecmp(p, name, n)) return atoll(p + n);
+    return -1;
 }
 
 /* GET path; the status, -1 when ChairPlay does not answer */
@@ -287,8 +292,10 @@ int main(int argc, char** argv)
     mkdir("/fs/ram3/nbt-aa-native", 0777);
     say("route guidance and Waze's card from ChairPlay at %s:%d", g_host, g_port);
     for (;;) {
+        const long long began = ms_now();
         guidance();
         if (GUIDING && ms_now() - g_rg.written > 5000) nav_write();   /* as nbt_carplay: fresh for nbt_cluster */
         altscreen();
+        if (ms_now() - began < 100) usleep(100000);   /* never a tight loop, whatever ChairPlay answers */
     }
 }
