@@ -2821,7 +2821,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         }
     }
     if(open){
-        if(!inMacro){
+        if(parkOpenCounts(inMacro,entry.holdFocused())){
             if(preserveParkReturn(macroApp,g_oeMacroApps[0],g_pdcActive,g_oeMacroSavedHold!=0))
                 plog("oe hook: repeated PDC open, preserving original hold",macroApp);
             else
