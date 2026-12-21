@@ -330,6 +330,20 @@ def check(emulator):
 
 
 NET_SCRIPT = "/boot/aa/emu-net.sh"
+# BMW's guidance shapes for nbt_cluster (gv_shapes.hpp), as the car's navigation has them: /fs/sda0/opt/nav/eceusa/bin/
+# gvStyleDB. BMW's files, never in the repository: local/bmw-gv (git-ignored; the car's bin folder: bmw-gv/gvStyleDB/...),
+# or NBT_EMULATOR_BMW_GV; without them nbt_cluster draws its own shapes, as without a navigation
+BMW_GV = Path(os.environ.get("NBT_EMULATOR_BMW_GV", "").strip() or ROOT / "local" / "bmw-gv")
+GV_RAM = "/fs/ram3/nbt-nav"          # linked to /fs/sda0/opt/nav
+
+
+def gv_files():
+    """BMW's guidance files to serve: [(name in TFTP_DIR, path under bin/)], none when BMW_GV has no gvStyleDB."""
+    db = BMW_GV / "gvStyleDB"
+    if not db.is_dir():
+        return []
+    files = sorted(p for p in db.rglob("*") if p.is_file())
+    return [("gv-%02d" % i, p.relative_to(BMW_GV).as_posix()) for i, p in enumerate(files)]
 # guest programs fetched over the network rather than put into the image (near its size limit, see WEB)
 NET_PROGRAMS = ("route_emu", "nav_emu")
 
@@ -345,8 +359,16 @@ def net_script(guest=()):
              "/boot/bin/ifconfig wm0 10.0.2.15/24 up", ROUTE[1] + " add default 10.0.2.2", "/boot/bin/sleep 20",
              "/boot/bin/ln -sP %s /opt/sys/lib/libwal_nvidia.so" % GUEST["libwal_emu.so"][1],
              "/boot/bin/mkdir -p /fs/ram3/nbt-web-server /fs/ram3/nbt-cluster-run",
-             "if test -e %s/cluster-off; then echo 'cluster guidance off (cluster-off)'; else" % rt,
-             "  cd /fs/ram3/nbt-cluster-run",
+             "if test -e %s/cluster-off; then echo 'cluster guidance off (cluster-off)'; else" % rt]
+    gv = gv_files()
+    if gv:   # BMW's shapes where the car's navigation has them, before nbt_cluster reads them at its start
+        bin_ = GV_RAM + "/eceusa/bin"
+        for folder in sorted({bin_ + "/" + rel.rsplit("/", 1)[0] for _, rel in gv}):
+            lines.append("  /boot/bin/mkdir -p " + folder)
+        for name, rel in gv:
+            lines.append("  %s 10.0.2.2 %s %s/%s > /dev/null" % (GUEST["tftp_get"][1], name, bin_, rel))
+        lines.append("  /boot/bin/ln -sP %s /fs/sda0/opt/nav" % GV_RAM)
+    lines += ["  cd /fs/ram3/nbt-cluster-run",
              "  CA=; test -e %s/cluster-6wa && CA=--6wa; test -e %s/cluster-6wb && CA=--6wb" % (rt, rt),
              "  F15=; test -e %s/cluster-f15-hud && F15=--f15-hud" % rt,
              "  %s 10.0.2.2 nbt_cluster nbt_cluster && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_cluster $CA $F15 "
@@ -899,6 +921,10 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
         for name in NET_PROGRAMS:
             if name in guest:
                 shutil.copy2(guest[name], served / name)
+        for name, rel in gv_files():
+            shutil.copy2(BMW_GV / rel, served / name)
+        print("emulator: BMW's guidance shapes for nbt_cluster: %s" % ("%d files from %s" % (len(gv_files()), BMW_GV)
+                                                                     if gv_files() else "none (no %s)" % BMW_GV))
         for (_, there), path in zip((NIC_DRIVER, PCI_SERVER, ROUTE), sdk):
             extra[there.lstrip("/")] = path
         os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:0.0.0.0:%d-:%d "
