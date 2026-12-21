@@ -113,7 +113,7 @@ GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_sta
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
 KNOB = "/boot/aa/nbt_knob"
-# the web page (nbt_remote, docs/REMOTE.md) at http://127.0.0.1:WEB_PORT/ of this PC: QEMU gets a network card
+# the web page (nbt_remote, docs/REMOTE.md) at http://<this PC>:WEB_PORT/ on all its addresses: QEMU gets a network card
 # (NBT_EMULATOR_NET, patches/emulator/0002) with that port forwarded to the guest, the guest its driver from the QNX
 # SDK; nbt_remote comes over that network at boot (tftp_get from QEMU's TFTP server, the folder TFTP_DIR), as the
 # image cannot hold it (2.9 MB larger it stopped at the kernel's start, "Shutdown[-32,0]", emulator 2026-12-21; the
@@ -124,6 +124,9 @@ NIC_DRIVER = ("target/qnx6/x86/lib/dll/devnp-e1000.so", "/boot/aa/devnp-e1000.so
 # and a PCI server for it: the image's pci-poulsbo (the head unit's chipset) is not running on QEMU's ("devnp-e1000:
 # Could not attach to PCI server", emulator 2026-12-21)
 PCI_SERVER = ("target/qnx6/x86/sbin/pci-bios", "/boot/aa/pci-bios")
+# and its default route through QEMU (10.0.2.2): a connection from another PC comes with that PC's address, and without
+# the route the guest never answered it (only this PC's own, which QEMU sends from 10.0.2.2; emulator 2026-12-21)
+ROUTE = ("target/qnx6/x86/sbin/route", "/boot/aa/route")
 TFTP_DIR = "tftp"                         # in the emulator's build folder (local/emulator)
 WEB = False                               # set by deploy when the driver, tftp_get and nbt_remote are there
 EMULATED_PHONE = "carplay"                # the session nbt-aa-state says runs: carplay, android or none
@@ -313,10 +316,11 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
     if WEB:
         # QEMU's user network: the guest at 10.0.2.15; io-pkt already runs (the image's startup, lo0 only)
         extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '%s; /boot/bin/mount -T io-pkt %s; /boot/bin/sleep 1; "
-                  "/boot/bin/ifconfig wm0 10.0.2.15/24 up; /boot/bin/sleep 20; /boot/bin/mkdir -p /fs/ram3/nbt-web-server; "
+                  "/boot/bin/ifconfig wm0 10.0.2.15/24 up; %s add default 10.0.2.2; /boot/bin/sleep 20; "
+                  "/boot/bin/mkdir -p /fs/ram3/nbt-web-server; "
                   "cd /fs/ram3/nbt-web-server; %s 10.0.2.2 nbt_remote nbt_remote > /dev/ser1 2>&1 && "
-                  "NBT_DSI_LIB=%s ./nbt_remote > /dev/ser1 2>&1' & " % (PCI_SERVER[1], NIC_DRIVER[1], GUEST["tftp_get"][1],
-                                                                       DSI_LIB))
+                  "NBT_DSI_LIB=%s ./nbt_remote > /dev/ser1 2>&1' & " % (PCI_SERVER[1], NIC_DRIVER[1], ROUTE[1],
+                                                                       GUEST["tftp_get"][1], DSI_LIB))
     if "fake_diag" in guest:
         # the head unit's diagnostic server for nbt_reset; at 13, as the programs above
         extra = "/boot/bin/on -p 13 %s & %s" % (GUEST["fake_diag"][1], extra)
@@ -717,17 +721,17 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
         print("emulator: no guest programs (%s): the plugin comes about 2 minutes after the start" % error)
     global WEB
     import build_qnx   # on the path since build_knob / build_guest
-    driver, pci = build_qnx.find_sdp() / NIC_DRIVER[0], build_qnx.find_sdp() / PCI_SERVER[0]
-    if knob and "tftp_get" in guest and (payload / "slot/nbt_remote").is_file() and driver.is_file() and pci.is_file():
+    sdk = [build_qnx.find_sdp() / f[0] for f in (NIC_DRIVER, PCI_SERVER, ROUTE)]
+    if knob and "tftp_get" in guest and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
         served = folder / TFTP_DIR
         served.mkdir(parents=True, exist_ok=True)
         shutil.copy2(payload / "slot/nbt_remote", served / "nbt_remote")
-        extra[NIC_DRIVER[1].lstrip("/")] = driver
-        extra[PCI_SERVER[1].lstrip("/")] = pci
-        os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:127.0.0.1:%d-:%d "
+        for (_, there), path in zip((NIC_DRIVER, PCI_SERVER, ROUTE), sdk):
+            extra[there.lstrip("/")] = path
+        os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:0.0.0.0:%d-:%d "
                               "-device e1000,netdev=net0,romfile=" % (served, WEB_PORT, WEB_PORT))
         WEB = True
-        print("emulator: the web page at http://127.0.0.1:%d/ (admin / admin unless remote.conf says otherwise)"
+        print("emulator: the web page at http://<this PC>:%d/, every address (admin / admin unless remote.conf says otherwise)"
               % WEB_PORT)
     lib = renderer = None
     if overlay and "nbt_notice" in guest:

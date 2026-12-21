@@ -274,9 +274,9 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   splash and no notice. `set NBT_EMULATOR_NOTICE_LOOK=idrive` plays a version's first start with the notice
   (`picture`: drawn as over the phone's picture). nbt_decoder itself cannot go into the
   image: with it the image did not boot (emulator 2026-12-11, the kernel stopped at once).
-- The web page (`nbt_remote`, docs/REMOTE.md) at `http://127.0.0.1:8000/` (admin / admin): QEMU gets a network
+- The web page (`nbt_remote`, docs/REMOTE.md) at port 8000 of this PC, on all its addresses (admin / admin): QEMU gets a network
   card with that port forwarded (`patches/emulator/0002`, `NBT_EMULATOR_NET`), the guest a PCI server and its driver
-  from the QNX SDK (`pci-bios`, `devnp-e1000.so`). `nbt_remote` does not fit into the image (2.9 MB larger, the kernel
+  from the QNX SDK (`pci-bios`, `devnp-e1000.so`), and a default route through QEMU (`route`, for other PCs). `nbt_remote` does not fit into the image (2.9 MB larger, the kernel
   stopped at its start), so it is fetched at boot from QEMU's TFTP server (`scripts/emulator/tftp_get.c`,
   `local\emulator\tftp\`). Menus, settings and keys work; the screen picture does not (it needs the car's
   `libwal_nvidia.so`).
