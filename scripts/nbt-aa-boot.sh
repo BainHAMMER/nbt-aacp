@@ -93,12 +93,12 @@ touch $R/hw.mode
 rm -f $R/res720
 if test -e $P/res720; then touch $R/res720; echo 'res720 on'; fi
 rm -f $R/wal.args $R/shadow.path
-# No gate (user 2026-11-12): the phone is taken at once, the session runs in the background and the picture stays hidden
-# (/fs/ram3/nbt-aa-hidden) until the Android Auto page is opened. The old behaviour (phone only after the page was opened
-# once): touch $P/gate-on ("Connect automatically" unticked in iDrive's menu; native_service looks at it before every
-# connection, so this copy only matters for older native_service builds)
+# No gate (user 2026-11-12): a phone that is ours is taken at once, the session runs in the background and the picture
+# stays hidden (/fs/ram3/nbt-aa-hidden) until the Android Auto page is opened. Which phones are ours: the ticks of
+# Settings > Connections (owner 2026-12-21; "Connect automatically", gate-on, is gone): $P/usb/<id>.on for USB,
+# $P/bt/<addr>.on for wireless; every other phone stays the car's (native_service learns it into $P/usb).
 rm -f $R/gate.mode
-if test -e $P/gate-on; then touch $R/gate.mode; echo 'gate on'; fi
+mkdir -p $P/usb $P/bt
 # Decoder mode (2026-11-18): nbt_decoder (FFmpeg decoder, the car's video path, src/android_auto/decoder), used whenever
 # it is installed, at 60 fps. touch $P/decoder.off = old picture path (Cinemo), touch $P/decoder.30fps = ask the phone for
 # 30 fps, $P/decoder.args = extra arguments, $P/decoder.stale = ms without a picture before its window hides (default
@@ -127,10 +127,11 @@ if test -f $S/nbt_carplay -a ! -e $P/carplay.off -a -e $R/decoder.mode; then
   cp $S/nbt_carplay $R/nbt_carplay && chmod 700 $R/nbt_carplay && echo "CarPlay: nbt_carplay"
 fi
 # Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): with CarPlay on, a USB Wi-Fi stick 2357:011e makes the
-# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel). With
-# $P/wifi.off native_service starts none of this (looked at live, so both are always copied). Without a stick the head unit's own Wi-Fi module does it (nbt_wifi --onboard, 2026-12-17),
-# when $P/wifi-onboard.on exists. An nbt_wifi or nbt_iapgate left by a native_service that was killed (restart.sh) is
-# ended first: one of each, the new service starts them again.
+# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel), without a
+# stick the head unit's own Wi-Fi module (nbt_wifi --onboard, 2026-12-17). native_service starts them only while a
+# phone is ticked for wireless ($P/bt/<addr>.on, looked at live, so both are always copied; wifi.off and
+# wifi-onboard.on are gone since 2026-12-21). An nbt_wifi or nbt_iapgate left by a native_service that was killed
+# (restart.sh) is ended first: one of each, the new service starts them again.
 slay -f -Q nbt_wifi nbt_iapgate 2>/dev/null
 rm -f $R/nbt_wifi $R/nbt_iapgate $R/wifi.sock
 if test -f $R/nbt_carplay -a -f $S/nbt_wifi -a -f $S/nbt_iapgate; then
@@ -204,26 +205,15 @@ if test -f $S/nbt_cluster -a ! -e $P/cluster-off; then
   slay nbt_cluster 2>/dev/null
   sleep 1
   cp $S/nbt_cluster $R/nbt_cluster && chmod 700 $R/nbt_cluster
-  # 6WA or 6WB is asked at the start; touch $P/cluster-6wa or $P/cluster-6wb to skip the question. A 6WA with a HUD:
-  # touch $P/hud-6wa to draw the arrow into the HUD too (not yet tried in a car; a line "S,CX,CY" in it sets the geometry)
+  # 6WA or 6WB is asked at the start; touch $P/cluster-6wa or $P/cluster-6wb to skip the question
   CA=
   test -e $P/cluster-6wa && CA=--6wa
   test -e $P/cluster-6wb && CA=--6wb
-  HA=
-  HG=
-  if test -e $P/hud-6wa; then
-    HA=--6wa-hud
-    read HG < $P/hud-6wa
-  fi
-  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): that layout (Features, file cluster-f15-hud);
-  # on a 6WB nbt_cluster leaves it unused
+  # a 6WA whose BMW navigation uses other areas (some F10 / F11 / F15): nbt_cluster asks the cluster and takes that
+  # layout by itself; touch $P/cluster-f15-hud to force it. On a 6WB it is left unused
   F15=
   test -e $P/cluster-f15-hud && F15=--f15-hud
-  if test -n "$HG"; then
-    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 --hud "$HG" </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
-  else
-    (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 $HA </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
-  fi
+  (cd $R; LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster $CA $F15 </dev/null > /fs/ram3/nbt-cluster.log 2>&1 &)
   echo 'cluster guidance started'
 fi
 

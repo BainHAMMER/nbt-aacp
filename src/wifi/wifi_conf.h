@@ -12,7 +12,6 @@
 
 #define WIFI_CONF_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf"
 #define WIFI_PSK_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.psk"   /* the made passphrase */
-#define WIFI_OFF_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off"   /* present: no local Wi-Fi */
 #define WIFI_DEFAULT_CHANNEL 36
 
 struct wifi_conf {
@@ -30,6 +29,7 @@ int wifi_conf_load(const char* path, const char* psk_path, struct wifi_conf* c, 
 void wifi_ssid_auto(struct wifi_conf* c, const char* vin7);   /* an empty ssid: "BMW " and the last 5 of vin7, as the car's
                                                                   Bluetooth name; "BMW NBT" without it */
 int wifi_passphrase_ok(const char* p);   /* 8..63 printable ASCII characters */
-int wifi_disabled(void);                 /* WIFI_OFF_FILE or NBT_WIFI=0 */
+int wifi_disabled(void);                 /* NBT_WIFI=0 (wifi.off until 2026-12-21: native_service starts nbt_wifi only
+                                            while a phone is ticked for wireless, Settings > Connections > Wireless) */
 
 #endif

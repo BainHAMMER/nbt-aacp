@@ -22,7 +22,7 @@
  *   --onboard         the head unit's own Wi-Fi module instead of a stick
  *   --onboard-probe   exit status 0: it has one, 1: none
  * Exit status: 0 stopped (SIGTERM), 1 could not start (wifi.conf, firmware), 2 wrong arguments, 3 switched off
- * (wifi.off / NBT_WIFI=0).
+ * (NBT_WIFI=0).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -1014,7 +1014,7 @@ int main(int argc, char** argv)
         return id ? 0 : 1;
     }
     if (wifi_disabled()) {
-        say("wifi: switched off (%s or NBT_WIFI=0)", WIFI_OFF_FILE);
+        say("wifi: switched off (NBT_WIFI=0)");
         return 3;
     }
     if (wifi_conf_load(conf_path, WIFI_PSK_FILE, &conf, err, sizeof(err))) {

@@ -145,5 +145,5 @@ int wifi_conf_load(const char* path, const char* psk_path, struct wifi_conf* c, 
 int wifi_disabled(void)
 {
     const char* e = getenv("NBT_WIFI");
-    return (e && !strcmp(e, "0")) || access(WIFI_OFF_FILE, F_OK) == 0;
+    return e && !strcmp(e, "0");
 }

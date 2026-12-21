@@ -4,7 +4,7 @@
  * io-nme media service and the HMI are never signalled.
  *
  * What it does, in a loop for as long as it runs:
- *   1. find exactly one phone on USB (find_phone)
+ *   1. find exactly one phone on USB that is ticked in Settings > Connections > USB (find_phone, nbt_devices.h)
  *   2. switch it to Android Open Accessory mode   (oneplus_native --switch-aa <bus> <device>)
  *   3. start the video chain for one session:
  *        fifo_http      serves annexb.fifo (H.264 from the phone) on http://127.0.0.1:18765
@@ -42,15 +42,14 @@
 #include <string.h>
 #include <time.h>
 #include <dirent.h>
+#include <strings.h>
+#include "nbt_devices.h"
 
 #define RUNTIME_DIR "/fs/ram3/nbt-aa-native"
 #define CARPLAY_HOLD RUNTIME_DIR "/carplay.go"   /* nbt_carplay --hold: iDrive is up */
 #define HMI_STATE_FILE "/fs/ram3/nbt-aa-state"
 #define HMI_STEP_FILE "/fs/ram3/nbt-aa-step"
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
-/* "Connect automatically" unticked in iDrive's menu (aa_entry_plugin, 2026-11-27): the package's gate-on, looked at
- * before every connection, so the setting applies without a restart */
-#define GATE_FILE "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on"
 #define CINEMO_LIBRARY_PATH "/opt/mm/lib/cinemo:/opt/mm/lib:/lib:/usr/lib"
 #define SYSTEM_LIBRARY_PATH "/opt/sys/lib:/lib:/usr/lib"
 #define DECODER_LIBRARY_PATH "/proc/boot:/lib:/usr/lib:/opt/sys/lib"
@@ -339,7 +338,10 @@ static void keep_reported(unsigned session)
  *   - the head unit's own devices: PEIKER telematics 2239:f004 (vendor 0x2239) is always on bus 0 address 1
  *   - Apple (0x05ac, no Android Auto), hubs (class 0x09), communication/HID/audio/mass-storage/video device classes
  *   - devices that already answered the AOA probe with "not supported" (ignored until they are unplugged)
- * is a candidate. Accessory mode is 18d1:2d00, or 18d1:2d01 with USB debugging on. Exactly one candidate is required. */
+ * is a candidate. Accessory mode is 18d1:2d00, or 18d1:2d01 with USB debugging on. Exactly one candidate is required.
+ * Since 2026-12-21 (owner, Settings > Connections > USB, nbt_devices.h) a phone is a candidate only when it is ticked
+ * there (usb/<id>.on, <id> from its USB serial string); every other one is learned (usb/<id>: its name and kind, so
+ * the menu can list it) and left to the car, as if it were not plugged in. The bridge board needs no tick. */
 #define USB_VENDOR_PEIKER 0x2239
 #define USB_VENDOR_APPLE 0x05ac
 #define USB_VENDOR_GOOGLE 0x18d1
@@ -365,13 +367,12 @@ static void keep_reported(unsigned session)
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
 #define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
-/* "Wireless CarPlay / Android Auto" unticked: no stick, no own module, at once (the bridge board is not meant) */
-#define WIFI_OFF "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.off"
-static int wireless_off(void) { return access(WIFI_OFF, F_OK) == 0; }
+/* No phone of the car's is ticked for wireless (Settings > Connections > Wireless, bt/<addr>.on; owner 2026-12-21, in
+ * place of wifi.off and wifi-onboard.on): no stick, no own module, at once (the bridge board is not meant) */
+static int wireless_off(void) { return !nbt_bt_any(NBT_BT_DIR); }
 /* The head unit's own Wi-Fi module (2026-12-17, nbt_wifi --onboard): the access point when nothing usable is plugged in, i.e.
- * no phone, no board, no stick. Only with WIFI_ONBOARD_ON (off without it since 2026-12-17: the module needs the car's Wi-Fi
- * antenna; with it a phone saw -43 dBm, without it -80 to -87 at the head unit on one car and no phone ever joined on another) */
-#define WIFI_ONBOARD_ON "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.on"
+ * no phone of ours, no board, no stick (it needs the car's Wi-Fi antenna: with it a phone saw -43 dBm, without it -80 to
+ * -87 at the head unit on one car and no phone ever joined on another; a phone ticked for wireless is the driver's say) */
 /* seconds without anything usable on USB at the start before it is used (0 to 60; without the file 0) */
 #define WIFI_ONBOARD_WAIT "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-onboard.wait"
 static int g_onboard;       /* it is the local wireless mode's access point now (else the stick) */
@@ -409,22 +410,171 @@ static void ignore_dev(int bus, int addr, unsigned v, unsigned p)
 
 static unsigned found_v, found_p; /* vendor/product of the last normal-mode candidate (for NBT_PHONE_ID) */
 static unsigned found_aoa;        /* product id of the last accessory-mode device (0x2d00 or 0x2d01) */
+static char found_id[NBT_USB_ID_MAX + 1];   /* the <id> of the last candidate (nbt_devices.h; "" for the board) */
+
+/* ---- per-device use (nbt_devices.h) ---- */
+static int g_usb_verbose;   /* the usb tool is asked with -v: its plain output named no serial number */
+static char g_switched_id[NBT_USB_ID_MAX + 1];   /* the ticked phone found last in its normal mode: an accessory-mode
+                                                    device without a serial of its own is that phone */
+static struct {
+    int bus, addr;
+    char id[NBT_USB_ID_MAX + 1];
+} g_scan[16];           /* the phone-like devices of the last find_phone, ticked or not */
+static int g_scan_n;
+static char g_car_iphone[4][NBT_USB_ID_MAX + 1];   /* ... its iPhones that are not ticked: the car has them */
+static int g_car_iphone_n;
+
+/* the text in the brackets of the usb tool's "Product : 0x12a8 (iPhone)" */
+static void usb_product(const char* line, char* out, size_t size)
+{
+    const char* a = strchr(line, '(');
+    const char* b = a ? strrchr(a, ')') : 0;
+    out[0] = 0;
+    if (b && b > a + 1)
+        snprintf(out, size, "%.*s", (int)(b - a - 1), a + 1);
+}
+
+/* usb/<id> for a device seen now (the menu lists these). Looked at when the device appears, when its kind is known
+ * better (an Android phone in accessory mode) and when its file is gone (forgotten in the menu while plugged in). A
+ * name it has stays (the car's own, below); "android" is not taken back. */
+static void usb_learn(const char* id, const char* product, const char* kind)
+{
+    static struct {
+        char id[NBT_USB_ID_MAX + 1], kind[16];
+    } seen[16];
+    static int seen_n;
+    char name[NBT_NAME_MAX + 1], old_kind[16], path[256];
+    int i, r;
+    snprintf(path, sizeof(path), NBT_USB_DIR "/%s", id);
+    for (i = 0; i < seen_n; ++i)
+        if (!strcmp(seen[i].id, id))
+            break;
+    if (i < seen_n && !strcmp(seen[i].kind, kind) && access(path, F_OK) == 0)
+        return;
+    if (i == seen_n && seen_n < 16)
+        ++seen_n;
+    if (i < 16) {
+        snprintf(seen[i].id, sizeof(seen[i].id), "%s", id);
+        snprintf(seen[i].kind, sizeof(seen[i].kind), "%s", kind);
+    }
+    if (nbt_usb_read(NBT_USB_DIR, id, name, old_kind) == 0) {
+        if (!kind[0])
+            kind = old_kind;
+        if (name[0])
+            product = name;
+    }
+    r = nbt_usb_write(NBT_USB_DIR, id, product, kind);
+    if (r)
+        printf("[native] USB device ..%s (%s): %s\n", strlen(id) > 4 ? id + strlen(id) - 4 : id,
+               kind[0] ? kind : "kind not known", r > 0 ? "learned for Settings > Connections > USB" : "could not be written");
+}
+
+/* an iPhone the car has (not ticked): the name the car's iPod handler learned, from its info.xml (car 2026-12-21:
+ * /fs/ipod0/.FS_info./info.xml, <name>, and <serno> = the USB serial string), into usb/<id>. Every 3 s. */
+static void car_iphone_names(void)
+{
+    static long long next;
+    int k, i;
+    if (!g_car_iphone_n || ms() < next)
+        return;
+    next = ms() + 3000;
+    for (k = 0; k < 2; ++k) {
+        char path[64], xml[8192], name[256], serno[128], id[NBT_USB_ID_MAX + 1];
+        FILE* f;
+        size_t n;
+        snprintf(path, sizeof(path), "/fs/ipod%d/.FS_info./info.xml", k);
+        f = fopen(path, "r");
+        if (!f)
+            continue;
+        n = fread(xml, 1, sizeof(xml) - 1, f);
+        fclose(f);
+        xml[n] = 0;
+        if (nbt_xml_text(xml, "name", name, sizeof(name)) || nbt_xml_text(xml, "serno", serno, sizeof(serno)) || !name[0])
+            continue;
+        nbt_usb_id(serno, 0, 0, id);
+        for (i = 0; i < g_car_iphone_n; ++i)
+            if (!strcasecmp(g_car_iphone[i], id) && nbt_usb_write(NBT_USB_DIR, g_car_iphone[i], name, "iphone") > 0)
+                printf("[native] USB device ..%s: its name from the car's %s\n",
+                       strlen(id) > 4 ? id + strlen(id) - 4 : id, path);
+    }
+}
+
+/* Is an unknown device (not Apple, not in accessory mode, not learned as an Android phone) an Android phone? Asked
+ * once per plug-in with the Android Open Accessory protocol's version request alone (oneplus_native --query: no
+ * switch; until 2026-12-21 every such device got the switch itself). Only a phone is learned, so the menu lists no
+ * USB sticks; anything else is left alone until it is unplugged. */
+static int log_has(const char* path, const char* token);
+static struct {
+    int bus, addr, android;
+    unsigned v, p;
+} g_probed[16];
+static int g_probed_n;
+
+static int usb_is_android(const UsbDev* u)
+{
+    char bus_text[16], device_text[16], id[16];
+    char* args[] = {"./oneplus_native", "--query", bus_text, device_text, 0};
+    const long long limit = ms() + 8000;
+    Child c;
+    int i;
+    for (i = 0; i < g_probed_n; ++i)
+        if (g_probed[i].bus == u->bus && g_probed[i].addr == u->addr && g_probed[i].v == u->v && g_probed[i].p == u->p)
+            return g_probed[i].android;
+    if (g_probed_n >= 16)
+        return 0;
+    snprintf(bus_text, sizeof(bus_text), "%d", u->bus);
+    snprintf(device_text, sizeof(device_text), "%d", u->addr);
+    snprintf(id, sizeof(id), "%04x:%04x", u->v, u->p);
+    setenv("NBT_PHONE_ID", id, 1);
+    unsetenv("NBT_RESET_AOA");
+    c = spawn(args, 0, "query.log");
+    while (!stopping && alive(&c) && ms() < limit)
+        usleep(50000);
+    end(&c);
+    g_probed[g_probed_n].bus = u->bus;
+    g_probed[g_probed_n].addr = u->addr;
+    g_probed[g_probed_n].v = u->v;
+    g_probed[g_probed_n].p = u->p;
+    g_probed[g_probed_n].android = log_has("query.log", "AOA_PROTOCOL_OK");
+    printf("[native] USB device %04x:%04x (bus %d device %d): %s\n", u->v, u->p, u->bus, u->addr,
+           g_probed[g_probed_n].android ? "an Android phone" : "no Android phone, left alone");
+    return g_probed[g_probed_n++].android;
+}
+
+/* bus and address of the device with this <id> in the last find_phone: 1 = there */
+static int scan_find(const char* id, int* bus, int* device)
+{
+    int i;
+    for (i = 0; i < g_scan_n; ++i)
+        if (!strcmp(g_scan[i].id, id)) {
+            *bus = g_scan[i].bus;
+            *device = g_scan[i].addr;
+            return 1;
+        }
+    return 0;
+}
 
 /* Parses the output of the QNX "usb" tool. Returns PHONE_NORMAL / PHONE_ACCESSORY with *bus / *device set when exactly
  * one candidate is present, else PHONE_NONE. Also updates g_phone_present (any candidate seen). */
 static int find_phone(int* bus, int* device)
 {
-    FILE* f = popen("LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib usb", "r");
+    FILE* f;
     char line[256];
-    int b = -1, result = 0, matches = 0, n = 0, i, j;
+    int b, result, matches, n, i, j, serials, phones;
     UsbDev dev[16];
     unsigned cls[16];
     int have_cls[16];
+    char serial[16][80], product[16][80];
+again:
+    f = popen(g_usb_verbose ? "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib usb -v"
+                            : "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib usb", "r");
+    b = -1, result = 0, matches = 0, n = 0, serials = 0, phones = 0;
     if (!f)
         return 0;
     while (fgets(line, sizeof(line), f)) {
         int d;
         unsigned x;
+        char text[80];
         if (sscanf(line, "USB %d", &b) == 1)
             continue;
         if (sscanf(line, "Device Address : %d", &d) == 1) {
@@ -434,6 +584,7 @@ static int find_phone(int* bus, int* device)
                 dev[n].v = dev[n].p = 0;
                 cls[n] = 0;
                 have_cls[n] = 0;
+                serial[n][0] = product[n][0] = 0;
                 ++n;
             }
             continue;
@@ -442,9 +593,13 @@ static int find_phone(int* bus, int* device)
             continue;
         if (sscanf(line, "Vendor : 0x%x", &x) == 1)
             dev[n - 1].v = x;
-        else if (sscanf(line, "Product : 0x%x", &x) == 1)
+        else if (sscanf(line, "Product : 0x%x", &x) == 1) {
             dev[n - 1].p = x;
-        else if (!have_cls[n - 1] && sscanf(line, "Class : 0x%x", &x) == 1) {
+            usb_product(line, product[n - 1], sizeof(product[n - 1]));
+        } else if (sscanf(line, "Serial Number : %79[^\r\n]", text) == 1) {
+            snprintf(serial[n - 1], sizeof(serial[n - 1]), "%s", text);
+            ++serials;
+        } else if (!have_cls[n - 1] && sscanf(line, "Class : 0x%x", &x) == 1) {
             cls[n - 1] = x; /* the first Class line is the device class */
             have_cls[n - 1] = 1;
         }
@@ -463,13 +618,34 @@ static int find_phone(int* bus, int* device)
         else
             g_ignored[i] = g_ignored[--g_ignored_n];
     }
+    for (i = 0; i < g_probed_n;) {   /* ... and the ones asked whether they are Android phones */
+        int seen = 0;
+        for (j = 0; j < n; ++j)
+            if (dev[j].bus == g_probed[i].bus && dev[j].addr == g_probed[i].addr && dev[j].v == g_probed[i].v &&
+                dev[j].p == g_probed[i].p)
+                seen = 1;
+        if (seen)
+            ++i;
+        else
+            g_probed[i] = g_probed[--g_probed_n];
+    }
 
+    /* the usb tool's plain output without "Serial Number" lines (which it is has not been looked at on a car): with
+     * -v from now on, before anything is learned by vendor and product */
+    if (n && !serials && !g_usb_verbose) {
+        g_usb_verbose = 1;
+        printf("[native] usb: no serial numbers in its plain output: asked with -v from now on\n");
+        goto again;
+    }
     g_phone_present = 0;
     g_stick_present = 0;
+    g_scan_n = 0;
+    g_car_iphone_n = 0;
     for (i = 0; i < n; ++i) {
         UsbDev* u = &dev[i];
         int type = PHONE_NONE;
         unsigned c = cls[i];
+        char id[NBT_USB_ID_MAX + 1] = "";
         if ((u->v == USB_VENDOR_TPLINK && (u->p == WIFI_STICK_PRODUCT || u->p == WIFI_STICK_PRODUCT2 ||
                                          u->p == WIFI_STICK_T3U_NANO)) ||
             (u->v == USB_VENDOR_MERCUSYS && u->p == WIFI_STICK_PRODUCT3)) {
@@ -482,17 +658,46 @@ static int find_phone(int* bus, int* device)
         if ((c == 0x01 || c == 0x02 || c == 0x03 || c == 0x08 || c == 0x09 || c == 0x0e) &&
             !(u->v == USB_VENDOR_LINUX && u->p == BRIDGE_PRODUCT))
             continue;
-        if (u->v == USB_VENDOR_APPLE) {
-            if (!ignored(u))
-                type = PHONE_CARPLAY;
-        } else if (u->v == USB_VENDOR_LINUX && u->p == BRIDGE_PRODUCT) {
+        if (u->v == USB_VENDOR_LINUX && u->p == BRIDGE_PRODUCT) {
             if (!g_carplay)
                 continue;
             type = PHONE_BRIDGE;
-        } else if (u->v == USB_VENDOR_GOOGLE && (u->p == AOA_PRODUCT_ACCESSORY || u->p == AOA_PRODUCT_ACCESSORY_ADB))
-            type = PHONE_ACCESSORY;
-        else if (!ignored(u))
-            type = PHONE_NORMAL;
+        } else {
+            const int accessory =
+                u->v == USB_VENDOR_GOOGLE && (u->p == AOA_PRODUCT_ACCESSORY || u->p == AOA_PRODUCT_ACCESSORY_ADB);
+            const char* kind = u->v == USB_VENDOR_APPLE ? "iphone" : accessory ? "android" : "";
+            int ticked;
+            ++phones;
+            nbt_usb_id(serial[i], u->v, u->p, id);
+            if (accessory && !strncmp(id, "v18d1p2d0", 9) && g_switched_id[0])   /* no serial: the phone we switched */
+                snprintf(id, sizeof(id), "%s", g_switched_id);
+            ticked = nbt_usb_on(NBT_USB_DIR, id);
+            if (!kind[0] && !ticked) {   /* neither an iPhone nor in accessory mode, and not ours: a phone at all? */
+                char name[NBT_NAME_MAX + 1], known[16];
+                if ((nbt_usb_read(NBT_USB_DIR, id, name, known) != 0 || strcmp(known, "android")) && !usb_is_android(u))
+                    continue;
+                kind = "android";
+            }
+            usb_learn(id, product[i], kind);
+            if (g_scan_n < 16) {
+                g_scan[g_scan_n].bus = u->bus;
+                g_scan[g_scan_n].addr = u->addr;
+                snprintf(g_scan[g_scan_n].id, sizeof(g_scan[g_scan_n].id), "%s", id);
+                ++g_scan_n;
+            }
+            if (!ticked) {   /* the car's: not a phone of ours, also for the wireless mode */
+                if (u->v == USB_VENDOR_APPLE && g_car_iphone_n < 4)
+                    snprintf(g_car_iphone[g_car_iphone_n++], sizeof(g_car_iphone[0]), "%s", id);
+                continue;
+            }
+            if (u->v == USB_VENDOR_APPLE) {
+                if (!ignored(u))
+                    type = PHONE_CARPLAY;
+            } else if (accessory)
+                type = PHONE_ACCESSORY;
+            else if (!ignored(u))
+                type = PHONE_NORMAL;
+        }
         if (!type)
             continue;
         g_phone_present = 1;
@@ -500,12 +705,21 @@ static int find_phone(int* bus, int* device)
         *bus = u->bus;
         *device = u->addr;
         result = type;
+        snprintf(found_id, sizeof(found_id), "%s", id);
+        if (type == PHONE_NORMAL)
+            snprintf(g_switched_id, sizeof(g_switched_id), "%s", id);
         if (type == PHONE_NORMAL || type == PHONE_CARPLAY || type == PHONE_BRIDGE) {
             found_v = u->v;
             found_p = u->p;
         } else
             found_aoa = u->p;
     }
+    if (phones && !serials) {
+        static int said;
+        if (!said++)
+            printf("[native] usb -v names no serial numbers either: USB devices are told apart by vendor and product\n");
+    }
+    car_iphone_names();
     g_phone_kind = matches != 1                                            ? 0
                    : result == PHONE_CARPLAY || result == PHONE_BRIDGE ? 2
                                                                        : 1;
@@ -981,7 +1195,7 @@ static Child wifi_spawn(char* const args[])
 
 /* both running while the stick is the mode: the gate first (iDrive's iPod handler must not get /dev/IAP1 before it),
  * nbt_wifi for as long as the stick stays (its access point outlives the sessions). A program that ended is started
- * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by wifi.off: not again). */
+ * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by NBT_WIFI=0: not again). */
 static void local_wifi_up(Child* wifi, Child* gate)
 {
     static long long gate_next, wifi_next;
@@ -1002,9 +1216,9 @@ static void local_wifi_up(Child* wifi, Child* gate)
     }
     if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
-        if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3 && wireless_off()) {
+        if (wifi_next && WIFEXITED(wifi->status) && WEXITSTATUS(wifi->status) == 3) {
             if (!said_off++)
-                printf("[native] local wireless: nbt_wifi is switched off (wifi.off)\n");
+                printf("[native] local wireless: nbt_wifi is switched off (NBT_WIFI=0)\n");
             return;
         }
         if (wifi_next)
@@ -1083,15 +1297,17 @@ static long long onboard_wait(void)
                 s = 0;
             fclose(f);
         }
-        printf("[native] local wireless: the own Wi-Fi module after %d s without a phone, board or stick\n", s);
+        printf("[native] local wireless: the own Wi-Fi module after %d s without a phone of ours, board or stick\n", s);
         w = s * 1000LL;
     }
     return w;
 }
 
-/* after find_phone: 1 = there is an access point for the local wireless mode, g_onboard says which. The own module only when
- * nothing usable has been plugged in for 10 s (a phone is away for a moment after our USB reset); at the start, as long as
- * nothing was on USB yet, at once (WIFI_ONBOARD_WAIT: later) */
+/* after find_phone: 1 = there is an access point for the local wireless mode, g_onboard says which: the stick when one is
+ * plugged in, else the head unit's own module, and only while a phone is ticked for wireless (wireless_off). The own
+ * module only when nothing of ours has been plugged in for 10 s (a phone is away for a moment after our USB reset); at
+ * the start, as long as nothing was on USB yet, at once (WIFI_ONBOARD_WAIT: later). A phone the car has (not ticked for
+ * USB) is not plugged in for this: its cable only charges it, wireless starts all the same (owner 2026-12-21). */
 static int local_source(int type)
 {
     static long long quiet;
@@ -1106,7 +1322,7 @@ static int local_source(int type)
     }
     if (!quiet)
         quiet = ms();
-    if (wireless_off() || access(WIFI_ONBOARD_ON, F_OK) != 0 || ms() - quiet < (seen ? 10000 : onboard_wait()) || !onboard_there())
+    if (wireless_off() || ms() - quiet < (seen ? 10000 : onboard_wait()) || !onboard_there())
         return 0;
     g_onboard = 1;
     return 1;
@@ -1130,6 +1346,8 @@ int main(int argc, char** argv)
     int carplay_failures = 0;
     int kept = 0; /* nbt_decoder left running for the next service run */
     int sess_bus = -1, sess_device = -1; /* the accessory-mode device of the last Android Auto session */
+    char sess_usb[NBT_USB_ID_MAX + 1] = ""; /* the session's phone on USB (its <id>): unticked in the menu ends it */
+    int unticked = 0;
     int reconnect = 0; /* the session ended for a new DPI (RECONNECT_FILE): the phone again, not a failed attempt */
     (void)argv;
     int guard = -1, lock = -1, bus, device, type, attempts = 0, resets = 0;
@@ -1419,8 +1637,9 @@ int main(int argc, char** argv)
         printf("[native] CarPlay mode: an iPhone starts nbt_carplay\n");
     g_local_wifi = g_carplay && access("nbt_wifi", X_OK) == 0 && access("nbt_iapgate", X_OK) == 0;
     if (g_local_wifi)
-        printf("[native] local wireless mode: a USB Wi-Fi stick %04x:%04x, %04x or %04x starts nbt_wifi (when no phone and "
-               "no board are plugged in)\n", USB_VENDOR_TPLINK, WIFI_STICK_PRODUCT, WIFI_STICK_PRODUCT2, WIFI_STICK_T3U_NANO);
+        printf("[native] local wireless mode: while a phone is ticked for wireless, a USB Wi-Fi stick %04x:%04x, %04x or %04x, "
+               "else the head unit's own Wi-Fi module, starts nbt_wifi (when no phone of ours and no board are plugged in)\n",
+               USB_VENDOR_TPLINK, WIFI_STICK_PRODUCT, WIFI_STICK_PRODUCT2, WIFI_STICK_T3U_NANO);
     unlink(WIFI_SOCKET);
 
     /* ---- processes that run for the whole service life ---- */
@@ -1483,10 +1702,9 @@ int main(int argc, char** argv)
         while (!stopping && ms() < 60000 && system("sloginfo 2>/dev/null | grep -q 'MARKER HMIReady'") != 0) {
             report("waiting_for_hmi", session);
             /* an iPhone plugged in (most boots): its USB part now (mode switch, the car's iPod handlers, NCM), the
-             * rest held until nbt_decoder runs below; looked for every 2 s, once per service start, not with
-             * "Connect automatically" off */
-            if (g_carplay && !session && !gate && polls++ % 4 == 0 && access(GATE_FILE, F_OK) &&
-                find_phone(&bus, &device) == PHONE_CARPLAY) {
+             * rest held until nbt_decoder runs below; looked for every 2 s, once per service start (find_phone: only
+             * one ticked for USB) */
+            if (g_carplay && !session && !gate && polls++ % 4 == 0 && find_phone(&bus, &device) == PHONE_CARPLAY) {
                 unlink(CARPLAY_HOLD);
                 carplay = carplay_spawn(0, g_dmode_sharp, dmode_want60, ++session, CARPLAY_HOLD);
             }
@@ -1519,7 +1737,7 @@ int main(int argc, char** argv)
         const int held = alive(&carplay);   /* started while iDrive booted, waiting for CARPLAY_HOLD: that iPhone */
         /* Optional HMI gate (file gate.mode in the runtime directory): the phone is only touched after the Android Auto
          * page in the HMI was opened, which creates /fs/ram3/nbt-aa-request (see src/idrive/aa_entry_plugin.cpp). */
-        if ((gate || access(GATE_FILE, F_OK) == 0) && access(HMI_REQUEST_FILE, F_OK)) {
+        if (gate && access(HMI_REQUEST_FILE, F_OK)) {
             find_phone(&bus, &device);
             report("waiting_for_hmi", session);
             sleep(1);
@@ -1611,7 +1829,7 @@ int main(int argc, char** argv)
                     next_poll = ms() + 2000;
                     if (!local_source(t2) || g_onboard != onboard) {
                         printf("[native] local wireless: %s: session %u ended\n",
-                               wireless_off()         ? "wireless was switched off"
+                               wireless_off()         ? "no phone is ticked for wireless any more"
                                : t2 || g_phone_present ? "a phone or the bridge board was plugged in"
                                : g_onboard != onboard ? "a Wi-Fi stick was plugged in"
                                : onboard              ? "the own Wi-Fi module was switched off"
@@ -1644,7 +1862,7 @@ int main(int argc, char** argv)
                     usleep(200000);
             }
         } else
-            local_wifi_down(&wifi, &iapgate, wireless_off()            ? "switched off"
+            local_wifi_down(&wifi, &iapgate, wireless_off()            ? "no phone is ticked for wireless"
                                                  : type || g_phone_present ? "a phone or the bridge board comes first"
                                                                            : "no Wi-Fi stick");
         if (!type) {
@@ -1655,8 +1873,8 @@ int main(int argc, char** argv)
             if (ms() - absent_since > 10000) {
                 resets = 0;
                 carplay_failures = 0;   /* unplugged: the next iPhone starts with all its tries */
-                /* manual connection: the press on "Use ..." was for that phone; the next one waits for another */
-                if (access(GATE_FILE, F_OK) == 0 && unlink(HMI_REQUEST_FILE) == 0)
+                /* gate.mode: the press on "Use ..." was for that phone; the next one waits for another */
+                if (gate && unlink(HMI_REQUEST_FILE) == 0)
                     printf("[native] phone gone: the HMI request is used up\n");
             }
             report(g_phone_present ? "several_devices" : "waiting_for_phone", session);
@@ -1689,9 +1907,15 @@ int main(int argc, char** argv)
                 carplay = carplay_spawn(type == PHONE_BRIDGE, g_dmode_sharp, dmode_want60, session, 0);
             report("running", session);
             began = ms();
+            snprintf(sess_usb, sizeof(sess_usb), "%s", type == PHONE_CARPLAY ? found_id : "");
+            unticked = 0;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
                 keep_reported(session);
+                if (sess_usb[0] && !nbt_usb_on(NBT_USB_DIR, sess_usb)) {
+                    unticked = 1;
+                    break;
+                }
             }
             report("draining", session);
             end(&carplay);
@@ -1699,6 +1923,20 @@ int main(int argc, char** argv)
             unlink("/fs/ram3/nbt-cp-bt-wait");
             unlink("/fs/ram3/nbt-aa-phonecall");
             if (type == PHONE_BRIDGE) {
+                if (!stopping)
+                    sleep(2);
+                continue;
+            }
+            /* unticked in Settings > Connections > USB during its session: the session is over and the iPhone gets
+             * the USB reset, so it comes back as the car's (its CarPlay configuration was ours) */
+            if (unticked) {
+                int b2 = -1, d2 = -1;
+                find_phone(&b2, &d2);
+                printf("[native] the iPhone was unticked for USB: session %u ended%s\n", session,
+                       scan_find(sess_usb, &b2, &d2) ? ", USB reset: the car has it now" : "");
+                if (scan_find(sess_usb, &b2, &d2))
+                    reset_phone(b2, d2, PHONE_CARPLAY, -1);
+                carplay_failures = 0;
                 if (!stopping)
                     sleep(2);
                 continue;
@@ -1783,6 +2021,8 @@ int main(int argc, char** argv)
         ++session;
         sess_bus = bus;
         sess_device = device;
+        snprintf(sess_usb, sizeof(sess_usb), "%s", found_id);
+        unticked = 0;
         report("starting_decoder", session);
         step("Android Auto: starting the picture decoder");
         drain(guard);
@@ -1876,6 +2116,10 @@ int main(int argc, char** argv)
                        (live || dmode || (alive(&decoder) && (hw || alive(&frames))))) {
                     usleep(200000);
                     keep_reported(session);
+                    if (sess_usb[0] && !nbt_usb_on(NBT_USB_DIR, sess_usb)) {
+                        unticked = 1;
+                        break;
+                    }
                     if (access(RECONNECT_FILE, F_OK) == 0) {
                         unlink(RECONNECT_FILE);
                         reconnect = 1;
@@ -1922,6 +2166,19 @@ int main(int argc, char** argv)
                 drain(fd);
                 close(fd);
             }
+        }
+        /* unticked in Settings > Connections > USB during its session: over, and the phone (still in accessory mode)
+         * gets the USB reset: it comes back in its normal mode, which nothing of ours touches any more */
+        if (unticked) {
+            int b2 = -1, d2 = -1;
+            unticked = 0;
+            reconnect = 0;
+            attempts = resets = 0;
+            find_phone(&b2, &d2);
+            printf("[native] the phone was unticked for USB: session %u ended%s\n", session,
+                   scan_find(sess_usb, &b2, &d2) ? ", USB reset: back to its normal mode" : "");
+            if (scan_find(sess_usb, &b2, &d2))
+                reset_phone(b2, d2, PHONE_ACCESSORY, 0);
         }
         /* A new DPI (reconnect): not a failed attempt. The phone, still in accessory mode at the same address, gets the
          * USB reset (the software version of pulling the cable): it comes back in normal mode, step 2 switches it and the
