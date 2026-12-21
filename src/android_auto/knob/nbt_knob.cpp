@@ -128,6 +128,7 @@
 #include "bt_start.hpp"
 #include "ctrl_sources.hpp"
 #include "bt_user.hpp"
+#include "../nbt_devices.h"
 #define printf stamped
 
 namespace {
@@ -418,6 +419,32 @@ void wheelValue(uint16_t fkt, uint8_t v) {
         pthread_mutex_unlock(&g_backMx);
         if (!wasLong) kl::event(kl::kPush, 0);
     }
+}
+
+// --- long push of the controller's knob (owner 2026-12-21, "Controller long press opens home screen": the package's
+// push-long-home, looked at on every press): on our page with a session running, a push held NBT_PUSH_LONG_MS (700)
+// is the phone's home key (3: CarPlay's and Android Auto's home screen) and its release does nothing; a shorter one
+// is the select it always was, sent at its release (down and up together), since the press alone does not say which
+// it will be. Without the file a push goes to the phone as it comes, as before. Not car-tested.
+const char* const kPushLongHome = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/push-long-home";
+bool g_pushHeld = false;          // under g_backMx: the knob is down, nothing sent yet
+bool g_pushLong = false;          // ... and was held long enough: home went out
+long long g_pushDownMs = 0;
+void pushLine(unsigned key, int down, const char* what) {
+    char line[48];
+    const int n = snprintf(line, sizeof(line), "K %u %d\n", key, down);
+    if (n <= 0 || n >= (int)sizeof(line)) return;
+    printf("[Knob->AA] %s %s", what, line);
+    forward(line, (size_t)n);
+}
+void pushLongIfNeeded() {   // main thread, every loop
+    pthread_mutex_lock(&g_backMx);
+    const bool go = g_pushHeld && !g_pushLong && nowMs() - g_pushDownMs >= g_pushLongMs;
+    if (go) g_pushLong = true;
+    pthread_mutex_unlock(&g_backMx);
+    if (!go) return;
+    pushLine(nbt::AAK_HOME, 1, "PUSH (long): home");
+    pushLine(nbt::AAK_HOME, 0, "PUSH (long): home");
 }
 
 // --- long roller push (main thread): the cluster's lists take it (kl: the overlay menu, or recent calls / favourites).
@@ -828,7 +855,7 @@ unsigned g_btReqSel = 0;
 bool g_btReqOff = false;              // the request turns Audio off (not on)
 unsigned g_btOffSel = 0, g_btOnSel = 0;   // the phone's own selection, to go back to (0 = not known: g_btSelOn)
 std::vector<uint8_t> g_btList;        // under g_btMx: 204C's last device list (C10)
-const char* const kBtList = "/fs/ram3/nbt-bt-list";   // ... as it came, for nbt_carplay (cp.h, BT_LIST)
+bool g_btListSeen = false;            // under g_btMx: one came since the start (btListAskIfNeeded)
 int g_btFails = 0;
 long long g_btSentMs = 0, g_btNextMs = 0;
 // BTDConnectAs (C11) / BTDDisconnectAs (C12), "Maintain Bluetooth" unticked only (see above): one request at a time,
@@ -945,6 +972,83 @@ unsigned btListSel(const uint8_t a[6]) {
     return 0;
 }
 
+// The car's phones for Settings > Connections > Wireless (owner 2026-12-21, nbt_devices.h): each list 204C sends, as
+// text, into NBT_BT_LIST_RAM, and into the package (NBT_BT_LIST) so the menu has it before the first list of a boot.
+// The flash copy is written only when the phones or their names changed: FunctionalSupport changes with every CarPlay
+// session (the selections above), so there it may be one session behind. A list that is not understood (only a
+// one-phone list has been seen, nbt_devices.h) leaves both files as they are.
+bool writeWhole(const char* path, const std::string& text) {
+    const std::string tmp = std::string(path) + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "w");
+    if (!f) return false;
+    const bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    return (fclose(f) == 0 && ok && rename(tmp.c_str(), path) == 0) || (unlink(tmp.c_str()), false);
+}
+void btListFiles(const uint8_t* d, size_t n) {   // MOST thread, with g_btMx held
+    static nbt_bt_phone phones[16];
+    static std::string kept;
+    static bool keptRead = false;
+    int layout = 0;
+    const int count = nbt_bt_list_parse(d, n, phones, 16, &layout);
+    if (count < 0) {
+        printf("[BT] device list: %u bytes not understood, the menu's list stays as it is\n", (unsigned)n);
+        return;
+    }
+    char text[16 * 220];
+    nbt_bt_list_text(phones, count < 16 ? count : 16, text, sizeof(text));
+    if (!writeWhole(NBT_BT_LIST_RAM, text)) printf("[BT] device list: %s could not be written\n", NBT_BT_LIST_RAM);
+    if (!keptRead) {
+        keptRead = true;
+        if (FILE* f = fopen(NBT_BT_LIST, "r")) {
+            char b[sizeof(text)];
+            const size_t k = fread(b, 1, sizeof(b), f);
+            fclose(f);
+            b[k < sizeof(b) ? k : sizeof(b) - 1] = 0;
+            char w[sizeof(text)];
+            nbt_bt_list_who(b, w, sizeof(w));
+            kept = w;
+        } else kept = "\x01";   // none yet: written also when the car has no phone
+    }
+    char who[sizeof(text)];
+    nbt_bt_list_who(text, who, sizeof(who));
+    if (kept == who) return;
+    kept = who;
+    printf("[BT] the car's phones for Settings > Connections > Wireless: %d (%s): %s\n", count,
+           layout == 2 ? "a count, then names" : "names with their encoding", writeWhole(NBT_BT_LIST, text) ? "kept" : "NOT written");
+}
+
+// main thread: the car sends its list by itself whenever a phone connects; when none came (no phone in range at this
+// start) it is asked for, so the menu's list is the car's: Get 54/00 C10, 20 s after the start with the list's position
+// 00 00 (its status starts with it), 15 s later once more without; an answer is the list (onBtUnit), a refusal is logged
+void btListAskIfNeeded(nbt::most::Client& most) {
+    static long long start = 0, next = 0;
+    static int asked = 0;
+    if (asked >= 2 || most.state() != nbt::most::kUp) return;
+    const long long now = nowMs();
+    if (!start) { start = now; next = now + 20000; }
+    if (now < next) return;
+    pthread_mutex_lock(&g_btMx);
+    const bool seen = g_btListSeen;
+    pthread_mutex_unlock(&g_btMx);
+    if (seen) { asked = 2; return; }
+    nbt::most::Msg m;
+    m.txType = 0; m.varTag = 1; m.varVal = 0; m.hdrTag = 0xFFFFu;
+    m.dst = (uint16_t)g_btUnit; m.src = (uint16_t)most.deviceId(); m.fblock = 0x54; m.inst = 0x00; m.fkt = 0xC10; m.opType = 0x1;
+    if (!asked) { const uint8_t pos[2] = { 0, 0 }; m.data.assign(pos, pos + 2); }
+    const bool ok = most.send(m);
+    printf("[BT] no device list from the Bluetooth unit yet: Get 54/00 C10 -> %04X%s (%d of 2): %s\n", g_btUnit,
+           asked ? "" : " at 00 00", asked + 1, ok ? "sent" : "FAILED");
+    ++asked;
+    next = now + 15000;
+}
+
+// the last CarPlay phone (kBtUser) may still have wireless: its tick in Settings > Connections > Wireless
+bool btTicked(const uint8_t a[6]) {
+    char hex[13];
+    nbt_bt_hex6(a, hex);
+    return nbt_bt_on(NBT_BT_DIR, hex) != 0;
+}
+
 void btSend(nbt::most::Client& most, const uint8_t a[6], unsigned sel, bool off) {
     const unsigned handle = btNextHandle();
     nbt::most::Msg m;
@@ -987,15 +1091,19 @@ void onBtUnit(const nbt::most::View& m, void*) {
     bool ours = false;
     pthread_mutex_lock(&g_btMx);
     g_btUnitSeen = true;
-    if (m.fkt == 0xC10 && (m.op == 0xC || m.op == 0xD) && m.len >= 8) {   // the device list, to whoever asked
-        if (g_btList.size() != m.len || memcmp(&g_btList[0], m.data, m.len)) {
+    if (m.fkt == 0xC10 && (m.op == 0xC || m.op == 0xD) && m.len >= 2) {   // the device list, to whoever asked
+        const bool first = !g_btListSeen;
+        g_btListSeen = true;
+        if (first || g_btList.size() != m.len || memcmp(&g_btList[0], m.data, m.len)) {
             g_btList.assign(m.data, m.data + m.len);
-            if (FILE* f = fopen(kBtList, "wb")) { fwrite(m.data, 1, m.len, f); fclose(f); }   // cp_iap2.c: whose iPhone
             printf("[BT] device list (C10 op %X): %u bytes:", m.op, (unsigned)m.len);
             for (size_t i = 0; i < m.len && i < 160; ++i) printf(" %02x", m.data[i]);
             printf("%s\n", m.len > 160 ? " ..." : "");
+            btListFiles(m.data, m.len);
         }
     }
+    if (m.fkt == 0xC10 && (m.op == 0x9 || m.op == 0xF) && g_selfDev && m.dst == g_selfDev)
+        printf("[BT] device list: our Get was refused (op %X, %u bytes)\n", m.op, (unsigned)m.len);
     if (m.fkt == 0xC13 && m.len >= 2 && (m.op == 0xD || m.op == 0x9 || m.op == 0xF)) {
         handle = (unsigned)m.data[0] << 8 | m.data[1];
         ours = g_btHandle && handle == g_btHandle && g_btResult == 0;
@@ -1364,6 +1472,21 @@ void btWaitIfNeeded() {
     const bool tel = idriveTelephoneConnected();
     const bool telUp = tel && !g_btWaitTel;
     g_btWaitTel = tel;
+    // only for a phone that may have wireless (owner 2026-12-21): the last CarPlay phone unticked in Settings >
+    // Connections > Wireless is not asked for (cp_iap2.c would refuse it); said once per wait
+    if (access(kBtWait, F_OK) == 0) {
+        static bool said = false;
+        uint8_t a[6];
+        unsigned sel = 0;
+        if (readBtUser(a, &sel) && !btTicked(a)) {
+            if (!said) printf("[BT] nbt_carplay waits for an iPhone, but the last CarPlay phone is not ticked for wireless: the car is not asked for it\n");
+            said = true;
+            g_btWaitNext = 0;
+            g_btWaitSoon = false;
+            return;
+        }
+        said = false;
+    }
     if (access(kBtWait, F_OK) != 0) {
         if (g_btWaitNext && access("/dev/IAP1", F_OK) == 0 && !g_btEnsureAt && !g_btCdWant) {   // the iPhone's iAP is up
             printf("[BT] the iPhone's iAP channel opened (its audio is up): its telephone looked at in 30 s\n");
@@ -2563,16 +2686,13 @@ nbt::most::Msg favMsg(uint16_t src, uint16_t dst, unsigned button, uint8_t v) {
 unsigned g_auxButton = 7, g_aaButton = 8;
 long long g_favNextCheck = 0;
 const char* const kFavDone = "/fs/ram3/nbt-aa-fav-done";                          // the first session of this boot
-// "Connect automatically" unticked in the menu (2026-11-27, replaces "Start at boot" / start-at-boot.off): the session
-// only starts after the driver opened our page, which then is on screen already
-const char* const kFavOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/gate-on";
 // A phone session starts (user 2026-12-06; until then "start at boot", once per boot): each session native_service
 // starts (session=N in /fs/ram3/nbt-aa-state, once it says state=running AND /fs/ram3/nbt-aa-step says "ready" — the
 // first picture has actually arrived, so wireless waiting does not fire early) is taken once; the number taken is kept
 // in kSessionDone, so a restarted nbt_knob does not take the same session again.
 //   - "Open when connected" (Advanced, open-on-connect in the package: "never", "always"; none = "At startup", the
-//     first session of this boot, as start at boot did): the show request. Not with "Connect automatically" unticked
-//     (gate-on): that session only started because the driver opened our page.
+//     first session of this boot, as start at boot did): the show request. ("Connect automatically", gate-on, is gone
+//     since 2026-12-21: a phone is ours when it is ticked in Settings > Connections.)
 //   - "Resume playback when connected" (Advanced, ticked unless resume-off; user 2026-12-06): the car's source goes to
 //     CarPlay's / Android Auto's and the phone plays, exactly what "Play audio from ..." does (kListen, listenIfNeeded:
 //     never a pause). Not while a call is up (iDrive's, nbt-aa-call, or the iPhone's own, kPhoneCall).
@@ -3081,7 +3201,6 @@ void favouritesIfNeeded(nbt::most::Client& most) {
         flagsChanged();
         printf("[Knob] session start: Resume playback (our source, then play)\n");
     }
-    if (access(kFavOff, F_OK) == 0) { printf("[Knob] session start: manual connection, our page is open already\n"); return; }
     if (g_aaButton && (mode == 2 || (mode == 1 && firstThisBoot))) {
         // "session" (local 2026-12-17): the HMI plugin waits for the first picture before it shows the page
         if (FILE* s = fopen("/fs/ram3/nbt-aa-show", "w")) { fputs("session", s); fclose(s); }   // (see the header)
@@ -3180,22 +3299,32 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
 }
 
 // The car's icon (user 2026-12-03): CarPlay's BMW icon (nbt_carplay, requestUI) or Android Auto's "exit to car"
-// (aa_video_capture) writes /fs/ram3/nbt-aa-oem. By default MENU, the way the driver's MENU on our page goes (the
-// plugin lets it through the full screen page, then it goes to iDrive: iDrive's menu); with "BMW to favourite 8"
-// (Advanced, bmw-to-fav8) favourite button 8, whatever the driver has put there. Not car-tested.
+// (aa_video_capture) writes /fs/ram3/nbt-aa-oem. What it does is the menu's "Clicking the BMW app should" (owner
+// 2026-12-21, the package's bmw-app): none = BACK to iDrive, as a long BACK of the driver's (the page is left; it was
+// called MENU here until then, but BACK is what was sent); "menu" = MENU, the way the driver's MENU on our page goes
+// (iDrive's main menu); "fav8" = favourite button 8, whatever the driver has put there; "none" = nothing, the session
+// stays on screen. Not car-tested.
+const char* const kBmwApp = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/bmw-app";
 void oemIfNeeded(nbt::most::Client& most) {
     if (!flagHas("/fs/ram3/nbt-aa-oem") || unlink("/fs/ram3/nbt-aa-oem") != 0) return;
-    if (access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/bmw-to-fav8", F_OK) == 0) {
+    char what[16] = "";
+    if (FILE* f = fopen(kBmwApp, "r")) {
+        if (fscanf(f, "%15s", what) != 1) what[0] = 0;
+        fclose(f);
+    }
+    if (!strcmp(what, "none")) { printf("[Knob] car icon: nothing (bmw-app none)\n"); return; }
+    if (!strcmp(what, "fav8")) {
         const uint16_t dst = g_hmiDev, src = g_hmiSrc;
         if (!dst || !src) { printf("[Knob] car icon: favourite 8, but the HMI's address is not known yet\n"); return; }
         printf("[Knob] car icon: favourite 8 (%04X->%04X)\n", src, dst);
         pressFavourite(most, src, dst, 8);
         return;
     }
+    const bool menu = !strcmp(what, "menu");
     pthread_mutex_lock(&g_backMx);
-    leaveForIdrive(0x02, "BACK");
+    leaveForIdrive(menu ? 0x01 : 0x02, menu ? "MENU" : "BACK");
     pthread_mutex_unlock(&g_backMx);
-    printf("[Knob] car icon: MENU (iDrive's menu)\n");
+    printf("[Knob] car icon: %s\n", menu ? "MENU (iDrive's main menu)" : "BACK (to iDrive)");
 }
 
 // main thread: one hard key press + release to iDrive, as the controller sends it
@@ -3353,6 +3482,25 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
         if (fd >= 0) close(fd);
     }
     if (!ev.keycode) return;
+    if (ev.keycode == nbt::AAK_DPAD_CENTER && ev.kind == 1) {   // kPushLongHome: short = select, long = home
+        pthread_mutex_lock(&g_backMx);
+        if (ev.down && !ev.cancel && access(kPushLongHome, F_OK) == 0 && access("/fs/ram3/nbt-aa-hidden", F_OK) != 0 &&
+            sessionRunning()) {
+            g_pushHeld = true; g_pushLong = false; g_pushDownMs = nowMs();
+            pthread_mutex_unlock(&g_backMx);
+            return;
+        }
+        if (!ev.down && g_pushHeld) {
+            const bool wasLong = g_pushLong;
+            g_pushHeld = false;
+            pthread_mutex_unlock(&g_backMx);
+            if (wasLong || ev.cancel) return;
+            pushLine(nbt::AAK_DPAD_CENTER, 1, "PUSH (short)");
+            pushLine(nbt::AAK_DPAD_CENTER, 0, "PUSH (short)");
+            return;
+        }
+        pthread_mutex_unlock(&g_backMx);
+    }
     const bool release = ev.kind == 1 && !ev.down;
     if (!release && access("/fs/ram3/nbt-aa-hidden", F_OK) == 0) {
         printf("[Knob] %s ignored: Android Auto page not on screen\n", ev.what);
@@ -4319,9 +4467,10 @@ int main(int argc, char** argv) {
         if (!trace) resumeBackIfNeeded(most);
         if (!trace) oemIfNeeded(most);
         if (!trace) tuiKeysIfNeeded(most);
-        if (!trace) { wheelLongIfNeeded(); tripIfNeeded(most); kl::step(most); }
+        if (!trace) { wheelLongIfNeeded(); pushLongIfNeeded(); tripIfNeeded(most); kl::step(most); }
         if (!trace) promptRouteIfNeeded(most);
         if (!trace) btAudioIfNeeded(most);
+        if (!trace && g_btAudio) btListAskIfNeeded(most);
         if (!trace && g_btAudio) btWaitIfNeeded();
         if (!trace && g_btAudio) btEnsureIfNeeded(most);
         if (!trace && g_btAudio) btCdIfNeeded(most);
