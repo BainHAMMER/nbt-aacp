@@ -687,30 +687,60 @@ static void testMenu() {
     settings::g_top = at.c_str();
     struct Has { static bool f(const string& p) { return access(p.c_str(), F_OK) == 0; } };
     string j = menu::json('a');
-    check("defaults", j.find("\"702\":1,") != string::npos && j.find("\"713\":0,") != string::npos && j.find("\"918\":1,") != string::npos && j.find("\"917\":0,") != string::npos && j.find("\"931\":0,\"1105\":150}") != string::npos);
-    check("greyed", j.find("\"greyed\":[3100,") != string::npos && j.find(",845") == string::npos && j.find(",2009") != string::npos && j.find(",1044]") != string::npos);
+    check("defaults", j.find("\"712\":1,") != string::npos && j.find("\"4404\":0,") != string::npos && j.find("\"4011\":1,") != string::npos && j.find("\"4010\":0,") != string::npos && j.find("\"931\":0,\"1105\":150}") != string::npos);
+    check("greyed", j.find("\"greyed\":[3100,") != string::npos && j.find(",845") == string::npos && j.find(",4403") == string::npos && j.find(",1044]") != string::npos);
     check("the slots", j.find("Slot A: empty") != string::npos && j.find("\"1046\":\"Reboot and use slot B\"") != string::npos && j.find("\"1098\"") == string::npos);
-    check("a box whose file means off", menu::act(702, 0, false, 'a') == menu::kDone && Has::f(pkg + "/gate-on") && menu::act(702, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/gate-on"));
-    menu::act(714, 1, false, 'a');
-    check("the large overlay", theFile(pkg + "/decoder.panelsize") == "full\n" && menu::json('a').find("\"714\":1") != string::npos);
+    check("a row with its value: what it shows and the page it opens", j.find("\"4000\":{\"opens\":46,\"rows\":[[\"Bring session to front:\",\"Only at startup\"]]}") != string::npos &&
+                                                                    j.find("\"4140\":{\"opens\":74,\"rows\":[[\"Overlay:\",\"None\"]]}") != string::npos);
+    check("a box whose file means off", menu::act(712, 0, false, 'a') == menu::kDone && Has::f(pkg + "/hold-back-off") && menu::act(712, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/hold-back-off"));
+    // "Show speed limit" (owner 2026-12-21: one tick): decoder.speedlimit "both"; an older choice's word counts as on
+    check("the speed limit", menu::act(4404, 1, false, 'a') == menu::kDone && theFile(pkg + "/decoder.speedlimit") == "both\n" && menu::json('a').find("\"4404\":1") != string::npos &&
+                             menu::act(4404, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.speedlimit"));
+    update::put(pkg + "/decoder.speedlimit", "cluster\n", 0644);
+    check("the speed limit: an older choice is on", menu::json('a').find("\"4404\":1") != string::npos);
+    menu::act(1131, 0, false, 'a');
+    check("the speed limit greyed while the directions are off", menu::json('a').find(",4403") != string::npos);
+    menu::act(1131, 1, false, 'a');
+    // "Overlay": the files nbt_knob's overlaySet() keeps, and the session that runs
     update::put(ram + "/nbt-aa-panel-off", "", 0644);
-    menu::act(713, 1, false, 'a');
-    const bool on = Has::f(pkg + "/panel-at-start") && !Has::f(ram + "/nbt-aa-panel-off");
-    menu::act(713, 0, false, 'a');
-    check("the overlay of the session that runs", on && Has::f(ram + "/nbt-aa-panel-off"));
-    check("a selection", menu::act(970, 1, false, 'a') == menu::kDone && theFile(pkg + "/drive-side") == "right\n" && menu::act(968, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/drive-side"));
-    // "Volume display" (PR 148, 2026-12-19): two files; the old checkbox's decoder.novolume reads as Off
+    menu::act(4150, 1, false, 'a');
+    check("overlay: Trip", Has::f(pkg + "/panel-at-start") && !Has::f(pkg + "/decoder.panelsize") && !Has::f(pkg + "/decoder.panelpage2") && !Has::f(ram + "/nbt-aa-panel-off") && !Has::f(ram + "/nbt-aa-panel-page2") &&
+                           menu::json('a').find("\"4150\":1") != string::npos && menu::json('a').find("[\"Overlay:\",\"Trip\"]") != string::npos);
+    menu::act(4151, 1, false, 'a');
+    check("overlay: Vehicle", Has::f(pkg + "/panel-at-start") && Has::f(pkg + "/decoder.panelpage2") && Has::f(ram + "/nbt-aa-panel-page2") && menu::json('a').find("\"4151\":1") != string::npos);
+    menu::act(4152, 1, false, 'a');
+    check("overlay: All", theFile(pkg + "/decoder.panelsize") == "full\n" && Has::f(pkg + "/panel-at-start") && menu::json('a').find("\"4152\":1") != string::npos);
+    menu::act(4153, 1, false, 'a');
+    check("overlay: None", !Has::f(pkg + "/panel-at-start") && Has::f(ram + "/nbt-aa-panel-off") && menu::json('a').find("\"4153\":1") != string::npos);
+    check("the overlay's side", menu::act(4407, 1, false, 'a') == menu::kDone && Has::f(pkg + "/decoder.altoverlay") && menu::act(4407, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.altoverlay"));
+    check("a selection", menu::act(4032, 1, false, 'a') == menu::kDone && theFile(pkg + "/drive-side") == "right\n" && menu::json('a').find("[\"Driver side:\",\"Right-hand\"]") != string::npos &&
+                         menu::act(4030, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/drive-side"));
+    // "Layout": two files, MINI over split800
+    check("layout: Split screen", menu::act(4111, 1, false, 'a') == menu::kDone && Has::f(pkg + "/split800") && !Has::f(pkg + "/mini-screen") && menu::json('a').find("\"4111\":1") != string::npos);
+    check("layout: MINI", menu::act(4112, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/split800") && Has::f(pkg + "/mini-screen"));
+    update::put(pkg + "/split800", "", 0644);
+    check("layout: MINI wins over split800", menu::json('a').find("\"4112\":1") != string::npos && menu::json('a').find("\"4111\":0") != string::npos);
+    check("layout: Full screen", menu::act(4110, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/split800") && !Has::f(pkg + "/mini-screen"));
+    // "Keep telephone connected": maintain-bt-on; "Phone button shows Favourites first" greyed while it is kept
+    check("telephone: Always", menu::act(4131, 1, false, 'a') == menu::kDone && Has::f(pkg + "/maintain-bt-on") && menu::json('a').find(",845") != string::npos);
+    check("telephone: Automatic", menu::act(4130, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/maintain-bt-on") && menu::json('a').find(",845") == string::npos);
+    // "Clicking the BMW app should": bmw-app, none for BACK
+    check("BMW app", menu::act(4171, 1, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "menu\n" && menu::act(4172, 1, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "fav8\n" &&
+                     menu::act(4173, 1, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "none\n" && menu::act(4170, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/bmw-app"));
+    check("the controller's long press", menu::act(4401, 1, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home"));
+    // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
     update::put(pkg + "/decoder.novolume", "", 0644);
-    check("volume display: the old checkbox unticked is Off", menu::json('a').find("\"3507\":1") != string::npos &&
-                                                             menu::json('a').find("\"3505\":0") != string::npos);
-    check("volume display: Compact", menu::act(3506, 1, false, 'a') == menu::kDone && Has::f(pkg + "/decoder.volpill") &&
-                                     !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"3506\":1") != string::npos);
-    check("volume display: Off", menu::act(3507, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
-                                 Has::f(pkg + "/decoder.novolume"));
-    check("volume display: BMW", menu::act(3505, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
-                                 !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"3505\":1") != string::npos);
-    check("volume display: the old checkbox is gone", menu::act(724, 0, false, 'a') == menu::kUnknown);
-    menu::act(3506, 1, false, 'a');   // Compact, for "reset leaves no file" below
+    check("volume changes: the old checkbox unticked is Disabled", menu::json('a').find("\"4092\":1") != string::npos &&
+                                                                 menu::json('a').find("\"4090\":0") != string::npos);
+    check("volume changes: Compact", menu::act(4091, 1, false, 'a') == menu::kDone && Has::f(pkg + "/decoder.volpill") &&
+                                     !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"4091\":1") != string::npos);
+    check("volume changes: Disabled", menu::act(4092, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
+                                      Has::f(pkg + "/decoder.novolume"));
+    check("volume changes: Regular", menu::act(4090, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.volpill") &&
+                                     !Has::f(pkg + "/decoder.novolume") && menu::json('a').find("\"4090\":1") != string::npos);
+    check("the rows of the menu before are gone", menu::act(702, 0, false, 'a') == menu::kUnknown && menu::act(711, 0, false, 'a') == menu::kUnknown && menu::act(713, 1, false, 'a') == menu::kUnknown &&
+                                                menu::act(741, 1, false, 'a') == menu::kUnknown && menu::act(917, 1, false, 'a') == menu::kUnknown && menu::act(3201, 0, false, 'a') == menu::kUnknown);
+    menu::act(4091, 1, false, 'a');   // Compact, for "reset leaves no file" below
     check("gain while it moves", menu::act(931, 6, true, 'a') == menu::kDone && theFile(ram + "/nbt-aa-gain") == "6\n" && !Has::f(pkg + "/audio-gain"));
     check("gain", menu::act(931, 500, false, 'a') == menu::kDone && theFile(pkg + "/audio-gain") == "24\n" && !Has::f(ram + "/nbt-aa-gain"));
     check("DPI, no session", menu::act(1105, 174, false, 'a') == menu::kDone && theFile(pkg + "/interface-dpi") == "170\n" && !Has::f(ram + "/nbt-aa-reconnect"));
@@ -723,10 +753,26 @@ static void testMenu() {
     menu::act(1105, 180, false, 'a');
     check("DPI connects an Android phone again, when it changes", !carplay && !same && Has::f(ram + "/nbt-aa-reconnect"));
     check("logging", menu::act(1092, 1, false, 'a') == menu::kDone && menu::json('a').find("\"1098\":\"Logging starts after a reboot\"") != string::npos);
+    // Connections' devices (src/idrive/devices.hpp): the lists' rows, a row's click, "Manage USB devices"
+    if (system(("mkdir -p " + pkg + "/usb").c_str()) != 0) {}
+    update::put(pkg + "/usb/0123456789ab", "Phone A\niphone\n", 0644);
+    update::put(pkg + "/usb/R58M", "\nandroid\n", 0644);
+    check("USB: the learned devices, none used", menu::json('a').find("\"4420\":{\"action\":4422,\"rows\":[[0,\"Phone A (0123456789ab)\"],[0,\"Android phone (R58M)\"]]}") != string::npos);
+    check("USB: a row's click uses the device", menu::act(4422, 1, false, 'a') == menu::kDone && Has::f(pkg + "/usb/R58M.on") && menu::json('a').find("[1,\"Android phone (R58M)\"]") != string::npos &&
+                                                menu::act(4422, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/usb/R58M.on") && menu::act(4422, 2, false, 'a') == menu::kUnknown);
+    menu::act(4422, 0, false, 'a');
+    check("USB: forget the marked ones", menu::act(4427, 0, false, 'a') == menu::kDone && menu::json('a').find("\"4425\":{\"action\":4427,\"rows\":[[1,\"Phone A (0123456789ab)\"],[0,") != string::npos &&
+                                         menu::act(4429, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/usb/0123456789ab") && !Has::f(pkg + "/usb/0123456789ab.on") && Has::f(pkg + "/usb/R58M"));
+    update::put(ram + "/nbt-aa-bt-list", "0123456789ab\t0003\tPhone A\n0123456789ac\t0003\t\n", 0644);
+    check("Bluetooth: the car's phones", menu::json('a').find("\"4430\":{\"action\":4432,\"rows\":[[0,\"Phone A\"],[0,\"01:23:45:67:89:ac\"]]}") != string::npos);
+    check("Bluetooth: a row's click allows wireless", menu::act(4432, 0, false, 'a') == menu::kDone && Has::f(pkg + "/bt/0123456789ab.on") && menu::json('a').find("[1,\"Phone A\"]") != string::npos);
+    menu::act(4422, 0, false, 'a');   // the Android phone, for the reset below
     check("web server", menu::act(3301, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/web-server"));
     unlink((ram + "/nbt-aa-reconnect").c_str());
     update::put(pkg + "/remote.conf", "x", 0644);
     check("reset", menu::act(731, 1, false, 'a') == menu::kWebServer && Has::f(ram + "/nbt-aa-reconnect") && menu::act(731, 1, false, 'a') == menu::kDone);
+    check("reset: no device is used any more, the learned ones stay", !Has::f(pkg + "/usb/R58M.on") && !Has::f(pkg + "/bt") && Has::f(pkg + "/usb/R58M"));
+    if (system(("rm -rf " + pkg + "/usb").c_str()) != 0) {}
     if (system(("rm -rf " + pkg + "/slot-? " + pkg + "/remote.conf; rmdir " + pkg).c_str()) != 0) {}
     check("reset leaves no file", !Has::f(pkg));
     if (system(("mkdir -p " + pkg + "/slot-b").c_str()) != 0) {}
@@ -734,7 +780,8 @@ static void testMenu() {
     update::put(pkg + "/slot-b/libNbtAndroidAutoMain.so", "x", 0644); update::put(pkg + "/slot-b/unproven", "", 0644); update::put(pkg + "/slot-b/version", "1.2\n", 0644);
     check("a broken one", menu::json('a').find("Slot B: 1.2 (broken)") != string::npos);
     check("the other slot", menu::act(1053, 1, false, 'a') == menu::kReboot && theFile(pkg + "/slot") == "b\n" && !Has::f(pkg + "/slot-b/unproven"));
-    check("not known, not here", menu::act(703, 1, false, 'a') == menu::kUnknown && menu::act(3136, 1, false, 'a') == menu::kUnknown && menu::act(0, 1, false, 'a') == menu::kUnknown);
+    check("not known, not here", menu::act(703, 1, false, 'a') == menu::kUnknown && menu::act(3136, 1, false, 'a') == menu::kUnknown && menu::act(0, 1, false, 'a') == menu::kUnknown &&
+                                 menu::act(4434, 1, false, 'a') == menu::kUnknown && menu::act(4002, 0, false, 'a') == menu::kUnknown);
     settings::g_top = "";
     if (system(("rm -rf " + at).c_str()) != 0) {}
 }

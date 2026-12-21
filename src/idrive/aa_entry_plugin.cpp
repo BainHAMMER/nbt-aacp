@@ -7,9 +7,8 @@
 //     10 and the status page 14 are gone, see "the pages" below), iDrive's TerminalUI page type, always in full screen
 //     (user 2026-12-04: one look for every status), the picture flag cleared (/fs/ram3/nbt-aa-hidden removed): the
 //     picture while a session runs, else the connection status (from /fs/ram3/nbt-aa-state, written by native_service
-//     at least every 2 s) and "Press OPTION for ... Settings" under it. Its focus creates /fs/ram3/nbt-aa-request
-//     (native_service waits for it while "Connect automatically" is off: gate-on in the package).
-//   - OPTION there: iDrive's option panel with Settings (40), Advanced (42) and "Reset values" (44) behind it
+//     at least every 2 s) and "Press OPTION for ... Settings" under it. Its focus creates /fs/ram3/nbt-aa-request.
+//   - OPTION there: iDrive's option panel with Settings (40) and its pages behind it (see "the pages" below)
 //   - brings Android Auto / CarPlay to the front: iDrive is moved to the inert hold state 13, where controller turns /
 //     pushes / tilts do nothing in iDrive (nbt_knob forwards them to the phone). Same idea as the NBT-AAD reference
 //     rhmiapp state 13 and iDrive's own ST_CarPlay state.
@@ -17,9 +16,9 @@
 //     after BACK / tilts, no more nbt_knob guards)
 //   - MENU / MEDIA / NAV / COM / MAP / OPTION leave the page the iDrive way: the picture hides, the session keeps running
 //     in the background; the entry brings it back at once.
-//   - "Reboot" (Advanced; page 33 asks, Yes leads to the inert page 34, No back to 42): reboots the head unit with nbt_reset
+//   - "Reboot" (System; page 33 asks, Yes leads to the inert page 34, No back to 42): reboots the head unit with nbt_reset
 //     (UDS 11 01 to the head unit's own diagnostic server).
-//   - "Logging" (Advanced, page 56, user 2026-12-07): persistent logging on / off and, in grey, what it has kept (below).
+//   - "Logging" (Developer Options, page 56, user 2026-12-07): persistent logging on / off and, in grey, what it has kept (below).
 // Hold states 13..20 are nested (see "hold states" below). Loop guard: at most 10 hold events per minute.
 // ABI as in experiments/png-pipeline/dynamic_image_plugin.cpp (vehicle-tested PluginApp ctor, addHandler(state,1,...) focus events, post()).
 // Checked in this car's libraries: PluginApp::triggerEvent(unsigned), updateModel(unsigned, TextID const&),
@@ -33,6 +32,8 @@
 #include "../carplay/nbt_keygen.h"
 #include "../wifi/vin7.h"
 #include "settings.hpp"
+#include "devices.hpp"
+#include "rules_patch.hpp"
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -44,6 +45,7 @@
 #include <sys/statvfs.h>
 #include <sys/mman.h>
 #include <sys/procfs.h>
+#include <sys/pathmgr.h>
 #include <dirent.h>
 #include <spawn.h>
 #include <signal.h>
@@ -99,8 +101,34 @@ public:
     // _ZN3bmw9PluginApp11setPropertyEjjRKNS_6ParcelE: component, RHMI property id (1 enabled, 2 selectable, 3 visible,
     // as in BimmerGestalt's RHMIProperty), value
     void setProperty(unsigned,unsigned,const Parcel&);
+    // _ZN3bmw9PluginApp11updateModelEjRKNS_13DataTableBaseE: an raListModel's table (emulator 2026-12-21)
+    void updateModel(unsigned,const class DataTableBase&);
 private:
     uint32_t opaque_[1024];
+};
+// A list's table (libCoreFramework; emulator 2026-12-21): DataTableBase {Map* columns, unsigned n}, one Map per column
+// (0x18 bytes each), keyed by the row, so at(row, col) = columns[col][row]. A cell is a Variant: one pointer to a box
+// with the vtable {~D1, ~D0, type() const, clone() const}; type() says what it holds: 0x22 a BasicString<char>
+// (Latin-1), 0x57 a PreinstImageID {id, 0x57}: one of iDrive's own pictures. The HMI clones the cells; ours are not
+// freed (no ~Map is exported, and whether updateModel() is done with the table when it returns is not known), so a
+// table is only sent when what it shows changed.
+class Variant {
+public:
+    struct Box { virtual ~Box() {} virtual int type() const=0; virtual Box* clone() const=0; };
+    Box* obj;
+};
+template<class K,class V> class Map {
+public:
+    Map():table_(0),hashSize_(17),count_(0),free_(0),blocks_(0),blockSize_(10) {}
+    V& operator[](const K&);   // _ZN3bmw3MapIjNS_7VariantEEixERKj
+private:
+    void* table_; unsigned hashSize_,count_; void* free_; void* blocks_; unsigned blockSize_;
+};
+class DataTableBase {
+public:
+    DataTableBase(Map<unsigned,Variant>*,unsigned);
+private:
+    unsigned char s_[16];
 };
 }
 namespace {
@@ -155,90 +183,33 @@ unsigned holdText(unsigned text) {
     return text;
 }
 // --- the pages (user 2026-12-04; the menu page 10 of 2026-11-27 and the status page 14 are gone; no menu entry since
-//   2026-12-06, applicationType CarSharing, application 16: ConnectedDrive left alone): a long BACK and "Open when connected" open the hold
-//   state 13 (above). OPTION there: iDrive's option panel -> Settings, page 40 (the texts are the user's, 2026-12-06):
-//     [x] Connect automatically when a device is plugged in (827 / model 790): no gate-on in the package; unticked = the
-//       phone waits until our page is opened (kRequest)
-//     [x] Listen to CarPlay / Listen to Android Auto (828 / 791, its text by the phone, the only one; user 2026-12-06): ticked while
-//       the main source is Android Auto's / CarPlay's (nbt_knob's nbt-aa-source vs nbt-aa-auxsource); a click asks
-//       nbt_knob (nbt-aa-listen) for that source and play; greyed out without a session
-//     [x] Resume playback when coming back (1110 / 1109, no resume-back-off, user 2026-12-08: nbt_knob resumes source &
-//       playback when returning to CarPlay / Android Auto if it was playing when we left it),
-//     [x] Hold BACK button to open CarPlay / Android Auto (no hold-back-off; also without a session since 2026-12-06),
-//     [ ] Display Trip / Vehicle overlay (panel-at-start; also on / off at once, user 2026-11-28),
-//     Settings also opens Features (page 58) and Compatibility (page 59) (owner 2026-12-14: features, compatibility
-//     fixes and advanced options each in one place); the rows below are split over 58, 59 and 42 as
-//     NbtAndroidAuto.xml lists them, and the selection pages go back to the page that opened them.
-//     Advanced -> page 42 (user 2026-12-06: the rows that open a page first, then the checkboxes, Android Auto DPI and
-//       Reboot last (user 2026-12-08); the
-//       pages they open repeat the row's question in grey): a grey note (* = after a reboot, the last entry), then
-//       Open when connected: Never / At startup / Always (selection page 46, open-on-connect "never" / "always"; at
-//       startup = no file, nbt_knob), [x] Resume playback when connected (no resume-off, nbt_knob: our source and play at
-//       each session start), [x] Hold voice button
-//       for Siri / Android assistant (no voice-off, nbt_knob), Audio gain: -24 .. +24 dB (a gauge since 2026-12-08,
-//       see kGain; audio-gain in dB; 0 = no file; live preview on scroll via changeAction 1111), Volume display: BMW / Compact / Off (page 64, 2026-12-19; a checkbox until then: decoder.volpill, PR 148's top pill, or decoder.novolume),
-//       Driver side: Automatic / Left / Right (page 48, drive-side "left" / "right", native_service), Color scheme:
-//       Automatic / Day / Night (page 49, color-scheme "day" / "night"), Trip / Vehicle overlay position: Right / Left (page 51,
-//       decoder.altoverlay "left": nbt_decoder's trip box on that side, clear of the phone's navigation bar; a checkbox
-//       until 2026-12-06), Audio source *: F3 (Online Entertainment) / F6 (page 57, audio-source "f6", native_service;
-//       2026-12-13, see kAudioSourceChoice), [ ] Always mute audio when announcing navigation (prompts-mute: prompts always go over b8,
-//       muting CarPlay / Android Auto music instead of mixing and ducking it), [x] Show navigation arrows in cluster / Head-Up Display
-//       (no cluster-nav-off: nbt_cluster draws nothing while it is there, and the Waze reader stops; user 2026-12-14),
-//       [ ] Show Waze arrows from the CarPlay picture (decoder.screennav: nbt_carplay reads Waze's turn card off the
-//       iPhone's second screen for the cluster, from the next connection, cp_alt.c; greyed out while the arrows are
-//       off; user 2026-12-14), [ ] 6WA: layout with distance
-//       and street * (cluster-f15-hud: boot.sh starts nbt_cluster with --f15-hud, which on a 6WA draws where BMW's own
-//       navigation does on some F10 / F11 / F15 6WAs, PR 10, discussions 40 / 56; greyed out while the arrows are off;
-//       2026-12-14), [ ] Show lane arrows in 6WA cluster / Head-Up Display (hud-lanes: nbt_cluster, live, draws the
-//       lane row under a 6WA's arrow, Rainer Tok's; greyed out while the arrows are off; 2026-12-14), [ ] Prefer street
-//       names to road numbers (nav-street-name: the Android Auto session appends a step's cue to its road and
-//       nbt_cluster shows its street name over a road number, live, Rainer Tok's; greyed out while the arrows are
-//       off; 2026-12-14), Phone map speed limit: Off / Cluster and HUD / Cluster only / HUD only (page 60, a checkbox
-//       until 2026-12-15; decoder.speedlimit "both" / "cluster" / "hud", none = Off, the old checkbox's empty file is
-//       Cluster and HUD: nbt_decoder reads the navigation app's speed limit sign and alert badge off CarPlay's picture,
-//       with the Waze arrows (Waze's only: none for Apple Maps or Google Maps, owner 2026-12-15) while the file is
-//       there, and nbt_cluster shows them where its word says while Waze is guided, live, Rainer Tok's; greyed out while
-//       the arrows or the Waze arrows are off; 2026-12-14),
-//       [ ] Show navigation in the 6WB Head-Up Display * (hud.on:
-//       nbt_cluster sends the guidance to the 6WB's HUD terminal 82/02 as well, superfun2k26's mirror; an empty file is
-//       the mirror's defaults, a line already in it is kept; nothing on a 6WA; greyed out while the arrows are off),
-//       [ ] Use the car's GPS in CarPlay / Android Auto * (car-gps-on: the car's position goes to the phone, see CdsSubscribe;
-//       Rainer Tok's; 2026-12-14), [x] Wireless CarPlay / Android Auto (no wifi.off, native_service, live: nbt_wifi, the
-//       USB Wi-Fi stick's or the head unit's own module's access point; owner 2026-12-17), [ ] Wireless: use the head
-//       unit's own Wi-Fi (wifi-onboard.on, native_service, live; it needs the car's Wi-Fi antenna, so off by default,
-//       owner 2026-12-17), [ ] Wireless: Android Auto instead of CarPlay
-//       (wifi-aa, native_service: the next local wireless session; these two greyed out while wireless is off); the
-//       first two switched off also remove wifi.ap, nbt_wifi's network that a wired CarPlay session still offers the
-//       iPhone (nbt_carplay's wired_offer; nbt_wifi writes it again with its next access point),
-//       [ ] Use large Trip / Vehicle overlay (decoder.panelsize "full"),
-//       [x] Use entire display width * (no split800), [ ] Enable MINI screen (mini-screen: the phone draws
-//       1200x480 in the middle, 40 px black each side, for the MINI's round display; from the next connection;
-//       boot.sh drops split800), [ ] Decode picture from device in software * (decoder.sw),
-//       [ ] Limit display rate to 30 FPS * (decoder.30fps: the phone is asked for 30 fps), [ ] Show frame rate overlay
-//       (decoder.showfps), [ ] Prefer rounded corners in CarPlay / Android Auto (carplay.rounded, from the next
-//       connection; it only changes CarPlay), [ ] Charge iPhone with 500 mA (if CarPlay keeps reconnecting)
-//       (carplay.500ma: the iPhone is offered 500 mA instead of 1000 from the next connection, cp_iap2.c; for cars where
-//       it leaves USB right after the offer; user 2026-12-14), [ ] Always keep telephone connected via Bluetooth * (maintain-bt-on; unticked by default since
-//       2026-12-03, user: the CarPlay-only call mode and no natp shim, from the next boot; boot.sh), Forward to
-//       CarPlay / Android Auto: MEDIA, TEL (its text by the ticks; page 50, 2026-12-06 / 2026-12-08: [ ] MEDIA opens
-//       current music app (media-to-phone), [ ] TEL opens Phone app when no telephone in iDrive (tel-to-carplay),
-//       [ ] NAV opens current navigation app (nav-to-phone): the key opens the phone's own app, nbt_knob; see redirectJump),
-//       Dead reckoning (page 61, user 2026-12-15: see kDrState; greyed out while the car's GPS is off), Logging (page 56, user 2026-12-07: see "Logging" below; the last row before the checkboxes, user 2026-12-07),
-//       [ ] Steering wheel button shows Favourites first (favourites-first:
-//       in the CarPlay-only call mode the PHONE key shows the iPhone's favourites first in the cluster; greyed out while
-//       Bluetooth is kept, user 2026-12-06), [ ] BMW app in ... opens button 8 (bmw-to-fav8: the car's
-//       icon in CarPlay / Android Auto presses favourite 8 instead of MENU), [x] Restore audio source when disconnected
-//       (no restore-source-off), [ ] Hide CarPlay / Android Auto picture (debug) (decoder.debuginteraction:
-//       nbt_decoder keeps the picture hidden, so iDrive's behaviour on our pages can be watched; 2026-11-28),
-//       Android Auto DPI: 100 .. 200 (a gauge, see kDpi; interface-dpi; boot.sh's DPI = no file; a change reconnects a
-//       running Android Auto session), Reset -> page 44: Yes / No (removes every flag and selection file, then both go
-//       back to page 42), Reboot (pages 33 / 34)
-//     [ ] Enable web server (Advanced, user 2026-12-16; web-server: web-server.sh of the slot starts nbt_remote, iDrive in the
-//       browser, or ends it, at once and at every boot; unticked nothing of it runs; docs/REMOTE.md)
-//     About -> page 52 (user 2026-12-06, shorter 2026-12-07): in grey the name, the copyright, the link and the
-//       licence, then each slot's version, the one in use marked (raDataModels, aboutModels), then one button, Reboot
-//       and use slot B (A when B is in use; page 53 asks, Yes leads to page 34 as Reboot does; the slot file is written
-//       and that slot's mark cleared only when the reboot starts, sysGoFocus). Greyed out while that slot is empty.
+//   2026-12-06, applicationType CarSharing, application 16: ConnectedDrive left alone): a long BACK and "Bring session to front" open the hold
+//   state 13 (above). OPTION there: iDrive's option panel -> Settings, page 40. The menu (owner 2026-12-21; the
+//   texts are the owner's): one page per topic, the rows as NbtAndroidAuto.xml lists them, what each writes in
+//   settings.hpp (kBoxes, kChoices) and devices.hpp:
+//     Connections (65): USB (70: the learned USB devices, a tick each = use it over USB; "Limit supplied power for
+//       connected device", carplay.500ma; Manage USB devices, 73: the marked ones are forgotten with OK), Wireless (71:
+//       the car's paired phones, a tick each = wireless allowed; Manage Bluetooth devices opens iDrive's own Bluetooth
+//       page), Bring session to front (46, open-on-connect), Keep telephone connected over Bluetooth (72,
+//       maintain-bt-on, from the next boot)
+//     Display (66): Layout (69), Driver side (48), Appearance (49), Overlay (74: what nbt_decoder's box shows, its
+//       side, the frame rate)
+//     Sound (67): Listen to CarPlay / Android Auto (828 / 791, its text by the phone: ticked while the main source is
+//       ours, nbt_knob's nbt-aa-source vs nbt-aa-auxsource; a push asks nbt_knob, nbt-aa-listen, for that source and
+//       play; greyed out without a session), Audio gain (a gauge, kGain), Show volume changes in session (64),
+//       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
+//       (prompts-mute; also on Navigation)
+//     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Forward controller buttons (50:
+//       MEDIA, TEL, NAV, the controller's long press: nbt_knob; see redirectJump), Clicking the BMW app should (76,
+//       bmw-app)
+//     Navigation (58): Show directions in cluster / HUD (no cluster-nav-off), Show speed limit (decoder.speedlimit),
+//       the car's GPS (car-gps-on, see CdsSubscribe; after a reboot), Dead reckoning (61, see kDrState)
+//     System (42): Developer Options (77: Logging, 56; the web server, web-server: web-server.sh of the slot starts
+//       nbt_remote or ends it; Hide image; software decoding and 30 FPS, after a reboot; Android Auto DPI, a gauge,
+//       kDpi; rounded corners; Favourites first; wifi-aa), Reset (44: every setting to its default, no device used),
+//       Reboot (33 / 34), About (52: the slots, Reboot and use slot B / A, 53)
+//   A row with a value is a list of one row, drawn with its value in a box by our rule (rulesLink); its push opens
+//   the selection page (choiceRowAction). The device lists are lists with a tick as their first column (deviceTable).
 // Checkboxes are raActions (PluginApp::addHandler(action, delegate)): the plugin flips the flag file and sets the
 // raBoolModel. Flags are read live by their users (native_service before every connection, nbt_knob on every BACK,
 // nbt_decoder every second); those marked * (in the text) only apply after a reboot.
@@ -268,7 +239,18 @@ void slotFind() {
     else snprintf(g_slotDir,sizeof(g_slotDir),"%s",kPkgDir);
 }
 void slotPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s",g_slotDir,name); }
-const unsigned kSettingsState=40, kAdvancedState=42, kResetState=44, kFeaturesState=58, kCompatState=59;
+const unsigned kSettingsState=40, kSystemState=42, kResetState=44;
+// the other menu pages with rows the plugin keeps up to date; menuMask bit kPageBit << i (see menuMask)
+const unsigned kPageBit=1024;
+const struct { unsigned state; const char* name; } kPages[]={{65,"connections focus"},{66,"display focus"},{67,"sound focus"},
+    {68,"interaction focus"},{58,"navigation focus"},{77,"developer options focus"},{74,"overlay focus"},{70,"usb devices focus"},
+    {73,"manage usb devices focus"},{71,"wireless devices focus"},{50,"forward buttons focus"}};
+const int kPageCount=sizeof(kPages)/sizeof(kPages[0]);
+const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=kPageBit<<9;
+// The ticks of the device lists: iDrive's own checkbox pictures (PreinstImageID; the values of the widget
+// checkablebutton2d in this firmware's /opt/hmi/data/ro/common/view/views.pbvs, emulator 2026-12-21). Not checked on
+// another firmware version: there a row may show another picture or none (its text and its push are not affected).
+const unsigned kTickOn=62743, kTickOff=62740;
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -281,7 +263,7 @@ void webServerSync() { if(!runSlotProgram("web-server.sh","","/dev/null","/dev/n
 // slot not in use (its text model, greyed out when that slot is empty), page 53's question and its No
 const unsigned kAboutState=52, kSlotAskState=53;
 const unsigned kSlotNo=1055;
-// --- "Logging" (Advanced, page 56, user 2026-12-07) --------------------------------------------------------------------
+// --- "Logging" (Developer Options, page 56, user 2026-12-07) --------------------------------------------------------------------
 // [ ] Enable persistent logging * (session-logs in the package, off by default; boot.sh reads it at the next start of
 // the service: the session programs' logs go to the package's logs folder instead of RAM, native_service keeps that
 // folder and logs.prev under 20 MB, see installer/payload/slot/boot.sh). Under it, in grey and only while logging is on
@@ -291,7 +273,7 @@ const unsigned kSlotNo=1055;
 // Free text, English only. Read at each focus of the page and after each tick, nothing in the background.
 const unsigned kLogState=56, kLogLine[4]={1094,1095,1096,1097};
 
-// Advanced > Dead reckoning (page 61, user 2026-12-15): what CarPlay's location learned of the car's wheels and yaw rate,
+// Navigation > Dead reckoning (page 61, user 2026-12-15): what CarPlay's location learned of the car's wheels and yaw rate,
 // or how far the learning is (dr_page.hpp), read every 500 ms while the page has the focus; "Reset dead reckoning
 // learning" (page 62 asks): the kept file goes, and a running nbt_carplay forgets it too (kDrReset; without one the
 // request waits for the next session, where it changes nothing more). "Reset values" leaves it alone: it is measured, not
@@ -315,7 +297,6 @@ enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplu
 // button's model changed at run time, iDrive ignored every focus event of ours after a boot until the app had been
 // entered by hand (car 2026-11-28: start at boot, long BACK).
 const unsigned kTitleModel=759, kListenTextModel=757;
-const unsigned kRedirectRowModel=993, kTxtRedirectFirst=113;   // Advanced's redirect row: 113 + mask (make_aa_entry_resources)
 void touch(const char* path) { int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644); if(fd>=0)close(fd); }
 // --- automatic start of the Android Auto service (boot.sh of the persistent package), like the NBT-AAD reference:
 // QNX spawn() into a new process group, no zombie, stdin/out/err /dev/null. Rate-limited to one start per 30 s.
@@ -831,7 +812,7 @@ template<int I> bool onTrip(void*,const bmw::BasicString<unsigned short>& v){
 }
 bool (*const kTripFns[kTrips])(void*,const bmw::BasicString<unsigned short>&)={&onTrip<0>,&onTrip<1>,&onTrip<2>,
     &onTrip<3>,&onTrip<4>,&onTrip<5>,&onTrip<6>,&onTrip<7>};
-// The car's GPS (Features "Use the car's GPS in CarPlay / Android Auto *", car-gps-on; Rainer Tok's, discussion
+// The car's GPS (Navigation's "Offer CarPlay / Android Auto data from vehicle's GPS", car-gps-on; Rainer Tok's, discussion
 // 56, 2026-12-14): only with the flag at the subscription (3 s after create; boot.sh decides NBT_CAR_GPS=1 at the same
 // boot), CDS navigation.GPSPosition and navigation.GPSExtendedInfo, with driving.speedActual from the trip computer,
 // become one line in /fs/ram3/nbt-aa-gps at each change (gpsLine), which the Android Auto session gives the phone as the
@@ -946,18 +927,40 @@ public:
 };
 struct BoxSlot { Entry* e; int i; };
 struct ChoiceSlot { Entry* e; int c, i; };
+struct RowSlot { Entry* e; int c; };    // a row with a value (kChoices[c])
+struct PageSlot { Entry* e; int i; };   // kPages[i]
+// a list's cells (bmw::Variant): a text, one of iDrive's own pictures
+struct TextCell : bmw::Variant::Box {
+    bmw::BasicString<char> v;
+    explicit TextCell(const char* s):v(s) {}
+    int type() const { return 0x22; }
+    Box* clone() const { return new TextCell(*this); }
+};
+struct PictureCell : bmw::Variant::Box {
+    unsigned id, kind;
+    explicit PictureCell(unsigned i):id(i),kind(0x57) {}
+    int type() const { return 0x57; }
+    Box* clone() const { return new PictureCell(id); }
+};
+// the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction
+const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];
     ChoiceSlot choiceSlots[kChoiceSlots];
+    RowSlot rowSlots[kChoiceCount];
+    PageSlot pageSlots[kPageCount];
     int shownChoice[kChoiceCount];
+    int shownRow[kChoiceCount];                // the value each row's list shows (-1: not sent yet)
+    unsigned shownUsb, shownForget, shownBt;   // the device lists as last sent: a sum over their rows (0: not yet)
+    unsigned manageBtUses;                     // "Manage Bluetooth devices": its focus events used so far
     int shownGain;   // the Audio gain gauge's step as last set (-1: not yet)
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
-    unsigned shownRedirectText; int shownGreyed[kGreyedCount];
+    int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running, linesOff;   // linesOff: holdLines
-    unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (1 menu, 2 settings, 4 advanced, 8 reset, 16 about, 64 logging,
-                                                 // 128 features, 256 compatibility, 512 dead reckoning)
+    unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
+                                                 // 512 dead reckoning, kPageBit << i: kPages[i])
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
     char shownDr[drpage::kLines][drpage::kWidth]; int shownDrReset;   // page 61's lines as last set (-1: not yet)
     char shownStep[160]; int shownStepping;   // page 13's session stage (showStep): -1 not shown yet
@@ -965,20 +968,25 @@ public:
     Checker checker;
     Verifier verifier;
     RedirectCheck redirectCheck;
-    BackTo backAdvanced, backAbout, backDr;   // to page 42 (after Reset / Reboot: No / selection), 52 (after a slot's No)
+    BackTo backAdvanced, backAbout, backDr;   // to the page before (after Reset / Reboot: No, a selection, "Manage USB devices": OK), 52 (after a slot's No)
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
     Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
-            backAdvanced(4|128|256,"back to the page before (BACK), there"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
+            backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
         shownStep[0]=0;
         for(unsigned i=0;i<kHoldCount;++i){slots[i].e=this;slots[i].idx=i;}
         for(int i=0;i<kBoxCount;++i){shownBox[i]=-1;boxSlots[i].e=this;boxSlots[i].i=i;}
         int k=0;
-        for(int c=0;c<kChoiceCount;++c){shownChoice[c]=-1;for(int i=0;i<kChoices[c].n;++i,++k){choiceSlots[k].e=this;choiceSlots[k].c=c;choiceSlots[k].i=i;}}
-        shownRedirectText=0;shownGain=-1;shownDpi=-1;
+        for(int c=0;c<kChoiceCount;++c){
+            shownChoice[c]=shownRow[c]=-1;rowSlots[c].e=this;rowSlots[c].c=c;
+            for(int i=0;i<kChoices[c].n;++i,++k){choiceSlots[k].e=this;choiceSlots[k].c=c;choiceSlots[k].i=i;}
+        }
+        for(int i=0;i<kPageCount;++i){pageSlots[i].e=this;pageSlots[i].i=i;}
+        shownUsb=shownForget=shownBt=0;manageBtUses=0;
+        shownGain=-1;shownDpi=-1;
         for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
     }
     bool holdFocused() const { return focusMask!=0; }
@@ -1018,32 +1026,27 @@ public:
     // the menu pages' models: each only when it changed
     void showModels(bool force) {
         if(force){
-            shownListenText=shownRedirectText=0;shownListen=shownListenEnabled=-1;
+            shownListenText=0;shownListen=shownListenEnabled=-1;
             for(int i=0;i<kBoxCount;++i)shownBox[i]=-1;
             for(int i=0;i<kGreyedCount;++i)shownGreyed[i]=-1;
-            for(int c=0;c<kChoiceCount;++c)shownChoice[c]=-1;
+            for(int c=0;c<kChoiceCount;++c){shownChoice[c]=-1;if(menuMask&kRowPage[c])shownRow[c]=-1;}   // a row's list: on its own page only
             shownGain=shownDpi=-1;
         }
         const unsigned lt=g_phoneKind==2?kTxtListenCarPlay:g_phoneKind==1?kTxtListenAndroid:kTxtListenAny;
         if(lt!=shownListenText){bmw::TextID tl(lt);app->updateModel(kListenTextModel,tl);shownListenText=lt;}
-        {   // "Forward to CarPlay / Android Auto: MEDIA, TEL" (user 2026-12-06 / 2026-12-08): what is ticked on page 50
-            const unsigned mask=(flagSet(kFlagMediaPhone)?1:0)|(flagSet(kFlagTelCp)?2:0)|(flagSet(kFlagNavPhone)?4:0);
-            const unsigned rt=kTxtRedirectFirst+mask;
-            if(rt!=shownRedirectText){bmw::TextID tr(rt);app->updateModel(kRedirectRowModel,tr);shownRedirectText=rt;}
-        }
         for(int c=0;c<kChoiceCount;++c){
             const Choice& ch=kChoices[c];
             const int v=choiceGet(ch);
+            if(v!=shownRow[c]){rowTable(ch,v);shownRow[c]=v;}
             if(v==shownChoice[c])continue;
-            for(int i=0;i<ch.n;++i)app->updateModel(ch.firstModel+i,i==v);
-            bmw::TextID tr(ch.firstText+v);app->updateModel(ch.rowModel,tr);
+            for(int i=0;i<ch.n;++i)app->updateModel(choiceModel(ch,i),i==v);
             shownChoice[c]=v;
         }
         {   // "Audio gain": the gauge's value in dB and its text
             const int v=choiceGet(kGain);
             if(v!=shownGain){
                 app->updateModel(kGainModel,kGainMin+v*kGainStep);
-                bmw::TextID tg(kGain.firstText+v);app->updateModel(kGain.rowModel,tg);
+                bmw::TextID tg(kGainText+v);app->updateModel(kGainTextModel,tg);
                 shownGain=v;
             }
         }
@@ -1051,7 +1054,7 @@ public:
             const int v=choiceGet(dpiChoice());
             if(v!=shownDpi){
                 app->updateModel(kDpiModel,kDpiMin+v*kDpiStep);
-                bmw::TextID td(kDpi.firstText+v);app->updateModel(kDpi.rowModel,td);
+                bmw::TextID td(kDpiText+v);app->updateModel(kDpiTextModel,td);
                 shownDpi=v;
             }
         }
@@ -1078,6 +1081,71 @@ public:
             shownListenEnabled=en;
         }
         if(menuMask&512)drModels(force);
+        if(menuMask&kUsbPageBit)usbRows(false,force);
+        if(menuMask&kForgetPageBit)usbRows(true,force);
+        if(menuMask&kBtPageBit)btRows(force);
+    }
+    // a row with a value: its list of one row, the name and what is chosen (drawn boxed with our rule, rulesLink)
+    void rowTable(const Choice& ch,int v) {
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
+        const unsigned row=0;
+        m[0][row].obj=new TextCell(ch.name);
+        m[1][row].obj=new TextCell(ch.shown[v]);
+        bmw::DataTableBase t(m,2);
+        app->updateModel(ch.base+1,t);
+    }
+    // a device list: per row the tick (iDrive's checkbox picture) and the device
+    void tickTable(unsigned model,const bool* on,const char text[][96],int n) {
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
+        for(unsigned r=0;r<(unsigned)n;++r){
+            m[0][r].obj=new PictureCell(on[r]?kTickOn:kTickOff);
+            m[1][r].obj=new TextCell(text[r]);
+        }
+        bmw::DataTableBase t(m,2);
+        app->updateModel(model,t);
+    }
+    static unsigned rowSum(unsigned h,const char* text,bool on) {
+        for(;*text;++text)h=(h^(unsigned char)*text)*16777619u;
+        return (h^(on?1u:2u))*16777619u;
+    }
+    // Connections > USB (the devices in use) and its "Manage USB devices" (forget: the marked ones): sent when it changed
+    void usbRows(bool forget,bool force) {
+        devices::Usb u[devices::kMaxUsb];
+        static char text[devices::kMaxUsb][96];
+        bool on[devices::kMaxUsb];
+        const int n=devices::usbList(u,devices::kMaxUsb);
+        unsigned h=2166136261u+(unsigned)n;
+        for(int i=0;i<n;++i){
+            char label[160];
+            devices::usbLabel(u[i],label,sizeof(label));
+            devices::latin1(label,text[i],sizeof(text[i]));
+            on[i]=forget?u[i].forget:u[i].on;
+            h=rowSum(h,text[i],on[i]);
+        }
+        unsigned& shown=forget?shownForget:shownUsb;
+        if(!force&&h==shown)return;
+        tickTable(forget?kForgetListModel:kUsbListModel,on,text,n);
+        shown=h;
+        plog(forget?"manage usb devices: rows":"usb devices: rows",n);
+    }
+    // Connections > Wireless: the car's paired phones
+    void btRows(bool force) {
+        devices::Bt b[devices::kMaxBt];
+        static char text[devices::kMaxBt][96];
+        bool on[devices::kMaxBt];
+        const int n=devices::btList(b,devices::kMaxBt);
+        unsigned h=2166136261u+(unsigned)n;
+        for(int i=0;i<n;++i){
+            char label[160];
+            devices::btLabel(b,n,i,label,sizeof(label));
+            devices::latin1(label,text[i],sizeof(text[i]));
+            on[i]=b[i].on;
+            h=rowSum(h,text[i],on[i]);
+        }
+        if(!force&&h==shownBt)return;
+        tickTable(kBtListModel,on,text,n);
+        shownBt=h;
+        plog("wireless devices: rows",n);
     }
     // a small text file whole, "" without one
     static void smallText(const char* path,char* out,size_t size) {
@@ -1194,13 +1262,14 @@ public:
         shownStepping=1;
         plog(step,0);
     }
-    // pages 40 (settings), 42 (advanced), 44 (reset): models up to date while one is on screen
+    // the menu pages: models up to date while one is on screen
     static bool menuFocusBit(Entry* e,const bmw::Parcel& p,unsigned bit,const char* what) {
         bool focused=false;p.readBool(focused);
         if(focused)e->menuMask|=bit; else e->menuMask&=~bit;
         e->lastFocusMs=now_ms();
         e->target.start();
         plog(what,focused);
+        if(focused&&bit==kForgetPageBit)devices::usbMarksClear();   // "Manage USB devices" opens with nothing marked
         if(focused&&!e->stopping){
             e->showModels(true);
             e->startPolling(50);
@@ -1208,10 +1277,12 @@ public:
         return true;
     }
     static bool settingsFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,2,"settings focus"); }
-    static bool advancedFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4,"advanced focus"); }
+    static bool systemFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,4,"system focus"); }
     static bool resetFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,8,"reset page focus"); }
-    static bool featuresFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,128,"features focus"); }
-    static bool compatFocus(void* self,const bmw::Parcel& p) { return menuFocusBit(static_cast<Entry*>(self),p,256,"compatibility focus"); }
+    static bool pageFocus(void* self,const bmw::Parcel& p) {
+        PageSlot* slot=static_cast<PageSlot*>(self);
+        return menuFocusBit(slot->e,p,kPageBit<<slot->i,kPages[slot->i].name);
+    }
     // About: its texts at each focus (the slots only change with an install or a reboot)
     static bool aboutFocus(void* self,const bmw::Parcel& p) {
         Entry* e=static_cast<Entry*>(self);
@@ -1292,19 +1363,87 @@ public:
         if(b.flag==kFlagWebServer)webServerSync();
         return true;
     }
-    // a radiobutton of a selection page: that option (see kChoices), then back to Advanced
+    // a radiobutton of a selection page: that option (see kChoices), then back to the row's page (not from a page
+    // with more on it)
     static bool choiceAction(void* self,const bmw::Parcel&) {
         ChoiceSlot* slot=static_cast<ChoiceSlot*>(self);
         Entry* e=slot->e;
         const Choice& ch=kChoices[slot->c];
         const long long tm=now_ms();
-        if(tm-e->lastBoxMs<300){plog("selection ignored: pressed just before",(int)(ch.firstAction+slot->i));return true;}
+        if(tm-e->lastBoxMs<300){plog("selection ignored: pressed just before",(int)settings::choiceAction(ch,slot->i));return true;}
         e->lastBoxMs=tm;
         choiceSet(ch,slot->i);
         plog(ch.name,slot->i);
         e->shownChoice[slot->c]=-1;   // every option's model again: a click on the ticked one may have unticked it
         e->showModels(false);
+        if(!ch.stays)e->backAdvanced.go(300);
+        return true;
+    }
+    // a row with a value pushed: its selection page, by its action event (a combined action, as kEvOpenApp's: iDrive
+    // performs no plain hmiAction from an event)
+    static bool choiceRowAction(void* self,const bmw::Parcel&) {
+        RowSlot* slot=static_cast<RowSlot*>(self);
+        Entry* e=slot->e;
+        const Choice& ch=kChoices[slot->c];
+        const long long tm=now_ms();
+        if(tm-e->lastBoxMs<300){plog("row ignored: pushed just before",(int)ch.base);return true;}
+        e->lastBoxMs=tm;
+        plog(ch.name,(int)ch.page);
+        e->app->triggerEvent(ch.base+3);
+        return true;
+    }
+    static bool choiceRowOpened(void* self,const bmw::Parcel&) {   // that event's combined action ran
+        plog("selection page opened for",(int)static_cast<RowSlot*>(self)->c);
+        return true;
+    }
+    // a list's push: its parcel is the action's id (uint16) and the row (uint32), big-endian
+    static bool listRow(const bmw::Parcel& p,const char* what,int* row) {
+        const unsigned n=p.size();
+        const unsigned char* d=p.getRawData();
+        if(!d||n<4){plog("list push without a row, parcel bytes",(int)n);return false;}
+        const unsigned char* v=d+n-4;
+        *row=(int)((unsigned)v[0]<<24|(unsigned)v[1]<<16|(unsigned)v[2]<<8|(unsigned)v[3]);
+        plog(what,*row);
+        return true;
+    }
+    // Connections > USB: the device of that row is used over USB, or not any more
+    static bool usbListAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int row;
+        if(listRow(p,"usb devices: row pushed",&row)&&!devices::usbRowPush(row,false))plog("usb devices: no such row",row);
+        e->usbRows(false,false);
+        return true;
+    }
+    // Manage USB devices: that row marked, or not any more; OK forgets the marked ones and goes back
+    static bool forgetListAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int row;
+        if(listRow(p,"manage usb devices: row pushed",&row)&&!devices::usbRowPush(row,true))plog("manage usb devices: no such row",row);
+        e->usbRows(true,false);
+        return true;
+    }
+    static bool forgetOk(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        plog("manage usb devices: forgotten",devices::usbForgetMarked());
         e->backAdvanced.go(300);
+        return true;
+    }
+    // Connections > Wireless: wireless is allowed for the phone of that row, or not any more
+    static bool btListAction(void* self,const bmw::Parcel& p) {
+        Entry* e=static_cast<Entry*>(self);
+        int row;
+        if(listRow(p,"wireless devices: row pushed",&row)&&!devices::btRowPush(row))plog("wireless devices: no such row",row);
+        e->btRows(false);
+        return true;
+    }
+    // "Manage Bluetooth devices": iDrive's own Bluetooth page (native state 3274 in this HmiMain3D, see the XML), by a
+    // focus event; iDrive takes each focus event ten times (CFocusEvent::perform), so kManageBtEvents of them in turn
+    static bool manageBtAction(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        if(e->manageBtUses>=kManageBtEvents*10){plog("manage bluetooth devices: every focus event is used up until iDrive starts again",(int)e->manageBtUses);return true;}
+        const unsigned ev=kManageBtEvent+e->manageBtUses++%kManageBtEvents;
+        plog("manage bluetooth devices: iDrive's Bluetooth page, focus event",(int)ev);
+        e->app->triggerEvent(ev);
         return true;
     }
     // The gauges (Audio gain, kGain; Android Auto DPI, kDpi). iDrive's gauge (emulator 2026-12-08): a press starts the
@@ -1330,7 +1469,7 @@ public:
         // CAbstractGauge::onModelChanged refreshes both the gauge bar (raGaugeModel) and label (textModel) whenever
         // either model changes; update raGaugeModel first so updating textModel does not snap the bar back to 0.
         e->app->updateModel(kGainModel,kGainMin+i*kGainStep);
-        bmw::TextID tg(kGain.firstText+i);e->app->updateModel(kGain.rowModel,tg);
+        bmw::TextID tg(kGainText+i);e->app->updateModel(kGainTextModel,tg);
         return true;
     }
     static bool gainAction(void* self,const bmw::Parcel& p) {
@@ -1387,9 +1526,10 @@ public:
         if(++count<=50||count%100==0)plog("TerminalUI action, count",count);
         return true;
     }
-    // "Reset values": Yes = every setting to its default; both back to page 42 (Advanced)
+    // "Reset values": Yes = every setting to its default, no device used any more; both back to page 42 (System)
     static bool resetYes(void* self,const bmw::Parcel&) {
         Entry* e=static_cast<Entry*>(self);
+        devices::untickAll();
         const bool web=flagSet(kFlagWebServer), dpi=resetAll();
         if(web)webServerSync();
         plog("settings reset to their defaults",0);
@@ -1464,7 +1604,7 @@ public:
                     return true;
                 }
             }
-            unlink(kLeave);touch(kRequest);   // the phone for us now (gate-on: it waits for this)
+            unlink(kLeave);touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
             e->holdView(e->running?"hold state: focus, full screen, picture shown":"hold state: focus, full screen, no session (status)");
@@ -1769,11 +1909,11 @@ void TargetPoll::run() {
         const int sfd=open(kShowRequest,O_RDONLY);
         if(sfd>=0){if(read(sfd,showWhy,sizeof(showWhy)-1)<0)showWhy[0]=0;close(sfd);}
     }
-    // "Open when connected" (nbt_knob writes "session", local user 2026-12-17: no status pages, CarPlay comes to the front
+    // "Bring session to front" (open-on-connect; nbt_knob writes "session", local user 2026-12-17: no status pages, CarPlay comes to the front
     // when it is ready): while the session's stage (kStepFile) is not "ready" (the first picture), the request waits,
     // at most 15 s; the driver stays where they are meanwhile.
     // the car switched off (running 0, accessory 0): a show request, but the driver's own long BACK, waits until the key
-    // is on again (local 2026-12-18: dropped until then, so "Open when connected" for a phone that connected after
+    // is on again (local 2026-12-18: dropped until then, so "Bring session to front" for a phone that connected after
     // unlocking, before START, never brought CarPlay to the front)
     bool holdForKey=false;
     {
@@ -3522,7 +3662,7 @@ static void oeSyncRowLabel(int kind){
 static void oeDeferredTick(){
     static const int kOeMaxRetries=20;
     static const long long kOeRetryMs=2000;
-    // Audio source F6 (Advanced, kAudioSourceChoice): decided once per HMI start, as native_service decides the source
+    // Audio source F6 (Sound's "Playback method": Legacy, kAudioSourceChoice): decided once per HMI start, as native_service decides the source
     // once per start. With F6 we still take over Multimedia's Online Entertainment row (OE_2 / F6 is already classified
     // as an OE multimedia source by HmiMain3D) and additionally register OE_2 with CHmiBestStateService.
     if(g_oeAudioF6<0){
@@ -3613,8 +3753,56 @@ void StartMenu::run() {
     app->post(this,5000);
 }
 
+// Our two rules for the menu's lists (rules_patch.hpp: a row's value in a box, a device row's tick in a checkbox
+// row's place): the car's rules file with them is written to RAM and linked over the car's path (pathmgr_symlink,
+// as ln -sP; it lasts until the head unit restarts), before iDrive reads the rules: it does so after create()
+// (emulator 2026-12-21; not seen in a car yet). Only when the file is as expected and what was written reads back the
+// same; otherwise no link, and the lists draw with iDrive's plain list rule (columns, no box). A second create() in
+// one start reads ours through the link: nothing to do.
+const char* const kRulesFile="/opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg";
+const char* const kRulesOurs="/fs/ram3/nbt-aa-rules.pbg";
+unsigned char* wholeFile(const char* path,size_t* size) {
+    struct stat st;
+    const int fd=open(path,O_RDONLY);
+    if(fd<0)return 0;
+    unsigned char* d=0;
+    if(fstat(fd,&st)==0&&st.st_size>0&&st.st_size<(1<<20)&&(d=(unsigned char*)malloc((size_t)st.st_size))!=0){
+        size_t got=0;ssize_t n;
+        while(got<(size_t)st.st_size&&(n=read(fd,d+got,(size_t)st.st_size-got))>0)got+=(size_t)n;
+        if(got!=(size_t)st.st_size){free(d);d=0;}
+        else *size=got;
+    }
+    close(fd);
+    return d;
+}
+void rulesLink() {
+    size_t n=0,back=0;
+    unsigned char* in=wholeFile(kRulesFile,&n);
+    if(!in){plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
+    rulespatch::Buf out;rulespatch::bufInit(out);
+    const rulespatch::Result r=rulespatch::patch(in,n,out);
+    free(in);
+    if(r==rulespatch::kAlready)plog("rules: ours are there (linked before in this start)",(int)n);
+    else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
+    else{
+        const int fd=open(kRulesOurs,O_WRONLY|O_CREAT|O_TRUNC,0644);
+        const bool written=fd>=0&&write(fd,out.d,out.n)==(ssize_t)out.n;
+        if(fd>=0)close(fd);
+        unsigned char* again=written?wholeFile(kRulesOurs,&back):0;
+        rulespatch::Buf none;rulespatch::bufInit(none);
+        const bool same=again&&back==out.n&&!memcmp(again,out.d,back)&&rulespatch::patch(again,back,none)==rulespatch::kAlready;
+        rulespatch::bufFree(none);
+        free(again);
+        if(!same){unlink(kRulesOurs);plog("rules: ours could not be written to RAM, the lists stay plain; errno",errno);}
+        else if(pathmgr_symlink(kRulesOurs,kRulesFile)!=0)plog("rules: no link over the car's file, the lists stay plain; errno",errno);
+        else plog("rules: the car's file with our two rules linked over it, bytes",(int)out.n);
+    }
+    rulespatch::bufFree(out);
+}
+
 bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c) {
     if(created)return 0;
+    rulesLink();   // first: before iDrive reads its rules
     g_stopping=0;
     g_startTime=time(0);
     unlink(kHmiDown);
@@ -3640,14 +3828,14 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;
     entry.target.app=app;entry.target.e=&entry;entry.target.active=false;
     bmw::ActionDelegate onSettings={&entry,&Entry::settingsFocus};
-    bmw::ActionDelegate onAdvanced={&entry,&Entry::advancedFocus};
+    bmw::ActionDelegate onSystem={&entry,&Entry::systemFocus};
     bmw::ActionDelegate onReset={&entry,&Entry::resetFocus};
     app->addHandler(kSettingsState,kFocus,onSettings);
-    app->addHandler(kAdvancedState,kFocus,onAdvanced);
-    bmw::ActionDelegate onFeatures={&entry,&Entry::featuresFocus};
-    bmw::ActionDelegate onCompat={&entry,&Entry::compatFocus};
-    app->addHandler(kFeaturesState,kFocus,onFeatures);
-    app->addHandler(kCompatState,kFocus,onCompat);
+    app->addHandler(kSystemState,kFocus,onSystem);
+    for(int i=0;i<kPageCount;++i){
+        bmw::ActionDelegate onPage={&entry.pageSlots[i],&Entry::pageFocus};
+        app->addHandler(kPages[i].state,kFocus,onPage);
+    }
     app->addHandler(kResetState,kFocus,onReset);
     for(int i=0;i<kBoxCount;++i){
         bmw::ActionDelegate onBox={&entry.boxSlots[i],&Entry::boxAction};
@@ -3668,9 +3856,22 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
         for(int c=0;c<kChoiceCount;++c)
             for(int i=0;i<kChoices[c].n;++i,++k){
                 bmw::ActionDelegate onChoice={&entry.choiceSlots[k],&Entry::choiceAction};
-                app->addHandler(kChoices[c].firstAction+i,onChoice);
+                app->addHandler(settings::choiceAction(kChoices[c],i),onChoice);
             }
+        for(int c=0;c<kChoiceCount;++c){   // the rows with a value: their push, and their event's action
+            bmw::ActionDelegate onRow={&entry.rowSlots[c],&Entry::choiceRowAction};
+            bmw::ActionDelegate onOpened={&entry.rowSlots[c],&Entry::choiceRowOpened};
+            app->addHandler(kChoices[c].base+2,onRow);
+            app->addHandler(kChoices[c].base+5,onOpened);
+        }
     }
+    bmw::ActionDelegate onUsbList={&entry,&Entry::usbListAction},onForgetList={&entry,&Entry::forgetListAction},
+                        onForgetOk={&entry,&Entry::forgetOk},onBtList={&entry,&Entry::btListAction},onManageBt={&entry,&Entry::manageBtAction};
+    app->addHandler(kUsbListAction,onUsbList);
+    app->addHandler(kForgetListAction,onForgetList);
+    app->addHandler(kForgetOk,onForgetOk);
+    app->addHandler(kBtListAction,onBtList);
+    app->addHandler(kManageBtAction,onManageBt);
     bmw::ActionDelegate onRebootNo={&entry,&Entry::rebootNo};
     app->addHandler(kRebootNo,onRebootNo);
     bmw::ActionDelegate onGain={&entry,&Entry::gainAction};

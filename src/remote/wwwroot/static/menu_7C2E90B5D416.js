@@ -2,7 +2,7 @@
 // what a click does: menu.hpp. Only what neither knows needs something here.
 var menu_active = false, menu_xml, menu_values, menu_page, menu_drawn = "", menu_moving = false, menu_timer;
 const Menu_Root = "40";   // Settings
-const Menu_Ask = { "3201": "[[This ends the web server, and with it this page. It can be enabled again only in iDrive. Go on?]]",
+const Menu_Ask = { "3301": "[[This ends the web server, and with it this page. It can be enabled again only in iDrive. Go on?]]",
     "731": "[[All settings get their default values. That ends the web server too, and with it this page. Go on?]]" };
 
 const Menu_State = (id) => menu_xml.querySelector('hmiState[id="' + id + '"]');
@@ -11,13 +11,41 @@ const Menu_Rows = (state) => [...state.querySelector("components").children];
 const Menu_Value = (row) => menu_values.values[row.getAttribute("action")];
 
 function Menu_Text(row) {
-    const own = menu_values.texts[row.getAttribute("model")], text = own !== undefined ? own : row.getAttribute("text") || "", at = text.indexOf(": ");
-    if (row.tagName != "button" || at < 0 || own !== undefined) return text;
-    const target = Menu_Target(row.getAttribute("action")), rows = target ? Menu_Rows(target) : [];   // "Driver side: Automatic": what is chosen there
-    const chosen = rows.filter((r) => r.tagName == "radiobutton" && Menu_Value(r) == 1).map((r) => r.getAttribute("text"));
-    if (chosen.length) return text.slice(0, at + 2) + chosen[0];
-    if (!rows.some((r) => r.tagName == "checkbox")) return text;
-    return text.slice(0, at + 2) + (rows.filter((r) => r.tagName == "checkbox" && Menu_Value(r) == 1).map((r) => r.getAttribute("text").split(" ")[0]).join(", ") || "None");
+    const own = menu_values.texts[row.getAttribute("model")];
+    return own !== undefined ? own : row.getAttribute("text") || "";
+}
+// A list of the XML, its rows from menu.hpp: a row with its value at the right that opens a page ("opens"), or rows with a
+// tick each, whose click sends the list's action with the row
+function Menu_List(row) {
+    const list = (menu_values.lists || {})[row.getAttribute("id")], id = "menu" + row.getAttribute("id") + "_";
+    if (!list) return [];
+    return list.rows.map((r, i) => {
+        if (list.opens) {
+            const b = document.createElement("button"), value = document.createElement("span");
+            b.type = "button";
+            b.id = id + i;
+            b.className = "list-group-item list-group-item-action d-flex justify-content-between align-items-center";
+            value.className = "badge text-bg-secondary ms-auto me-2";
+            value.textContent = r[1];
+            b.append(r[0], value);
+            b.insertAdjacentHTML("beforeend", '<i class="fa-solid fa-chevron-right text-secondary"></i>');
+            b.addEventListener("click", () => Menu_Open(String(list.opens)));
+            return b;
+        }
+        const item = document.createElement("div"), box = document.createElement("div"), label = document.createElement("label"), input = document.createElement("input");
+        item.className = "list-group-item";
+        box.className = "form-check mb-0";
+        input.type = "checkbox";
+        input.id = label.htmlFor = id + i;
+        input.className = "form-check-input";
+        input.checked = r[0] == 1;
+        label.className = "form-check-label w-100";
+        label.textContent = r[1];
+        input.addEventListener("change", () => Menu_Send(list.action, i));
+        box.append(input, label);
+        item.append(box);
+        return item;
+    });
 }
 async function Menu_Send(action, value, live) {
     const error = document.getElementById("menuError");
@@ -36,6 +64,7 @@ async function Menu_Send(action, value, live) {
 function Menu_Row(row) {
     const kind = row.tagName, action = row.getAttribute("action"), value = Menu_Value(row), text = Menu_Text(row), id = "menu" + row.getAttribute("id");
     const hidden = [...row.querySelectorAll("property")].some((p) => p.getAttribute("id") == "3" && p.getAttribute("value") == "false");
+    if (kind == "list") return Menu_List(row);
     if (kind == "label") {
         if (!text || (hidden && menu_values.texts[row.getAttribute("model")] === undefined)) return null;
         const div = document.createElement("div");
@@ -111,7 +140,7 @@ function Menu_Draw() {
     const focus = document.activeElement && document.activeElement.id;
     document.getElementById("menuTitle").textContent = state.getAttribute("text");
     document.getElementById("menuBack").disabled = menu_page == Menu_Root;
-    document.getElementById("menuList").replaceChildren(...Menu_Rows(state).map(Menu_Row).filter((r) => r));
+    document.getElementById("menuList").replaceChildren(...Menu_Rows(state).flatMap(Menu_Row).filter((r) => r));
     if (focus && focus.startsWith("menu") && document.getElementById(focus)) document.getElementById(focus).focus();
 }
 function Menu_Open(id) { menu_page = id; Menu_Draw(); }

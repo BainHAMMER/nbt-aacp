@@ -4,13 +4,15 @@
 //
 // The page draws the menu out of the XML iDrive has it from (NbtAndroidAuto.xml in the slot): pages, texts, order. Which control
 // writes what is in src/idrive/settings.hpp, the plugin's own list. So a new page, row or setting is on the web page as soon as iDrive
-// has it. Only here: buttons that do something (kButtons). A control that nothing here knows is greyed.
+// has it. Only here: buttons that do something (kButtons). A control that nothing here knows is greyed ("Manage Bluetooth
+// devices": iDrive's own page). The XML's lists are filled here as the plugin fills them: a row with a value (settings.hpp
+// kChoices: it opens its selection page) and the devices of Connections (src/idrive/devices.hpp).
 #ifndef NBT_REMOTE_MENU_HPP
 #define NBT_REMOTE_MENU_HPP
 
 #include <time.h>
 #include <string>
-#include "../idrive/settings.hpp"
+#include "../idrive/devices.hpp"
 #include "web.hpp"
 
 namespace menu {
@@ -18,21 +20,46 @@ namespace menu {
 typedef std::string Str;
 struct Button { unsigned action; const char* does; };
 // by the XML's action: "back" is the page's own matter
-const Button kButtons[] = { { settings::kResetYes, "reset" }, { settings::kResetNo, "back" }, { settings::kRebootNo, "back" }, { 81, "reboot" }, { 1053, "slot" }, { 1055, "back" } };
+const Button kButtons[] = { { settings::kResetYes, "reset" }, { settings::kResetNo, "back" }, { settings::kRebootNo, "back" }, { 81, "reboot" }, { 1053, "slot" }, { 1055, "back" },
+                            { settings::kForgetOk, "forget" } };
 const unsigned kNotHere[] = { 3100 };   // components: Dead reckoning (live values and a reset of its own)
 
 inline Str item(const Str& all, unsigned key, const Str& value) { return (all.empty() ? "" : ",") + ("\"" + web::num((long long)key) + "\":" + value); }
 
+// a device list's rows: [ticked, text]
+inline Str deviceRows(unsigned list) {
+    Str rows;
+    char label[160];
+    if (list == settings::kBtList) {
+        devices::Bt b[devices::kMaxBt];
+        const int n = devices::btList(b, devices::kMaxBt);
+        for (int i = 0; i < n; ++i) { devices::btLabel(b, n, i, label, sizeof(label)); rows += Str(i ? "," : "") + "[" + (b[i].on ? "1" : "0") + "," + web::Json::quote(label) + "]"; }
+        return rows;
+    }
+    devices::Usb u[devices::kMaxUsb];
+    const int n = devices::usbList(u, devices::kMaxUsb);
+    for (int i = 0; i < n; ++i) {
+        devices::usbLabel(u[i], label, sizeof(label));
+        rows += Str(i ? "," : "") + "[" + ((list == settings::kForgetList ? u[i].forget : u[i].on) ? "1" : "0") + "," + web::Json::quote(label) + "]";
+    }
+    return rows;
+}
+
 // {"values":{action: 0 / 1 or a gauge's value}, "gauges":{action:[name, unit]}, "buttons":{action: what it does},
-//  "greyed":[components], "texts":{model: text}}; running: the slot in use or 0
+//  "greyed":[components], "texts":{model: text},
+//  "lists":{list component: {"opens": page, "rows":[[name, value]]} or {"action": its action, "rows":[[ticked, text] ...]}}};
+// running: the slot in use or 0
 inline Str json(char running) {
     using namespace settings;
-    Str values, gauges, buttons, grey, texts;
+    Str values, gauges, buttons, grey, texts, lists;
     for (int i = 0; i < kBoxCount; ++i) values += item(values, kBoxes[i].action, boxTicked(i) ? "1" : "0");
     for (int c = 0; c < kChoiceCount; ++c) {
         const int now = choiceGet(kChoices[c]);
-        for (int i = 0; i < kChoices[c].n; ++i) values += item(values, kChoices[c].firstAction + i, i == now ? "1" : "0");
+        for (int i = 0; i < kChoices[c].n; ++i) values += item(values, choiceAction(kChoices[c], i), i == now ? "1" : "0");
+        lists += item(lists, kChoices[c].base, "{\"opens\":" + web::num((long long)kChoices[c].page) + ",\"rows\":[[" + web::Json::quote(kChoices[c].name) + "," + web::Json::quote(kChoices[c].shown[now]) + "]]}");
     }
+    const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
+    for (int i = 0; i < 3; ++i) lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + deviceRows(deviceList[i][0]) + "]}");
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
     values += item(values, kDpiAction, web::num((long long)(kDpiMin + choiceGet(dpiChoice()) * kDpiStep)));
     gauges += item(gauges, kGainAction, "[" + web::Json::quote(kGain.name) + ",\" dB\"]");
@@ -48,7 +75,7 @@ inline Str json(char running) {
     texts += item(texts, kAboutButtonModel, web::Json::quote("Reboot and use slot " + name));
     texts += item(texts, kSlotAskModel, web::Json::quote("Reboot head unit and use slot " + name + "?"));
     if (loggingLines(line)) for (int i = 0; i < 4; ++i) texts += item(texts, kLogModel[i], web::Json::quote(line[i]));
-    return "{\"values\":{" + values + "},\"gauges\":{" + gauges + "},\"buttons\":{" + buttons + "},\"greyed\":[" + grey + "],\"texts\":{" + texts + "}}";
+    return "{\"values\":{" + values + "},\"gauges\":{" + gauges + "},\"buttons\":{" + buttons + "},\"greyed\":[" + grey + "],\"texts\":{" + texts + "},\"lists\":{" + lists + "}}";
 }
 
 // native_service's status: an Android Auto session is running
@@ -71,10 +98,15 @@ inline Did act(unsigned action, int value, bool live, char running) {
         boxSet(i, value != 0);
         return kBoxes[i].flag == kFlagWebServer ? kWebServer : kDone;
     }
-    for (int c = 0; c < kChoiceCount; ++c) if (action >= kChoices[c].firstAction && action < kChoices[c].firstAction + kChoices[c].n) {
-        choiceSet(kChoices[c], (int)(action - kChoices[c].firstAction));
+    for (int c = 0; c < kChoiceCount; ++c) if (action >= choiceAction(kChoices[c], 0) && action < choiceAction(kChoices[c], kChoices[c].n)) {
+        choiceSet(kChoices[c], (int)(action - choiceAction(kChoices[c], 0)));
         return kDone;
     }
+    // the device lists: value = the row
+    if (action == kUsbListAction) return devices::usbRowPush(value, false) ? kDone : kUnknown;
+    if (action == kForgetListAction) return devices::usbRowPush(value, true) ? kDone : kUnknown;
+    if (action == kBtListAction) return devices::btRowPush(value) ? kDone : kUnknown;
+    if (action == kForgetOk) { devices::usbForgetMarked(); return kDone; }
     if (action == kGainAction) {
         const int i = gaugeStep(value, kGainMin, kGainStep, kGain.n);
         if (live) writeGainLive(i);
@@ -91,6 +123,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
     }
     if (action == kResetYes) {
         const bool web = flagSet(kFlagWebServer);
+        devices::untickAll();
         if (resetAll() && androidSession()) ramFile(kReconnectFile, true);
         return web ? kWebServer : kDone;
     }

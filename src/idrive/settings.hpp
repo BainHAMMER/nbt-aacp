@@ -65,126 +65,138 @@ static inline void slotVersion(char slot,char* out,size_t size) {
     out[n>0?n:0]=0;
     for(char* c=out;*c;++c)if(*c=='\n'||*c=='\r'){*c=0;break;}
 }
-enum Flag { kFlagGate, kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
+enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag30, kFlagFps, kFlagNoVolume,
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
-            kFlagNavPhone, kFlagBmwFav8, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
-            kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagWaze, kFlagF15Hud, kFlagHudLanes, kFlagStreetName,
-            kFlag500mA, kFlagMini, kFlagHud6wb, kFlagCarGps, kFlagWifiOff, kFlagOnboardOn, kFlagWifiAa,
-            kFlagWebServer, kFlagHud3d, kFlags };
-const char* const kFlagFile[kFlags]={"gate-on","split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
+            kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
+            kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
+            kFlagWifiAa, kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlags };
+const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
-                                     "tel-to-carplay","favourites-first","nav-to-phone","bmw-to-fav8","resume-off",
+                                     "tel-to-carplay","favourites-first","nav-to-phone","resume-off",
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
-                                     "prompts-mute","cluster-nav-off","decoder.screennav","cluster-f15-hud",
-                                     "hud-lanes","nav-street-name","carplay.500ma",
-                                     "mini-screen","hud.on","car-gps-on","wifi.off","wifi-onboard.on","wifi-aa",
-                                     "web-server","hud-modern-3d"};
-// the files "Reset values" removes besides kFlagFile (older settings; maintain-bt-off: Maintain Bluetooth until
-// 2026-12-03, when it was on by default; call-to-carplay: "CALL to CarPlay when BT off" until 2026-12-03;
-// decoder.panelpage2: the overlay's "Vehicle" page kept by the cluster's overlay menu, nbt_knob;
-// carplay.480: legacy 480p option before in-place hardware decoder reconfiguration made 480p CarPlay the default;
-// wifi-onboard.off: the own Wi-Fi module's switch on 2026-12-17, while it was on by default)
+                                     "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
+                                     "mini-screen","car-gps-on","wifi-aa","web-server","push-long-home",
+                                     "decoder.panelpage2"};
+// the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
+// 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
+// automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
+// hud-top-mode, nav-street-name and decoder.screennav.
 const char* const kOldFlags[]={"anamorph","center800","classic","decoder.hw","start-at-boot.off","nav-off","maintain-bt-off",
-                               "call-to-carplay","decoder.panelpage2","carplay.480","audio-resample","wifi-onboard.off"};
+                               "call-to-carplay","carplay.480","audio-resample","wifi-onboard.off",
+                               "gate-on","wifi.off","wifi-onboard.on","bmw-to-fav8","hud-lanes","hud.on","hud-modern-3d",
+                               "hud-top-mode","nav-street-name","decoder.screennav"};
 static inline void pkgPath(const char* name,char* out,size_t size) { snprintf(out,size,"%s%s%s",g_top,kPkgDir,name); }
+// a flag is its file; two of them say it in the file: decoder.panelsize "full" (the large overlay), decoder.speedlimit
+// "both" (the sign in the cluster and the HUD; any content counts as on, as its readers take it)
 static inline bool flagSet(Flag f) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
     if(f!=kFlagLarge)return access(path,F_OK)==0;
-    char b[16]={0};const int fd=open(path,O_RDONLY);   // decoder.panelsize: "full" = large
+    char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return false;
     const int n=read(fd,b,sizeof(b)-1);close(fd);
     return n>=4&&!strncmp(b,"full",4);
 }
 static inline void flagWrite(Flag f,bool on) {
     char path[128];pkgPath(kFlagFile[f],path,sizeof(path));
-    if(!on){
-        unlink(path);
-        if(f==kFlagOnboardOn){char a[128];pkgPath("wifi.ap",a,sizeof(a));unlink(a);}   // a wired iPhone is not offered it any more
-        return;
-    }
+    if(!on){unlink(path);return;}
     const int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);
     if(fd<0)return;
-    if(f==kFlagLarge)write(fd,"full\n",5);
+    if(f==kFlagLarge&&write(fd,"full\n",5)!=5){}
+    if(f==kFlagSpeed&&write(fd,"both\n",5)!=5){}
     close(fd);
-    if(f==kFlagSplit||f==kFlagWifiOff){char a[128];pkgPath(f==kFlagSplit?"anamorph":"wifi.ap",a,sizeof(a));unlink(a);}
+    if(f==kFlagSplit){char a[128];pkgPath("anamorph",a,sizeof(a));unlink(a);}
 }
-// a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent)
+// a checkbox: its action, raBoolModel, flag, and whether ticked means the flag is there (else: absent). "Mute audio
+// when announcing navigation" is on two pages (Sound, Navigation): two components, one action and one model.
 struct Box { unsigned action,model; Flag flag; bool tickedWhenSet; };
-const Box kBoxes[]={{702,790,kFlagGate,false},{711,792,kFlagSplit,false},{712,793,kFlagBackOff,false},
-                    {713,794,kFlagPanelAuto,true},{714,795,kFlagLarge,true},{721,796,kFlagSw,true},
-                    {722,797,kFlag30,true},{723,798,kFlagFps,true},
+const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797,kFlag30,true},{723,798,kFlagFps,true},
                     {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
-                    {736,788,kFlagRounded,true},{737,780,kFlagBtOn,true},{738,781,kFlagTelCp,true},
-                    {739,782,kFlagFavFirst,true},{740,783,kFlagNavPhone,true},{741,784,kFlagBmwFav8,true},
+                    {736,788,kFlagRounded,true},{738,781,kFlagTelCp,true},
+                    {739,782,kFlagFavFirst,true},{740,783,kFlagNavPhone,true},
                     {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{996,997,kFlagMediaPhone,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
-                    {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},{1134,1135,kFlagWaze,true},
-                    {2001,2002,kFlagF15Hud,true},{2004,2005,kFlagHudLanes,true},
-                    {2007,2008,kFlagStreetName,true},
-                    {2601,2602,kFlag500mA,true},{2701,2702,kFlagMini,true},
-                    {2013,2014,kFlagHud6wb,true},{3001,3002,kFlagCarGps,true},
-                    {3201,3202,kFlagWifiOff,false},{3204,3205,kFlagOnboardOn,true},{3207,3208,kFlagWifiAa,true},
-                    {3301,3302,kFlagWebServer,true},{3401,3402,kFlagHud3d,true}};
+                    {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
+                    {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},{3207,3208,kFlagWifiAa,true},
+                    {3301,3302,kFlagWebServer,true},{4401,4402,kFlagPushHome,true},{4404,4405,kFlagSpeed,true},
+                    {4407,4408,kFlagAltOverlay,true}};
 const int kBoxCount=sizeof(kBoxes)/sizeof(kBoxes[0]);
-// checkboxes greyed out while another flag is there (set) or not (!set): "Steering wheel button shows Favourites first"
-// while Bluetooth is kept (the CarPlay-only call mode only), the Waze arrows and the arrows' options while the cluster /
-// HUD arrows are off, the speed limit row also while the Waze arrows are (Waze's only, owner 2026-12-15), the two
-// wireless options while wireless is off
+// rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the
+// telephone is always kept (the CarPlay-only call mode only), "Show speed limit" while the directions are off, Dead
+// reckoning without the car's GPS
 struct Greyed { unsigned checkbox; Flag flag; bool set; };
-const Greyed kGreyed[]={{845,kFlagBtOn,true},{1133,kFlagNavOff,true},{2000,kFlagNavOff,true},{2003,kFlagNavOff,true},
-                        {2006,kFlagNavOff,true},{2009,kFlagNavOff,true},{2009,kFlagWaze,false},{2012,kFlagNavOff,true},
-                        {3100,kFlagCarGps,false},{3203,kFlagWifiOff,true},{3206,kFlagWifiOff,true},
-                        {3400,kFlagNavOff,true},{3403,kFlagNavOff,true}};
+const Greyed kGreyed[]={{845,kFlagBtOn,true},{4403,kFlagNavOff,true},{3100,kFlagCarGps,false}};
 const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
-// The selection pages (user 2026-12-06): a row in Advanced, its text by the choice ("Driver side: Automatic"), opens a
-// page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox class underneath, so the plugin
-// keeps exactly one ticked and ticks the chosen one again if a click unticked it). A pick writes the package file (none
-// for the default), sets the row's text and goes back to Advanced (BACK, as after Reset). Option i: action
-// firstAction+i, its raBoolModel firstModel+i, the row's text firstText+i.
-struct Choice { const char* file; const char* name; int n, def; unsigned firstAction, firstModel, rowModel, firstText;
-                const char* const* values; };
-const char* const kOpenValues[]={"never","startup","always"};                       // nbt_knob (openMode)
+// The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout:
+// [Full screen]"); its push opens a page of radiobuttons (iDrive's one-of-many look: a checkmark, no box; the checkbox
+// class underneath, so the plugin keeps exactly one ticked and ticks the chosen one again if a click unticked it),
+// each with what it does under it in grey. A pick writes the package file (none for the default) and goes back, unless
+// the page has more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1,
+// its raAction base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5);
+// option i: raAction base + 10 + i, raBoolModel base + 14 + i. name and shown: the row's two texts (English, as free
+// text; the left one has room for about 22 characters, the box for about 13: emulator 2026-12-21).
+struct Choice { const char* file; const char* name; int n, def; unsigned base, page; bool stays;
+                const char* const* values; const char* const* shown; };
+const char* const kOpenValues[]={"never","startup","always"};      // nbt_knob (openMode)
+const char* const kOpenShown[]={"Never","Only at startup","Always"};
 const char* const kGainValues[]={"-24","-21","-18","-15","-12","-9","-6","-3","0","3","6","9","12","15","18","21","24"}; // dB
-const char* const kSideValues[]={"auto","left","right"};                            // native_service (drive_side)
-const char* const kSchemeValues[]={"auto","day","night"};                           // patch 57: night mode
-const char* const kOverlayValues[]={"right","left"};                                // nbt_decoder: the trip box
-const char* const kAudioSourceValues[]={"f3","f6"};                                 // native_service (audio_source_f6)
-const char* const kSpeedValues[]={"off","both","cluster","hud"};                    // nbt_cluster: where the speed sign shows
-const char* const kHudTopValues[]={"street","eta-dist","eta-time","off"};           // nbt_cluster: HUD top line
-const char* const kVolumeValues[]={"bmw","compact","off"};                          // nbt_decoder: the volume popup
-const Choice kChoices[]={{"open-on-connect","Open when connected",3,1,917,920,912,81,kOpenValues},
-                         {"drive-side","Driver side",3,0,968,971,963,93,kSideValues},
-                         {"color-scheme","Color scheme",3,0,981,984,976,96,kSchemeValues},
-                         {"decoder.altoverlay","Trip / Vehicle overlay",2,0,1018,1020,1013,140,kOverlayValues},
-                         {"audio-source","Audio source",2,0,1126,1128,1120,192,kAudioSourceValues},
-                         {"decoder.speedlimit","Phone map speed limit",4,0,2022,2026,2011,198,kSpeedValues},
-                         {"hud-top-mode","HUD top line",4,0,3413,3417,3405,207,kHudTopValues},
-                         {"decoder.volpill","Volume display",3,0,3505,3508,3502,212,kVolumeValues}};
+const char* const kSideValues[]={"auto","left","right"};           // native_service (drive_side)
+const char* const kSideShown[]={"Automatic","Left-hand","Right-hand"};
+const char* const kSchemeValues[]={"auto","day","night"};          // patch 57: night mode
+const char* const kSchemeShown[]={"Automatic","Always Light","Always Dark"};
+const char* const kAudioSourceValues[]={"f3","f6"};                // native_service (audio_source_f6)
+const char* const kAudioSourceShown[]={"Automatic","Legacy"};
+const char* const kVolumeValues[]={"bmw","compact","off"};         // nbt_decoder: the volume popup
+const char* const kVolumeShown[]={"Regular","Compact","Disabled"};
+const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
+const char* const kLayoutShown[]={"Full screen","Split screen","MINI"};
+const char* const kBtValues[]={"auto","always"};                   // boot.sh (maintain-bt-on)
+const char* const kBtShown[]={"Automatic","Always"};
+const char* const kOverlayValues[]={"trip","vehicle","all","none"}; // nbt_decoder's box, as nbt_knob's overlaySet()
+const char* const kOverlayShown[]={"Trip","Vehicle","All","None"};
+const char* const kBmwValues[]={"back","menu","fav8","none"};      // nbt_knob: the car's icon in CarPlay / Android Auto
+const char* const kBmwShown[]={"Send BACK","Send MENU","Shortcut 8","Do nothing"};
+const Choice kChoices[]={{"open-on-connect","Bring session to front:",3,1,4000,46,false,kOpenValues,kOpenShown},
+                         {"drive-side","Driver side:",3,0,4020,48,false,kSideValues,kSideShown},
+                         {"color-scheme","Appearance:",3,0,4040,49,false,kSchemeValues,kSchemeShown},
+                         {"audio-source","Playback method:",2,0,4060,57,false,kAudioSourceValues,kAudioSourceShown},
+                         {"decoder.volpill","Show volume changes:",3,0,4080,64,false,kVolumeValues,kVolumeShown},
+                         {"mini-screen","Layout:",3,0,4100,69,false,kLayoutValues,kLayoutShown},
+                         {"maintain-bt-on","Keep phone connected:",2,0,4120,72,false,kBtValues,kBtShown},
+                         {"panel-at-start","Overlay:",4,3,4140,74,true,kOverlayValues,kOverlayShown},
+                         {"bmw-app","BMW app should:",4,0,4160,76,false,kBmwValues,kBmwShown}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-const int kChoiceSlots=3+3+3+2+2+4+4+3;
-// "Volume display" (2026-12-19, in place of the checkbox "Show volume changes in CarPlay / Android Auto", action 724):
-// BMW (the stock popup, no file), Compact (decoder.volpill: PR 148's top pill) or Off (decoder.novolume), page 64.
-// Two files, not one with the value: nbt_decoder reads each (every second), and an install that had the checkbox
-// unticked (decoder.novolume) shows Off. choiceGet / choiceSet keep exactly one of them (or none).
-const int kVolumeChoice=7;   // its index in kChoices
-const int kSpeedChoice=5;   // its index in kChoices
-// "Audio source" (Advanced, 2026-12-13; page 57): F3 (iDrive's Online Entertainment 1, input_multich_0, the default)
-// or F6 (Online Entertainment 2, input_stereo_1, as until 2026-12-06), so a car without sound on F3 can try F6.
-// native_service reads the package file audio-source once at its start (so: * after a reboot). With F6 this plugin
-// still takes over Multimedia's Online Entertainment row and registers OE_2 (F6) with CHmiBestStateService so PDC
-// return, MEDIA, and the Multimedia checkmark behave identically to F3.
-const int kAudioSourceChoice=4;   // its index in kChoices
-// "Audio gain" (Advanced, user 2026-12-08): a gauge (component 930) in place of the row and its selection page 47.
+const int kChoiceSlots=3+3+3+2+3+3+2+4+4;
+static inline unsigned choiceAction(const Choice& c,int i) { return c.base+10+(unsigned)i; }
+static inline unsigned choiceModel(const Choice& c,int i) { return c.base+14+(unsigned)i; }
+// Four of them are not one file with the value (choiceGet / choiceSet keep each consistent):
+//   "Playback method" (kAudioSourceChoice): the main audio source the phone's sound plays as, F3 (iDrive's Online
+//     Entertainment 1, input_multich_0, the default: Automatic) or F6 (Online Entertainment 2, input_stereo_1, as
+//     until 2026-12-06: Legacy), for a car without sound on F3. native_service reads audio-source once at its start
+//     (so: after a reboot). With F6 this plugin still takes over Multimedia's Online Entertainment row.
+//   "Show volume changes" (kVolumeChoice): Regular (BMW's popup, no file), Compact (decoder.volpill: PR 148's top
+//     pill) or Disabled (decoder.novolume); nbt_decoder reads each file every second.
+//   "Layout" (kLayoutChoice): Full screen (no file), Split screen (split800: the 800x480 picture at the left, iDrive's
+//     own on the right) or MINI (mini-screen: 1200x480 in the middle), as boot.sh, nbt_carplay, native_service and
+//     nbt_decoder read them; MINI wins when both are there. From the next connection (native_service's
+//     layout_session).
+//   "Keep telephone connected over Bluetooth" (kBtChoice): Always is maintain-bt-on, Automatic none (the CarPlay-only
+//     call mode; an Android Auto session keeps the telephone anyway); boot.sh at the next boot.
+//   "Overlay" (kOverlayChoice): nbt_decoder's trip / vehicle box, with the files nbt_knob's overlaySet() keeps for the
+//     cluster's overlay menu: None = no panel-at-start; All = decoder.panelsize "full"; Vehicle = decoder.panelpage2
+//     (the small box on its second page); Trip = neither. The session that runs follows at once
+//     (/fs/ram3/nbt-aa-panel-off, nbt-aa-panel-page2).
+const int kAudioSourceChoice=3, kVolumeChoice=4, kLayoutChoice=5, kBtChoice=6, kOverlayChoice=7;   // indexes in kChoices
+// "Audio gain" (Sound, user 2026-12-08): a gauge (component 930).
 // Its raGaugeModel 933 holds the level in dB (-24 .. +24, increment 3, as the XML says); its changeAction 1111 fires
 // on every rotary step so the plugin writes kGainLive in RAM (polled every 50 ms by cp_audio / aa_media_out) and
 // updates text model 932 ("Audio gain: +3 dB", texts 175 .. 191) in real time; raAction 931 commits audio-gain on
 // flash (none for 0 dB) and removes kGainLive. As a Choice for choiceGet / choiceSet, without actions or option models.
-const Choice kGain={"audio-gain","Audio gain",17,8,0,0,932,175,kGainValues};
-const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933;
+const Choice kGain={"audio-gain","Audio gain",17,8,0,0,false,kGainValues,0};
+const unsigned kGainAction=931, kGainChangeAction=1111, kGainModel=933, kGainTextModel=932, kGainText=175;
 const int kGainMin=-24, kGainStep=3;
 const char* const kGainLive="/fs/ram3/nbt-aa-gain";
-// "Android Auto DPI" (Advanced, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
+// "Android Auto DPI" (Developer Options, user 2026-12-08; named so it is clear what it does): a gauge (component 1104) as
 // Audio gain's, for Android Auto's DPI (the size of the phone's interface). Android Auto only (user 2026-12-08):
 // CarPlay takes no DPI, only the screen's physical size, and ChairPlay found on iOS 18.6 that 100 or 400 mm wide draw
 // the same picture. raGaugeModel 1107: 100 .. 200 DPI, increment 10; raAction 1105; text model 1106 ("Android Auto DPI: 150", texts 164 .. 174). The package file
@@ -194,8 +206,8 @@ const char* const kGainLive="/fs/ram3/nbt-aa-gain";
 // session asks native_service to connect it again (kReconnectFile, user 2026-12-08: right away): ByeBye, a USB reset of
 // the phone, a new session with the new DPI (a few seconds without picture and sound).
 const char* const kDpiValues[]={"100","110","120","130","140","150","160","170","180","190","200"};
-const Choice kDpi={"interface-dpi","Android Auto DPI",11,5,0,0,1106,164,kDpiValues};   // def: dpiChoice()
-const unsigned kDpiAction=1105, kDpiModel=1107;
+const Choice kDpi={"interface-dpi","Android Auto DPI",11,5,0,0,false,kDpiValues,0};   // def: dpiChoice()
+const unsigned kDpiAction=1105, kDpiModel=1107, kDpiTextModel=1106, kDpiText=164;
 const int kDpiMin=100, kDpiStep=10;
 const char* const kDpiBoot="/fs/ram3/nbt-aa-dpi-boot";
 const char* const kReconnectFile="/fs/ram3/nbt-aa-reconnect";   // native_service: end the session, connect again
@@ -220,15 +232,37 @@ static inline Choice dpiChoice() {
 static inline int choiceGet(const Choice& c) {
     char path[128];pkgPath(c.file,path,sizeof(path));
     if(&c==&kChoices[kVolumeChoice])return flagSet(kFlagNoVolume)?2:access(path,F_OK)==0?1:0;
+    if(&c==&kChoices[kLayoutChoice])return flagSet(kFlagMini)?2:flagSet(kFlagSplit)?1:0;
+    if(&c==&kChoices[kBtChoice])return flagSet(kFlagBtOn)?1:0;
+    if(&c==&kChoices[kOverlayChoice])return !flagSet(kFlagPanelAuto)?3:flagSet(kFlagLarge)?2:flagSet(kFlagPanelPage2)?1:0;
     char b[16]={0};const int fd=open(path,O_RDONLY);
     if(fd<0)return c.def;
-    read(fd,b,sizeof(b)-1);close(fd);
+    if(read(fd,b,sizeof(b)-1)<0)b[0]=0;
+    close(fd);
     for(int i=0;i<c.n;++i){const size_t l=strlen(c.values[i]);if(!strncmp(b,c.values[i],l)&&(b[l]=='\n'||b[l]==0||b[l]=='\r'))return i;}
-    return &c==&kChoices[kSpeedChoice]?1:c.def;   // the speed limit's file is on (nbt_decoder): empty (the old checkbox) = both
+    return c.def;
 }
 static inline void choiceSet(const Choice& c,int i) {
     char path[128];pkgPath(c.file,path,sizeof(path));
-    if(&c==&kChoices[kVolumeChoice]){   // Off: decoder.novolume alone; Compact: decoder.volpill alone; BMW: neither
+    if(&c==&kChoices[kLayoutChoice]){   // (flagWrite drops the old anamorph file with split800)
+        flagWrite(kFlagSplit,i==1);
+        flagWrite(kFlagMini,i==2);
+        return;
+    }
+    if(&c==&kChoices[kBtChoice]){flagWrite(kFlagBtOn,i==1);return;}
+    if(&c==&kChoices[kOverlayChoice]){
+        if(i==3){ramFile("/fs/ram3/nbt-aa-panel-off",true);flagWrite(kFlagPanelAuto,false);return;}
+        if(i==2)flagWrite(kFlagLarge,true);
+        else{
+            flagWrite(kFlagLarge,false);
+            ramFile("/fs/ram3/nbt-aa-panel-page2",i==1);
+            flagWrite(kFlagPanelPage2,i==1);
+        }
+        flagWrite(kFlagPanelAuto,true);
+        ramFile("/fs/ram3/nbt-aa-panel-off",false);
+        return;
+    }
+    if(&c==&kChoices[kVolumeChoice]){
         flagWrite(kFlagNoVolume,i==2);
         if(i!=1){unlink(path);return;}
     }
@@ -269,16 +303,16 @@ static inline void logCount(const char* dir,int* sessions,long long* bytes) {
 }
 const char* const kLogActive="/fs/ram3/nbt-aa-logging";
 const unsigned kListenAction=703, kListenModel=791, kResetYes=731, kResetNo=732, kRebootNo=734;
+// the device lists of Connections (devices.hpp): their components, raListModels and raActions (a push carries the row);
+// "Manage USB devices": its OK; "Manage Bluetooth devices": the button's action and the focus events that open
+// iDrive's own Bluetooth page, used in turn (iDrive refuses a focus event from its 11th use on)
+const unsigned kUsbList=4420, kUsbListModel=4421, kUsbListAction=4422;
+const unsigned kForgetList=4425, kForgetListModel=4426, kForgetListAction=4427, kForgetOk=4429;
+const unsigned kBtList=4430, kBtListModel=4431, kBtListAction=4432;
+const unsigned kManageBtAction=4434, kManageBtEvent=4440, kManageBtEvents=10;
 // --- what a control does, for both
 static inline bool boxTicked(int i) { return flagSet(kBoxes[i].flag)==kBoxes[i].tickedWhenSet; }
-static inline void boxSet(int i,bool ticked) {
-    const Box& b=kBoxes[i];
-    flagWrite(b.flag,ticked==b.tickedWhenSet);
-    if(b.flag==kFlagPanelAuto){   // "Show info overlay": the start of every session and the one running now
-        if(ticked)ramFile("/fs/ram3/nbt-aa-panel-page2",false);
-        ramFile("/fs/ram3/nbt-aa-panel-off",!ticked);
-    }
-}
+static inline void boxSet(int i,bool ticked) { flagWrite(kBoxes[i].flag,ticked==kBoxes[i].tickedWhenSet); }
 static inline bool greyed(unsigned checkbox) {   // when any of its rows says so
     for(int j=0;j<kGreyedCount;++j)if(kGreyed[j].checkbox==checkbox&&flagSet(kGreyed[j].flag)==kGreyed[j].set)return true;
     return false;
