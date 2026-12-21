@@ -105,7 +105,7 @@ bool pb_varint(const uint8_t*& p, const uint8_t* e, unsigned long long& v)
     return false;
 }
 
-} // namespace, for pb_field: aa_bt.c reads with it too (aa_video_capture.h)
+} // namespace, for pb_field (aa_video_capture.h)
 
 // First occurrence of field num in a message: varint -> *v, length-delimited -> *d / *n.
 // Returns the wire type (0 or 2) or -1 if the field is missing or the message is malformed.

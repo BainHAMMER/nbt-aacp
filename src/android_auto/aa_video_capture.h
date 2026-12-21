@@ -4,7 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* the protobuf reader of aa_video_capture.cpp, also for aa_bt.c (wireless Android Auto's RFCOMM messages) */
+/* the protobuf reader of aa_video_capture.cpp */
 int pb_field(const unsigned char* p, size_t len, unsigned num, unsigned long long* v, const unsigned char** d,
              size_t* n);
 /* One reader and one writer run concurrently. Transfer must bound its waits

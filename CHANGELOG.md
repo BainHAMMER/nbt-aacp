@@ -13,8 +13,12 @@ working in a car, **host** = tested on a PC only, **simulated** = drawn by the c
 photos of an F10's 6WB and HUD; neither was driven. Everything marked "off by default" changes nothing until it is
 switched on.
 
-**Wireless CarPlay without a bridge board** ([docs](docs/WIRELESS-LOCAL-WIFI.md); the head unit must be coded `BTAS_IAP`)
+**Wireless CarPlay without a bridge board** ([docs](docs/WIRELESS-LOCAL-WIFI.md))
 
+- The head unit need not be coded `BTAS_IAP` any more: the iPhone's iAP channel over the car's Bluetooth is opened by our
+  own `nbt_btlink`. A coded car works as before: host.
+- Wireless Android Auto and CarPlay side by side: the phone that comes decides, no switch
+  ([docs](docs/WIRELESS-ANDROID-AUTO.md)): host.
 - With a USB Wi-Fi stick in the car's USB port. TP-Link Archer T2U (RTL8821AU): car. Archer T3U and Mercusys MA30N
   (RTL8812BU, 5 GHz, 40 MHz, two streams): car on an F11; on other cars the stick's chip switched itself off until
   the bit-order fix (dcd766a7), not driven there since.
@@ -22,8 +26,8 @@ switched on.
   default, and it needs the car's Wi-Fi antenna** (without it the signal is too weak, measured on two cars): tick
   Settings > Features > "Wireless: use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
   is on USB.
-- Settings > Features > "Wireless CarPlay / Android Auto", "Wireless: use the head unit's own Wi-Fi" and
-  "Wireless: Android Auto instead of CarPlay": the three switches without SSH: host.
+- Settings > Features > "Wireless CarPlay / Android Auto" and "Wireless: use the head unit's own Wi-Fi": the switches
+  without SSH: host.
 - Wireless Android Auto over the stick: car on an F11.
 - The network's name is `BMW ` and the last 5 characters of the VIN, the same as the car's Bluetooth name (`ssid` in
   `wifi.conf` sets another): host.

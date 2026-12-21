@@ -43,10 +43,14 @@ and prints the others.
 | native_service (Android Auto, old hardware video path) | `NmeCmdLine` by name: our copy of BMW's player started by decode_runner; the stock player does not run `NmeCmdLine` (it goes through mme / io-media-cinemo), but `slay` by name would also end one of BMW's if it ran |
 | decode_runner | its own child |
 | restart.sh, installer uninstall | `native_service`; boot.sh and uninstall `nbt_cluster` (ours) |
-| boot.sh | `nbt_wifi`, `nbt_iapgate` (ours, by name: those a killed native_service left), and with a stale `service.lock` also the service's other programs (ours) |
+| boot.sh | `nbt_wifi`, `nbt_iapgate`, `nbt_btlink` (ours, by name: those a killed native_service left), and with a stale `service.lock` also the service's other programs (ours) |
 | **nbt_carplay** (`cp_usb.c`, `end_ipod_handlers`) | **the car's own iPod handler of the connected iPhone**: processes whose command line has `-dipod` and the iPhone's `busno=` / `devno=`, SIGTERM, SIGKILL after 3 s; only when the iPhone was plugged in before and those handlers hold its USB interfaces, so CarPlay can use them. The one stock process our code stops |
 
 Never: natp, io-nme, HmiMain3D, WalServer or any other stock process (docs/DEVELOPMENT.md, safety rules).
+
+**nbt_btlink** (the same mode) registers two services with the car's Bluetooth stack (memory only, taken back when it
+ends; the car's own registrations are not touched) and opens links to phones ticked for wireless only. It never closes the
+stack (`BSS_GAP_Close`).
 
 **nbt_iapgate** (local wireless mode, docs/WIRELESS-LOCAL-WIFI.md) stops no process but **refuses stock processes the
 iPhone's Bluetooth iAP channel**: registered in front of `/dev/IAP1` (process manager, memory only), it answers an open

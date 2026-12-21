@@ -1,4 +1,4 @@
-/* oneplus_native host test: wireless Android Auto's Bluetooth trigger (aa_bt.c).
+/* nbt_btlink host test: the phones' Bluetooth side of wireless Android Auto and CarPlay (aa_bt.c).
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  *
  *   gcc -std=gnu99 -Wall -Wextra src/android_auto/test_aa_bt_host.c -lpthread -o test_aa_bt
@@ -10,6 +10,10 @@
  * (native_service kills the program 5 s after its SIGTERM, nbt_native_service.c end()) and the UUID's deregister must
  * have gone out. Stopped once registered, and once while the register's answer is still awaited.
  * And whose phone gets the service: only one ticked for wireless (aa_bt_allowed; its tick files in /tmp/nbt-tests).
+ * Then whole runs (addresses made up): a ticked Android phone asks while nbt_carplay waits, and while no program does;
+ * the ticked and connected iPhone, and only that phone, is asked for its iAP, in the address form of the device list;
+ * the same without a usable list; a car with BTAS_IAP coded (the UUID is there already): never asked. How WICOME writes
+ * a device list is assumed here, not seen.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -23,45 +27,73 @@
 #include <unistd.h>
 
 #define AA_BT_TICK_DIR "/tmp/nbt-tests/aa-bt"
+#define NBT_BT_WAIT "/tmp/nbt-tests/aa-bt-wait"
+#define AA_BT_PHONE_FILE "/tmp/nbt-tests/aa-bt-phone"
+#define IAP_DEV_PATH "/tmp/nbt-tests/aa-bt-IAP1"
 static int fake_open(const char* path, int flags, ...);
 #define open fake_open
 #include "aa_bt.c"
 #undef open
 
-/* aa_video_capture.cpp's protobuf reader: only the RFCOMM worker reads with it, and no phone connects here */
-int pb_field(const unsigned char* p, size_t len, unsigned num, unsigned long long* v, const unsigned char** d,
-             size_t* n)
-{
-    (void)p, (void)len, (void)num, (void)v, (void)d, (void)n;
-    return -1;
-}
-
 static int g_quiet_register;                   /* the UUID register gets no answer */
 static volatile int g_got_register, g_got_dereg;
 static pthread_t g_wicome;
 
+static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
+static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
+static char g_iap_call_text[256], g_aa_call_text[256];
+static const char LIST[] = "BSS_GAP_DeviceListGet error=BSS_GAP_ERROR_NONE name_list={'A phone, mine','Other','Third'} "
+    "address_list={'02:1A:2B:3C:4D:5E','02:1A:2B:3C:4D:5F','02:1A:2B:3C:4D:60'} class_of_device_list={1,2,3} "
+    "connection_list={BSS_GAP_CONNECTION_IN_RANGE,BSS_GAP_CONNECTION_SERVICE_CONNECTED,"
+    "BSS_GAP_CONNECTION_SERVICE_CONNECTED} ;";
+
 static void* wicome(void* arg)
 {
     const int fd = (int)(long)arg;
-    char m[512];
+    char m[1024], a[1024];
     ssize_t r;
+    g_wicome_fd = fd;
     while ((r = read(fd, m, sizeof(m) - 1)) > 0) {
-        const char* answer = NULL;
+        const char* what = NULL;
+        const char* c;
         m[r] = '\0';
+        a[0] = '\0';
+        c = strstr(m, AA_BT_CLIENT ":");
         if (strstr(m, "CTRL REGS"))
-            answer = "CTRL CNFG " AA_BT_CLIENT " ;";
+            strcpy(a, "CTRL CNFG " AA_BT_CLIENT " ;");
         else if (strstr(m, "BSS_GAP_RegisterEvents"))
-            answer = "RESP " AA_BT_CLIENT ":1 BSS_GAP_RegisterEvents BSS_GAP_ERROR_NONE ;";
+            what = "BSS_GAP_RegisterEvents BSS_GAP_ERROR_NONE ;";
         else if (strstr(m, "BSS_GAP_SppUuidRegister")) {
             g_got_register = 1;
-            answer = g_quiet_register ? NULL : "RESP " AA_BT_CLIENT ":2 BSS_GAP_SppUuidRegister BSS_GAP_ERROR_NONE ;";
+            what = g_quiet_register ? NULL
+                   : g_coded && strstr(m, "deafdecacafe") ? "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_DEFAULT ;"
+                                                          : "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_NONE ;";
         } else if (strstr(m, "BSS_GAP_SupportedServicesGet"))
-            answer = "RESP " AA_BT_CLIENT ":0 BSS_GAP_SupportedServicesGet BSS_GAP_ERROR_NONE ;";
-        else if (strstr(m, "BSS_GAP_SppUuidDeregister"))
-            g_got_dereg = 1;   /* never answered */
-        if (answer && write(fd, answer, strlen(answer)) < 0)
+            what = "BSS_GAP_SupportedServicesGet BSS_GAP_ERROR_NONE ;";
+        else if (strstr(m, "BSS_GAP_SppUuidDeregister")) {
+            if (g_stop)
+                g_got_dereg = 1;   /* never answered */
+            else
+                what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_DEFAULT ;";
+        } else if (strstr(m, "BSS_GAP_DeviceListGet")) {
+            ++g_lists;
+            what = g_bad_list ? "BSS_GAP_DeviceListGet error=BSS_GAP_ERROR_NONE devices=3 ;" : LIST;
+        } else if (strstr(m, "BSS_USPP_Connect") && strstr(m, "'IAP1'")) {
+            snprintf(g_iap_call_text, sizeof(g_iap_call_text), "%.250s", m);
+            ++g_iap_asked;
+            what = "BSS_USPP_Connect error=BSS_USPP_ERROR_DEFAULT ;";
+        } else if (strstr(m, "BSS_USPP_Connect")) {
+            snprintf(g_aa_call_text, sizeof(g_aa_call_text), "%.250s", m);
+            ++g_aa_accepted;
+            what = "BSS_USPP_Connect error=BSS_USPP_OK handle=7 ;";
+        } else if (strstr(m, "BSS_USPP_Disconnect handle=7"))
+            ++g_aa_let_go;
+        if (what && c)
+            snprintf(a, sizeof(a), "RESP %.*s %s", (int)strcspn(c, " "), c, what);
+        if (a[0] && write(fd, a, strlen(a)) < 0)
             break;
     }
+    g_wicome_fd = -1;
     close(fd);
     return NULL;
 }
@@ -70,6 +102,10 @@ static int fake_open(const char* path, int flags, ...)
 {
     int sv[2];
     (void)flags;
+    if (!strcmp(path, AA_BT_DEV_PATH) && !socketpair(AF_UNIX, SOCK_STREAM, 0, sv)) {
+        g_phone_fd = sv[1];
+        return sv[0];
+    }
     if (strcmp(path, AA_BT_SCP_PATH) || socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) ||
         pthread_create(&g_wicome, NULL, wicome, (void*)(long)sv[1])) {
         errno = ENOENT;
@@ -80,7 +116,7 @@ static int fake_open(const char* path, int flags, ...)
 
 static void on_alarm(int s)
 {
-    static const char m[] = "FAIL aa_bt_stop() still waits for WICOME after 5 s\n";
+    static const char m[] = "FAIL still waits for WICOME\n";
     (void)s;
     if (write(1, m, sizeof(m) - 1) < 0)
         _exit(2);
@@ -96,15 +132,13 @@ static int same(const char* what, const unsigned char* got, size_t n, const char
 
 static int stop(int quiet_register)
 {
-    struct wl_up up;
     struct timespec a, b;
     long ms;
     int ok;
-    memset(&up, 0, sizeof(up));
     g_quiet_register = quiet_register;
     g_got_register = g_got_dereg = 0;
     alarm(5);
-    aa_bt_start(&up, 5277);
+    aa_bt_start(5277);
     while (!g_got_register)
         usleep(1000);
     usleep(100000);   /* bt_thread blocks in read() */
@@ -117,6 +151,124 @@ static int stop(int quiet_register)
     ok = ms < 1000 && g_got_dereg;
     printf("%s stop %s: aa_bt_stop() took %ld ms, deregister %s\n", ok ? "PASS" : "FAIL",
            quiet_register ? "while registering" : "once registered", ms, g_got_dereg ? "sent" : "missing");
+    return ok;
+}
+
+static void touch(const char* path)
+{
+    FILE* f = fopen(path, "w");
+    if (f)
+        fclose(f);
+}
+
+/* ticks (20 ms apart here) until *v reaches n, ms at most */
+static int until(volatile int* v, int n, int ms)
+{
+    for (; ms > 0 && *v < n; ms -= 20) {
+        aa_bt_tick();
+        usleep(20000);
+    }
+    return *v >= n;
+}
+
+static int check(int ok, const char* what)
+{
+    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    return ok;
+}
+
+static void begin(const struct wl_up* up, int coded, int bad_list)
+{
+    g_coded = coded;
+    g_bad_list = bad_list;
+    g_quiet_register = 0;
+    g_lists = g_iap_asked = g_aa_accepted = g_aa_let_go = 0;
+    g_phone_fd = -1;
+    g_list_bad = 0;
+    memset(g_asks, 0, sizeof(g_asks));
+    unlink(NBT_BT_WAIT);
+    unlink(AA_BT_PHONE_FILE);
+    alarm(60);
+    aa_bt_update(up);
+    aa_bt_start(5277);
+    while (!g_ready)
+        usleep(1000);
+}
+
+static void finish(void)
+{
+    aa_bt_stop();
+    pthread_join(g_wicome, NULL);
+    alarm(0);
+}
+
+static void phone_asks(const char* address)
+{
+    char m[200];
+    snprintf(m, sizeof(m), "EVNT BSSService BSS_GAP_SERVICE_REQUEST name='x' address='%s' service='AAW' ;", address);
+    if (write(g_wicome_fd, m, strlen(m)) < 0)
+        puts("FAIL write");
+    usleep(100000);
+}
+
+static int runs(const struct wl_up* up)
+{
+    unsigned char b[300];
+    int ok = 1;
+    ssize_t n;
+    /* tick files: 02:1a:2b:3c:4d:5e (not connected) and ...:5f (connected); ...:60 is connected, not ticked */
+    touch(AA_BT_TICK_DIR "/021a2b3c4d5e.on");
+    touch(AA_BT_TICK_DIR "/021a2b3c4d5f.on");
+
+    begin(0, 0, 0);
+    touch(NBT_BT_WAIT);
+    phone_asks("02:1A:2B:3C:4D:60");
+    ok &= check(!g_aa_accepted, "a phone that is not ticked gets no answer");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    ok &= check(g_aa_accepted == 1 && strstr(g_aa_call_text, "address='02:1A:2B:3C:4D:5F'") &&
+                !access(AA_BT_PHONE_FILE, F_OK), "Android: accepted while nbt_carplay waits, native_service told");
+    unlink(NBT_BT_WAIT);   /* native_service ended nbt_carplay */
+    aa_bt_update(up);      /* the access point comes only now */
+    n = g_phone_fd >= 0 ? read(g_phone_fd, b, sizeof(b)) : -1;
+    ok &= check(n == 22 && b[3] == 1, "Android: told where to go once the access point is up");
+    ok &= check(write(g_phone_fd, "\0\0\0\2", 4) == 4 && (n = read(g_phone_fd, b, sizeof(b))) > 4 && b[3] == 3,
+                "Android: the network's data");
+    ok &= check(write(g_phone_fd, "\0\2\0\6\x08\0", 6) == 6 && until(&g_aa_let_go, 1, 2000),
+                "Android: the Bluetooth link let go after its status");
+    unlink(AA_BT_PHONE_FILE);   /* the session */
+    phone_asks("02:1A:2B:3C:4D:5F");
+    until(&g_aa_accepted, 2, 300);
+    ok &= check(g_aa_accepted == 1, "Android: not accepted during a session");
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_aa_accepted, 2, 1000) && !g_iap_asked, "Android: accepted once it is over");
+    finish();
+
+    begin(up, 0, 0);
+    until(&g_lists, 1, 300);
+    ok &= check(!g_lists, "iPhone: nothing asked while nbt_carplay does not wait");
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_iap_asked, 1, 8000) && strstr(g_iap_call_text, "address='02:1A:2B:3C:4D:5F'") &&
+                strstr(g_iap_call_text, IAP_UUID), "iPhone: the ticked and connected phone asked for its iAP");
+    touch(IAP_DEV_PATH);
+    n = g_iap_asked;
+    until(&g_iap_asked, 99, 4000);
+    ok &= check(g_iap_asked == n, "iPhone: not asked while its channel is there");
+    unlink(IAP_DEV_PATH);
+    finish();
+
+    begin(up, 0, 1);
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_iap_asked, 1, 15000) && strstr(g_iap_call_text, "address='02:1A:2B:3C:4D:5"),
+                "iPhone: a list that cannot be read: the ticked phones asked");
+    finish();
+
+    begin(up, 1, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_lists, 1, 1000);
+    ok &= check(!g_lists && !g_iap_asked && g_iap_ours == 2, "BTAS_IAP coded: left to the car");
+    finish();
+    unlink(NBT_BT_WAIT);
+    unlink(AA_BT_PHONE_FILE);
     return ok;
 }
 
@@ -154,6 +306,14 @@ int main(void)
             puts("FAIL the tick for wireless (aa_bt_allowed)");
         ok &= tick;
     }
+    {
+        char l[4][64];
+        ok &= check(gcf_list("X a={'p, q','r'} b={ C D } ;", "a", l, 4) == 2 && !strcmp(l[0], "p, q") &&
+                    gcf_list("X a={'p'} b={ C D } ;", "b", l, 4) == 2 && !strcmp(l[1], "D") &&
+                    gcf_list("X a={} ;", "a", l, 4) == 0 && gcf_list("X a=1 ;", "a", l, 4) == -1, "lists");
+    }
+    mkdir(AA_BT_TICK_DIR, 0755);
+    ok &= runs(&up);
     puts(ok ? "ALL PASSED" : "FAILED");
     return !ok;
 }

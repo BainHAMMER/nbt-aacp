@@ -1,4 +1,4 @@
-/* Automatic Wireless Android Auto trigger over NBT's stock WICOME Bluetooth stack.
+/* The phones' Bluetooth side of wireless Android Auto and CarPlay over NBT's stock WICOME Bluetooth stack (nbt_btlink).
  *
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
@@ -7,24 +7,16 @@
 
 struct wl_up;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+/* Register both services and answer / ask the phones, in a thread of its own. port: Android Auto's TCP port. */
+int aa_bt_start(unsigned short port);
 
-/* Start the background WICOME Bluetooth RFCOMM trigger thread using live AP data from nbt_wifi. */
-int aa_bt_start(const struct wl_up* up, unsigned short port);
-
-/* Update the live AP credentials advertised over RFCOMM (safe from any thread). */
+/* The access point a phone is told about; 0 = none now. */
 void aa_bt_update(const struct wl_up* up);
 
-/* Mark whether a TCP Android Auto session is active (ignores new RFCOMM requests while busy). */
-void aa_bt_set_busy(int busy);
+/* Twice a second: what the car's phones are to be asked, and the answers that had to wait. */
+void aa_bt_tick(void);
 
-/* Disconnect any active /dev/AA1 handle, deregister the SDP UUID, close /dev/scp_pss, and join. */
+/* The links ended, both services deregistered, the thread joined. */
 void aa_bt_stop(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

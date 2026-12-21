@@ -73,7 +73,7 @@ if test -e $R/service.lock; then
   if kill -0 $pid 2>/dev/null; then echo "service already running (lock, pid $pid)"; exit 0; fi
   echo "service.lock left by native_service pid $pid, which is gone: its programs stopped, the lock removed"
   slay -f -Q oneplus_native nbt_carplay nbt_knob nbt_hwvideo decode_runner fifo_http accessory_window nbt_wifi \
-    nbt_iapgate 2>/dev/null
+    nbt_iapgate nbt_btlink 2>/dev/null
   sleep 1
   rm -f $R/service.lock
 fi
@@ -127,15 +127,17 @@ if test -f $S/nbt_carplay -a ! -e $P/carplay.off -a -e $R/decoder.mode; then
   cp $S/nbt_carplay $R/nbt_carplay && chmod 700 $R/nbt_carplay && echo "CarPlay: nbt_carplay"
 fi
 # Local wireless mode (2026-12-14, docs/WIRELESS-LOCAL-WIFI.md): with CarPlay on, a USB Wi-Fi stick 2357:011e makes the
-# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel), without a
+# access point (nbt_wifi; nbt_iapgate keeps iDrive's iPod handler off the iPhone's Bluetooth iAP channel; nbt_btlink
+# asks the car's phones over Bluetooth), without a
 # stick the head unit's own Wi-Fi module (nbt_wifi --onboard, 2026-12-17). native_service starts them only while a
 # phone is ticked for wireless ($P/bt/<addr>.on, looked at live, so both are always copied; wifi.off and
 # wifi-onboard.on are gone since 2026-12-21). An nbt_wifi or nbt_iapgate left by a native_service that was killed
 # (restart.sh) is ended first: one of each, the new service starts them again.
-slay -f -Q nbt_wifi nbt_iapgate 2>/dev/null
-rm -f $R/nbt_wifi $R/nbt_iapgate $R/wifi.sock
-if test -f $R/nbt_carplay -a -f $S/nbt_wifi -a -f $S/nbt_iapgate; then
+slay -f -Q nbt_wifi nbt_iapgate nbt_btlink 2>/dev/null
+rm -f $R/nbt_wifi $R/nbt_iapgate $R/nbt_btlink $R/wifi.sock
+if test -f $R/nbt_carplay -a -f $S/nbt_wifi -a -f $S/nbt_iapgate -a -f $S/nbt_btlink; then
   cp $S/nbt_wifi $R/nbt_wifi && chmod 700 $R/nbt_wifi && cp $S/nbt_iapgate $R/nbt_iapgate && chmod 700 $R/nbt_iapgate &&
+    cp $S/nbt_btlink $R/nbt_btlink && chmod 700 $R/nbt_btlink &&
     echo "local wireless: nbt_wifi (a USB Wi-Fi stick or the own module)"
 fi
 DPI=140

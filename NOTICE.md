@@ -292,6 +292,7 @@ permission below. They contain no code from NBT-AAD or the rest of this project:
   [Linux rtw88](#linux-rtw88)), `scripts/wifi_deps.py`, and
   `src/carplay/nbt_iapgate.c`, `cp_wifi.c`, `cp_bt.c`, `cp_mdns.c`,
   `cp_mdns_msg.c` with their tests (as all of `src/carplay/`)
+- `src/android_auto/nbt_btlink.c`
 - `scripts/nbt-gpu-watch.sh` (records iDrive's graphics hang)
 - the CarPlay work: everything in `src/carplay/` (`nbt_carplay`, its parts and host tests, `lwip_port/`, the probe),
   `docs/CARPLAY.md`, `scripts/mbedtls_empty_name.py`, `scripts/carplay_deps.py`, `scripts/carplay_test.py`,

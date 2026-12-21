@@ -365,7 +365,6 @@ static void keep_reported(unsigned session)
 #define WIFI_STICK_T3U_NANO 0x012e
 #define USB_VENDOR_MERCUSYS 0x2c4e
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
-#define WIFI_AA_FLAG "/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa"
 static int g_stick_present; /* find_phone saw the stick */
 /* No phone of the car's is ticked for wireless (Settings > Connections > Wireless, bt/<addr>.on; owner 2026-12-21, in
  * place of wifi.off and wifi-onboard.on): no stick, no own module, at once (the bridge board is not meant) */
@@ -1193,11 +1192,33 @@ static Child wifi_spawn(char* const args[])
     return spawn(args, 0, "wifi.log");
 }
 
+static Child g_btlink;   /* nbt_btlink: asks the car's phones, for as long as nbt_iapgate runs */
+
+/* seconds since a phone last asked for Android Auto over Bluetooth and has not come yet; -1 = none */
+#define AA_PHONE_S 90
+static int aa_phone_age(void)
+{
+    struct stat st;
+    const time_t now = time(0);
+    if (stat(NBT_AA_PHONE, &st))
+        return -1;
+    if (st.st_mtime > now || now - st.st_mtime > 3600) {   /* the car's clock was set meanwhile: from now on */
+        FILE* f = fopen(NBT_AA_PHONE, "w");
+        if (f) {
+            fputs("1\n", f);
+            fclose(f);
+        }
+        return 0;
+    }
+    return (int)(now - st.st_mtime);
+}
+
 /* both running while the stick is the mode: the gate first (iDrive's iPod handler must not get /dev/IAP1 before it),
  * nbt_wifi for as long as the stick stays (its access point outlives the sessions). A program that ended is started
  * again after 10 s (nbt_wifi waits for the stick itself; exit 3 = switched off by NBT_WIFI=0: not again). */
 static void local_wifi_up(Child* wifi, Child* gate)
 {
+    static long long link_next;
     static long long gate_next, wifi_next;
     static int said_off, source;
     if (source != g_onboard) {   /* the stick came or went: nbt_wifi again, for the other one */
@@ -1213,6 +1234,13 @@ static void local_wifi_up(Child* wifi, Child* gate)
             printf("[native] local wireless: nbt_iapgate ended (status %d): again\n", gate->status);
         *gate = spawn(args, 0, "iapgate.log");
         gate_next = ms() + 10000;
+    }
+    if (!alive(&g_btlink) && ms() >= link_next) {
+        char* args[] = {"./nbt_btlink", 0};
+        if (link_next)
+            printf("[native] local wireless: nbt_btlink ended (status %d): again\n", g_btlink.status);
+        g_btlink = spawn(args, 0, "btlink.log");
+        link_next = ms() + 10000;
     }
     if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", g_onboard ? "--onboard" : 0, 0};
@@ -1241,6 +1269,8 @@ static void local_wifi_wired(Child* wifi, Child* gate)
         printf("[native] local wireless: nbt_iapgate stopped (a wired iPhone)\n");
         end(gate);
     }
+    end(&g_btlink);
+    unlink(NBT_AA_PHONE);
     if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", 0};
         unlink(WIFI_SOCKET);
@@ -1254,9 +1284,11 @@ static void local_wifi_wired(Child* wifi, Child* gate)
 
 static void local_wifi_down(Child* wifi, Child* gate, const char* why)
 {
-    if (!alive(wifi) && !alive(gate))
+    if (!alive(wifi) && !alive(gate) && !alive(&g_btlink))
         return;
-    printf("[native] local wireless: stopping nbt_wifi and nbt_iapgate (%s)\n", why);
+    printf("[native] local wireless: stopping nbt_wifi, nbt_iapgate and nbt_btlink (%s)\n", why);
+    end(&g_btlink);
+    unlink(NBT_AA_PHONE);
     end(wifi);
     end(gate);
     unlink(WIFI_SOCKET);
@@ -1635,12 +1667,14 @@ int main(int argc, char** argv)
     g_carplay = dmode && access("nbt_carplay", X_OK) == 0 && access("carplay.off", F_OK) != 0;
     if (g_carplay)
         printf("[native] CarPlay mode: an iPhone starts nbt_carplay\n");
-    g_local_wifi = g_carplay && access("nbt_wifi", X_OK) == 0 && access("nbt_iapgate", X_OK) == 0;
+    g_local_wifi = g_carplay && access("nbt_wifi", X_OK) == 0 && access("nbt_iapgate", X_OK) == 0 &&
+                   access("nbt_btlink", X_OK) == 0;
     if (g_local_wifi)
         printf("[native] local wireless mode: while a phone is ticked for wireless, a USB Wi-Fi stick %04x:%04x, %04x or %04x, "
                "else the head unit's own Wi-Fi module, starts nbt_wifi (when no phone of ours and no board are plugged in)\n",
                USB_VENDOR_TPLINK, WIFI_STICK_PRODUCT, WIFI_STICK_PRODUCT2, WIFI_STICK_T3U_NANO);
     unlink(WIFI_SOCKET);
+    unlink(NBT_AA_PHONE);
 
     /* ---- processes that run for the whole service life ---- */
     if (live) {
@@ -1747,7 +1781,8 @@ int main(int argc, char** argv)
         /* Local wireless mode: the stick or the own module, and no phone or board (which come first) */
         if (g_local_wifi && local_source(type)) {
             const int onboard = g_onboard;
-            const int wifi_aa = access(WIFI_AA_FLAG, F_OK) == 0;
+            const int wifi_aa = access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
+            int aa_came = 0;
             char* args[8];
             int na = 0;
             char logname[40];
@@ -1777,17 +1812,22 @@ int main(int argc, char** argv)
                 args[na++] = "./oneplus_native";
                 args[na++] = "--wireless-local";
                 args[na] = 0;
-                step("Wireless: waiting for Android Auto");
+                step("Wireless: Android phone found, starting Android Auto");
                 capture = spawn(args, 0, logname);
                 report("running", session);
                 next_poll = ms() + 2000;
                 while (!stopping && alive(&capture) && alive(&ndec)) {
                     usleep(200000);
+                    if (aa_phone_age() > AA_PHONE_S) {   /* gone once it came */
+                        printf("[native] local wireless AA: the phone did not come within %d s: session %u ended\n",
+                               AA_PHONE_S, session);
+                        break;
+                    }
                     if (ms() >= next_poll) {
                         int b2 = -1, d2 = -1;
                         const int t2 = find_phone(&b2, &d2);
                         next_poll = ms() + 2000;
-                        if (!local_source(t2) || g_onboard != onboard || access(WIFI_AA_FLAG, F_OK) != 0) {
+                        if (!local_source(t2) || g_onboard != onboard) {
                             printf("[native] local wireless AA: session %u ended\n", session);
                             break;
                         }
@@ -1799,6 +1839,7 @@ int main(int argc, char** argv)
                 }
                 report("draining", session);
                 end(&capture);
+                unlink(NBT_AA_PHONE);
                 if (!stopping)
                     sleep(2);
                 continue;
@@ -1823,6 +1864,11 @@ int main(int argc, char** argv)
             next_poll = ms() + 2000;
             while (!stopping && alive(&carplay) && alive(&ndec)) {
                 usleep(200000);
+                if (access(NBT_AA_PHONE, F_OK) == 0) {   /* nbt_btlink makes it only while nbt_carplay waits */
+                    printf("[native] local wireless: a phone asked for Android Auto: it instead of CarPlay\n");
+                    aa_came = 1;
+                    break;
+                }
                 if (ms() >= next_poll) {   /* the stick still there, nothing that comes first plugged in */
                     int b2 = -1, d2 = -1;
                     const int t2 = find_phone(&b2, &d2);
@@ -1848,7 +1894,7 @@ int main(int argc, char** argv)
             unlink("/fs/ram3/nbt-aa-bt-off");
             unlink("/fs/ram3/nbt-cp-bt-wait");
             unlink("/fs/ram3/nbt-aa-phonecall");
-            if (!stopping)
+            if (!stopping && !aa_came)   /* the phone is already on its way to our Wi-Fi */
                 sleep(2);
             continue;
         }

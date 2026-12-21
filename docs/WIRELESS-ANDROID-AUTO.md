@@ -1,10 +1,9 @@
-# Native Wireless Android Auto (USB Wi-Fi Stick, No Bridge Board)
+# Native Wireless Android Auto (No Bridge Board)
 
-> **Status: Experimental / Test Phase (Work in Progress)**
-> This is an early car-tested prototype proving end-to-end Wireless Android Auto over `nbt_wifi` + `lwIP` without a bridge board. In this test phase it is opt-in (Settings > Features > **Wireless: Android Auto instead of CarPlay**, the flag `wifi-aa`) and uses Android Auto's *Start head unit server* option.
-> **Planned next:** automatic Bluetooth RFCOMM Wi-Fi trigger (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) so phones connect automatically with zero developer-settings tweaks.
+> **Status:** the session over `nbt_wifi` and the Bluetooth trigger ran in cars (F11 with a stick, F34 with the head
+> unit's own Wi-Fi module). Choosing Android Auto or CarPlay by the phone that comes (2026-12-22) is host-tested only.
 
-This branch adds native **Wireless Android Auto** over `nbt_wifi`'s 5 GHz access point and `lwIP` (`oneplus_native --wireless-local`), along with a critical QNX 6.5 `rtw88` fix and Wi-Fi throughput improvements.
+Native **Wireless Android Auto** over `nbt_wifi`'s access point and `lwIP` (`oneplus_native --wireless-local`), along with a critical QNX 6.5 `rtw88` fix and Wi-Fi throughput improvements.
 
 > Developed with the help of AI and car-tested on a **BMW F11 (NBT)** with a **Mercusys MA30N AC1300 Nano** (`2c4e:010a`, Realtek `RTL8812BU`).
 
@@ -30,28 +29,28 @@ This branch adds native **Wireless Android Auto** over `nbt_wifi`'s 5 GHz access
 ## 3. How Wireless Android Auto Works
 
 - [`src/android_auto/aa_wifi.c`](../src/android_auto/aa_wifi.c) and [`src/android_auto/aa_wifi_tcp.c`](../src/android_auto/aa_wifi_tcp.c) connect `oneplus_native --wireless-local` to `nbt_wifi`'s Ethernet frame socket (`/fs/ram3/nbt-aa-native/wifi.sock`) and bring up an `lwIP` IPv4 interface (`192.168.105.1/24`).
+- **Bluetooth:** while a phone is ticked in Settings > Connections > Wireless, `nbt_btlink`
+  ([`aa_bt.c`](../src/android_auto/aa_bt.c)) offers the wireless Android Auto service
+  (`4de17a00-52cb-11e6-bdf4-0800200c9a66`) on the car's Bluetooth. A ticked phone that asks for it gets the network's
+  name and password and our address, joins the Wi-Fi and connects.
+- **Which program:** `nbt_carplay` waits for a phone. When an Android phone asks, native_service ends it and starts
+  `oneplus_native --wireless-local`; the phone has 90 s to come. After the session both kinds of phone are waited for
+  again. While a session runs, another phone is ignored.
 - `oneplus_native` listens on TCP port `5277` (standard Wireless AA) **and** probes `<leased_phone_ip>:5277` (Android Auto's built-in Developer Settings -> *Start head unit server*).
 - Once connected, it runs `nbt_video_capture_run()` over TCP with full NBT integration: hardware-decoded 1280×720 H.264 video (`nbt_decoder`), 48 kHz F3 audio, car microphone, iDrive controller (`nbt_knob`), car GPS, and cluster/HUD navigation (`nbt_cluster`).
 
 ---
 
-## 4. Enabling on the Car
+## 4. Using it
 
-Wireless Android Auto is **opt-in** so existing Wireless CarPlay behaviour is untouched when the flag is absent.
+1. Pair the phone with the car's Bluetooth, as usual.
+2. Tick it in Settings > Connections > Wireless.
 
-1. Plug a supported USB Wi-Fi stick (`2357:011e`, `2357:012d`, or `2c4e:010a`) into the NBT USB port.
-2. Tick Settings > Features > **Wireless: Android Auto instead of CarPlay** in iDrive (it writes the flag file
-   `/var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi-aa`; by hand: `echo 1 >` that file), then write the Wi-Fi config on the head unit:
-   ```sh
-   printf "ssid=NBT-AA\nchannel=36\ncountry=EE\n" > /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.conf
-   cat /var/opt/hmi/data/rw/NbtAndroidAutoRT/wifi.psk   # the password nbt_wifi made; there once its network was up
-   ```
-   *(To switch back to Wireless CarPlay, untick it, or remove `wifi-aa`.)*
-3. On your Android phone:
-   - Open **Android Auto → Settings → Developer settings → Start head unit server**.
-   - Connect phone Wi-Fi to **`NBT-AA`** (the password in `wifi.psk`). Do not set a simple one: the car takes any phone's certificate, so over
-     Wi-Fi the password is what keeps others out.
-4. Open the Android Auto page in iDrive.
+The head unit's own Wi-Fi module is used, or a supported USB stick when one is plugged in
+([WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)). The password of the car's network is what keeps others out (the car
+takes any phone's certificate), so do not set a simple one.
+
+What happened over Bluetooth is in `btlink.log`, the session in `capture-N.log`.
 
 ---
 

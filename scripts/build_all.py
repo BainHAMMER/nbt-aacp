@@ -69,7 +69,7 @@ PROGRAMS = {"oneplus_native": "slot", "native_service": "slot", "decode_runner":
             "libNbtAndroidAuto.so": "plugin", "libNbtAndroidAutoMain.so": "slot", "nbt_reset": "slot", "nbt_key": "test",
             "nbt_remote": "slot",
             "nbt_a2i_beep": "test", "nbt_decoder": "slot", "nbt_carplay_probe": "test",
-            "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot",
+            "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot", "nbt_btlink": "slot",
             "nbt_keygen": "slot"}
 
 

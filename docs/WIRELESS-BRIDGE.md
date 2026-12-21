@@ -8,7 +8,7 @@ iPhone, iAP2 over Bluetooth with the car's 2.0B authentication chip, the iPhone 
 AirPlay, the picture (about 30 fps), touch / controller and sound (AAC-LC / Opus, below).
 
 Without a board: a USB Wi-Fi stick and the car's own Bluetooth, [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md)
-(car-tested 2026-12-15; needs the head unit coded `BTAS_IAP` = `aktiv`); the board stays supported and comes first
+(car-tested 2026-12-15); the board stays supported and comes first
 when both are plugged in.
 
 The NBT does CarPlay itself, as with the cable (`nbt_carplay`: iAP2 with the car's own Apple authentication chip, the

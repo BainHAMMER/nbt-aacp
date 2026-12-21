@@ -171,6 +171,7 @@ def main():
         files = list(files) + [
             (wifi, 'slot/nbt_wifi', SLOT + '/nbt_wifi', '700'),
             (args.built.resolve() / 'programs' / 'nbt_iapgate', 'slot/nbt_iapgate', SLOT + '/nbt_iapgate', '700'),
+            (args.built.resolve() / 'programs' / 'nbt_btlink', 'slot/nbt_btlink', SLOT + '/nbt_btlink', '700'),
             (REPO / 'src' / 'wifi' / 'wifi.conf.default', 'rt/wifi.conf.default', RT + '/wifi.conf.default', '644'),
             (local_setup.WIFI_FIRMWARE, 'rt/wifi-firmware/rtl8821aufw.bin',
              RT + '/wifi-firmware/rtl8821aufw.bin', '644'),

@@ -359,7 +359,7 @@ What `build_all.py` puts together and `scripts/build_qnx.py` compiles:
 | `fifo_http`, `accessory_window` | C, no optimisation (as shipped) |
 | `nbt_knob`, `nbt_hwvideo`, `nbt_cluster` | C++ `-O1`, with the MOST/DSI client from `knob/ref/` |
 | `nbt_wifi` | `src/wifi/` (`-Wall -Wextra`) and the FreeBSD port `src/wifi/rtwn/rtwn_r21au.c` (`-Wall`) + Mbed TLS's crypto, `-lusbdi -lsocket` |
-| `nbt_iapgate` | C, `-O2` |
+| `nbt_iapgate`, `nbt_btlink` | C, `-O2` |
 | `nbt_keygen` | C, `-O2` + Mbed TLS's crypto, with its own copies of `bignum.c` and `bignum_core.c` (`scripts/mbedtls_fast_primes.py`); every other program has the unchanged ones |
 | `libNbtAndroidAutoMain.so` | the iDrive plugin (in a slot): C++ shared library without exceptions/RTTI, linked against the two HMI libraries |
 | `libNbtAndroidAuto.so` | the loader iDrive loads (`src/idrive/aa_loader.c`): C, `-nostdlib`, no library named; `build_qnx.py` stops if it names one or imports more than `LOADER_IMPORTS` from the libc iDrive runs on |

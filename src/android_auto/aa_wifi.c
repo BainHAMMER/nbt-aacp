@@ -6,6 +6,8 @@
  *   - Client mode: when DHCP leases an IP to the phone (WL_LEASE), also tries connecting to <phone_ip>:5277
  *     so Android Auto's built-in Developer Settings -> "Start head unit server" works immediately.
  *
+ * The phone is told about the network and the port over Bluetooth by nbt_btlink, before this program runs.
+ *
  * SPDX-License-Identifier: GPL-3.0-only
  */
 #include <errno.h>
@@ -26,9 +28,9 @@
 #include "lwip/tcpip.h"
 #include "netif/ethernet.h"
 
-#include "aa_bt.h"
 #include "aa_video_capture.h"
 #include "aa_wifi.h"
+#include "nbt_devices.h"
 #include "../wifi/wifi_link.h"
 
 #define AA_WIFI_PORT 5277
@@ -263,7 +265,6 @@ static void* link_thread(void* arg)
                         if (!wl_up_get(p, len, &up)) {
                             g_up = up;
                             bring_up();
-                            aa_bt_update(&up);
                         }
                     } else if (type == WL_LINK_DOWN) {
                         take_down("ap-down");
@@ -342,7 +343,6 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     }
     printf("AA_WIFI_LISTENING port=%d (also probing leased phone:%d for Head Unit Server)\n",
            AA_WIFI_PORT, AA_WIFI_PORT);
-    aa_bt_start(&g_up, AA_WIFI_PORT);
     next_connect = now_ms() + 8000;
 
     while (!g_stop && g_up_now) {
@@ -381,7 +381,7 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
             }
         }
         if (peer_fd >= 0) {
-            aa_bt_set_busy(1);
+            unlink(NBT_AA_PHONE);   /* it came: from here on this is a session */
             aa_tcp_setup_session(peer_fd);
             rc = nbt_video_capture_run(aa_tcp_transfer, &peer_fd, prefix ? prefix : "/fs/ram3/nbt-aa-wifi");
             aa_tcp_close(peer_fd);
@@ -392,7 +392,6 @@ int nbt_aa_wifi_run(const char* sock_path, const char* prefix)
     }
 
 done:
-    aa_bt_stop();
     aa_tcp_close(listen_fd);
     g_run = 0;
     return rc;

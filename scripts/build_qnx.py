@@ -520,9 +520,6 @@ def compile_all(b, work, out, hmi_libs):
         lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", *lw_inc, "-c",
                              (a / "aa_wifi_tcp.c").as_posix(),
                              "-o", (lw_obj / "aa_wifi_tcp.o").as_posix()), w))
-        lw_jobs.append((b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "-I" + (w / "src/wifi").as_posix(), "-c",
-                             (a / "aa_bt.c").as_posix(),
-                             "-o", (lw_obj / "aa_bt.o").as_posix()), w))
         b.must_all(lw_jobs, quiet=True)
         b.must([b.ar, "rcs", (w / "libaa_lwip.a").as_posix(),
                 *[p.as_posix() for p in sorted(lw_obj.glob("*.o"))]], w, quiet=True)
@@ -608,6 +605,10 @@ def compile_all(b, work, out, hmi_libs):
     if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "nbt_iapgate.c", "-o", o("nbt_iapgate")),
                  w / "src/carplay"):
         b.say("SKIPPED: nbt_iapgate did not compile (see above)")
+
+    b.section("nbt_btlink (the phones' Bluetooth side of wireless CarPlay and Android Auto)")
+    if not b.run(b.cc("-O2", "-Wall", "-Wextra", "-Wc,-std=gnu99", "nbt_btlink.c", "aa_bt.c", "-o", o("nbt_btlink")), a):
+        b.say("SKIPPED: nbt_btlink did not compile (see above)")
 
     b.section("nbt_keygen (CarPlay's pairing keys, made ahead)")
     keygen(b, tlsinc, tlslibs)
