@@ -348,8 +348,8 @@
       <!-- Connections: which devices are used, per USB device and per Bluetooth phone (src/idrive/devices.hpp) -->
       <hmiState id="65" parentId="40" textModel="6000" text="Connections">
         <components>
-          <button id="4462" action="4463" model="6006" text="USB"/>
-          <button id="4464" action="4465" model="6007" text="Wireless"/>
+          <button id="4462" action="4463" model="6006" text="Wired (USB)"/>
+          <button id="4464" action="4465" model="6007" text="Wireless (Bluetooth and WiFi)"/>
           <!-- open-on-connect: never / (none) / always, nbt_knob -->
           <list id="4000" model="4001" action="4002"/>
           <!-- maintain-bt-on present: Always; absent: the CarPlay-only call mode; boot.sh, from the next boot -->
@@ -357,7 +357,7 @@
         </components>
       </hmiState>
       <!-- USB: the list is filled by the plugin (one row per learned device: a tick and its name; a row's push switches usb/<id>.on) -->
-      <hmiState id="70" parentId="65" textModel="6006" text="USB">
+      <hmiState id="70" parentId="65" textModel="6006" text="Wired (USB)">
         <components>
           <label id="5000" model="6008" text="Use CarPlay / Android Auto over USB with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4420" model="4421" action="4422"><properties><property id="6" value="41,*"/></properties></list>
@@ -375,7 +375,7 @@
         </components>
       </hmiState>
       <!-- Wireless: the car's paired phones (nbt_knob's list), a row's push switches bt/<address>.on; the last row opens iDrive's own Bluetooth page (the focus events below) -->
-      <hmiState id="71" parentId="65" textModel="6007" text="Wireless">
+      <hmiState id="71" parentId="65" textModel="6007" text="Wireless (Bluetooth and WiFi)">
         <components>
           <label id="5003" model="6013" text="Use CarPlay / Android Auto wirelessly with:"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4430" model="4431" action="4432"><properties><property id="6" value="41,*"/></properties></list>
