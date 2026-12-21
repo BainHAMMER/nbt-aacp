@@ -60,7 +60,7 @@ int main(int argc,char** argv) {
     const std::string tick=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,"column7listrowdyn2d")+field(5,sizes)+props))
                            +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Tick")+num(9,0);
     // the options': the base rule with the two line widget's name, no column properties, the Time zone list's
-    const std::string choiceProps=field(10,num(1,3347)+field(2,"noCut"))+field(10,num(1,521)+field(2,"left-top"))+field(11,num(1,481)+num(2,22));
+    const std::string choiceProps=field(10,num(1,3347)+field(2,"noCut"))+field(10,num(1,521)+field(2,"left-top"))+field(11,num(1,481)+num(2,32));
     const std::string choice=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kChoiceWidget)+field(5,sizes)+choiceProps))
                              +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Choice")+num(9,0);
     check("the file plus our three rules after the base rule, the rest byte for byte",out==file(plain+button+base+field(1,ours)+field(1,tick)+field(1,choice)+plain));
