@@ -211,6 +211,9 @@ def main():
     parser.add_argument("--chairplay", metavar="HOST[:PORT]",
                         help="--emulator: ChairPlay runs on that PC (our patched build, port 7529 open there): not "
                              "built or started here")
+    parser.add_argument("--headless", action="store_true",
+                        help="--emulator: no window; the web page (port 8000) shows and drives it; "
+                             "python scripts/emulator.py --stop ends it")
     parser.add_argument("--phone", choices=emulator.PHONES,
                         help="--emulator: the phone session it plays (default carplay; none = no phone connected)")
     args = parser.parse_args()
@@ -220,8 +223,8 @@ def main():
         raise SystemExit("the private files folder is called local now (it was .local): ren .local local")
     if not local_setup.checklist():
         raise SystemExit("missing files in local (above): nothing built")
-    if (args.coding or args.chairplay) and not args.emulator:
-        raise SystemExit("--coding, --chairplay: only with --emulator")
+    if (args.coding or args.chairplay or args.headless) and not args.emulator:
+        raise SystemExit("--coding, --chairplay, --headless: only with --emulator")
     if args.emulator:
         local_setup.use_mingit()
         if args.emulator.resolve() == emulator.EMULATOR.resolve():
@@ -243,7 +246,7 @@ def main():
         install_on_car(*car, force=args.force, dry_run=args.dry_run, slot=args.slot)
     if args.emulator:
         emulator.deploy(args.emulator, ROOT / "installer/payload", local_setup.LOCAL / "emulator",
-                        phone=args.phone, coding=args.coding, chairplay_at=args.chairplay)
+                        phone=args.phone, coding=args.coding, chairplay_at=args.chairplay, headless=args.headless)
     print("done in", build_qnx.duration(time.monotonic() - started))
     return 0
 

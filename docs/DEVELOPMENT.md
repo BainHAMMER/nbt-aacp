@@ -278,8 +278,15 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
   card with that port forwarded (`patches/emulator/0002`, `NBT_EMULATOR_NET`), the guest a PCI server and its driver
   from the QNX SDK (`pci-bios`, `devnp-e1000.so`), and a default route through QEMU (`route`, for other PCs). `nbt_remote` does not fit into the image (2.9 MB larger, the kernel
   stopped at its start), so it is fetched at boot from QEMU's TFTP server (`scripts/emulator/tftp_get.c`,
-  `local\emulator\tftp\`). Menus, settings and keys work; the screen picture does not (it needs the car's
-  `libwal_nvidia.so`).
+  `local\emulator\tftp\`). The picture: `nbt_remote` asks `libwal_nvidia.so` for a PNG of the screen; the
+  emulator's never answers (its frames are drawn on the PC), so a stand-in (`scripts/emulator/wal_emu.c`) fetches the
+  window's frame from the launcher on this PC (127.0.0.1:8879), and `scripts/emulator/prio_floor.c` (preloaded) keeps
+  `nbt_remote`'s picture thread at 13: at its 8, below the busy iDrive, it never ran.
+  `--headless` (on `build_all.py --emulator` or `scripts\emulator.py`) starts it without a window: the web page shows
+  and drives it; `python scripts\emulator.py --stop` ends it (also one with a window).
+  The page's Route Simulation plays to ChairPlay's iPhone with the CarPlay session: `scripts/emulator/route_emu.c` does
+  nbt_carplay's part (the drive the page writes, as a GPX track to ChairPlay's `POST /api/track`, its speed factor as
+  `pace:`, the status for the page's map).
 - A real iPhone through ChairPlay (`modules/ChairPlay`, with `patches/chairplay`). With the CarPlay session (the
   default `--phone`), `build_all.py --emulator` builds it (`gradlew installDist`, JDK 17; the first build takes
   minutes and the network) and starts it with its settings folder `local\emulator\chairplay\` (put its `offline-mfi\`

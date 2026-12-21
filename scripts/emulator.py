@@ -110,6 +110,10 @@ GUEST = {"nbt_hmi_start": ("scripts/emulator/hmi_start.c", "/boot/aa/nbt_hmi_sta
          "nbt_reset": ("src/idrive/reboot/nbt_reset.c", "/boot/aa/nbt_reset", ["-lsocket"]),
          "sh_wrapper": ("scripts/emulator/sh_wrapper.c", "/boot/aa/sh_wrapper", ["-static"]),
          "tftp_get": ("scripts/emulator/tftp_get.c", "/boot/aa/tftp_get", ["-lsocket"]),
+         "libwal_emu.so": ("scripts/emulator/wal_emu.c", "/boot/aa/libwal_emu.so",
+                           ["-shared", "-lsocket", "-DFRAME_PORT=8879"]),
+         "libprio_floor.so": ("scripts/emulator/prio_floor.c", "/boot/aa/libprio_floor.so", ["-shared"]),
+         "route_emu": ("scripts/emulator/route_emu.c", "/boot/aa/route_emu", ["-lsocket", "-lm"]),
          "nbt_notice": ("scripts/emulator/notice_emu.c", "/boot/aa/nbt_notice",
                         ["-I" + str(ROOT / "src/android_auto/decoder")])}
 KNOB = "/boot/aa/nbt_knob"
@@ -129,6 +133,10 @@ PCI_SERVER = ("target/qnx6/x86/sbin/pci-bios", "/boot/aa/pci-bios")
 ROUTE = ("target/qnx6/x86/sbin/route", "/boot/aa/route")
 TFTP_DIR = "tftp"                         # in the emulator's build folder (local/emulator)
 WEB = False                               # set by deploy when the driver, tftp_get and nbt_remote are there
+# the web page's picture: nbt_remote asks libwal_nvidia.so for a PNG of the screen; the emulator's never answers (its
+# frames are drawn on the PC), so ours (scripts/emulator/wal_emu.c) fetches the window's frame from the launcher (VIEWER)
+# on this PC's FRAME_PORT (only 127.0.0.1: QEMU's 10.0.2.2 for the guest)
+FRAME_PORT = 8879                         # (8878 is the viewer's own one-instance guard)
 EMULATED_PHONE = "carplay"                # the session nbt-aa-state says runs: carplay, android or none
 # the session's stages as the programs write them (src/android_auto/nbt_native_service.c, src/carplay/*.c,
 # src/android_auto/aa_video_capture.cpp, patches/nbt-aad-session-steps.patch), in their order; "ready" last
@@ -317,10 +325,17 @@ def install_commands(services=False, guest=(), version="emulator build", overlay
         # QEMU's user network: the guest at 10.0.2.15; io-pkt already runs (the image's startup, lo0 only)
         extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '%s; /boot/bin/mount -T io-pkt %s; /boot/bin/sleep 1; "
                   "/boot/bin/ifconfig wm0 10.0.2.15/24 up; %s add default 10.0.2.2; /boot/bin/sleep 20; "
-                  "/boot/bin/mkdir -p /fs/ram3/nbt-web-server; "
+                  "/boot/bin/mkdir -p /fs/ram3/nbt-web-server; /boot/bin/ln -sP %s /opt/sys/lib/libwal_nvidia.so; "
                   "cd /fs/ram3/nbt-web-server; %s 10.0.2.2 nbt_remote nbt_remote > /dev/ser1 2>&1 && "
-                  "NBT_DSI_LIB=%s ./nbt_remote > /dev/ser1 2>&1' & " % (PCI_SERVER[1], NIC_DRIVER[1], ROUTE[1],
-                                                                       GUEST["tftp_get"][1], DSI_LIB))
+                  "NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1' & "
+                  % (PCI_SERVER[1], NIC_DRIVER[1], ROUTE[1], GUEST["libwal_emu.so"][1], GUEST["tftp_get"][1], DSI_LIB,
+                     GUEST["libprio_floor.so"][1]))
+        if EMULATED_PHONE == "carplay" and "route_emu" in guest:
+            # the page's Route Simulation to ChairPlay's iPhone (route_emu.c); this PC is 10.0.2.2 for the guest
+            host, port = CHAIRPLAY_AT.rsplit(":", 1)
+            extra += ("/boot/bin/on -p 13 /boot/bin/sh -c '/boot/bin/sleep 25; %s %s %s %s > /dev/ser1 2>&1' & "
+                      % (GUEST["route_emu"][1], "10.0.2.2" if host in ("127.0.0.1", "localhost") else host, port,
+                         CHAIRPLAY_AT))
     if "fake_diag" in guest:
         # the head unit's diagnostic server for nbt_reset; at 13, as the programs above
         extra = "/boot/bin/on -p 13 %s & %s" % (GUEST["fake_diag"][1], extra)
@@ -581,6 +596,41 @@ import sys
 from pathlib import Path
 runner, image, renderer, ours, ncd = sys.argv[1:6]
 sys.path[0:0] = [runner, str(Path(runner).parent / "native-controls"), ours]
+import os
+if os.environ.get("NBT_EMULATOR_FRAMES"):   # the frame the window shows, as PNG, for the guest's libwal_emu.so
+    import http.server, threading, time, zlib, struct
+    import webui
+    seen = [None, 0.0]
+
+    def frame_png():
+        if time.monotonic() - seen[1] > 2:
+            seen[0], seen[1] = webui.current()[0], time.monotonic()
+        data = (seen[0] / "frame.ppm").read_bytes() if seen[0] else b""
+        parts = data.split(b"\\n", 3)
+        if len(parts) < 4 or parts[0] != b"P6":
+            return None
+        w, h = map(int, parts[1].split())
+        px, row = parts[3], w * 3
+        raw = b"".join(b"\\0" + px[r * row:(r + 1) * row] for r in range(h))
+        chunk = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+        return (b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
+    class Frames(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            try:
+                png = frame_png() if self.path == "/frame.png" else None
+            except OSError:
+                png = None
+            self.send_response(200 if png else 404)
+            self.send_header("Content-Length", str(len(png or b"")))
+            self.end_headers()
+            self.wfile.write(png or b"")
+
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["NBT_EMULATOR_FRAMES"])), Frames)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 if ncd:   # --coding: the viewer's coding step (tools/apply_coding.py) takes our NCD in place of coding/*.ncd
     root = Path(runner).parents[2]
     sys.path[0:0] = [str(root / "tools"), str(root / "work/startup-analysis")]
@@ -590,6 +640,13 @@ if ncd:   # --coding: the viewer's coding step (tools/apply_coding.py) takes our
 import viewer
 import ccs_controller
 ccs_controller.install()
+if os.environ.get("NBT_EMULATOR_HEADLESS"):   # --headless: no window, the web page instead
+    init = viewer.LiveViewer.__init__
+
+    def __init__(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        self.root.withdraw()
+    viewer.LiveViewer.__init__ = __init__
 viewer.NATIVE_IFS = Path(image)
 if renderer:
     viewer.DEFAULT_RENDERER = Path(renderer)
@@ -687,19 +744,41 @@ def start(emulator, image, renderer=None, ncd=None):
 PHONES = ("carplay", "android", "none")
 
 
-def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None):
+def stop():
+    """Ends the running emulator (a --headless one has no window to close): the controller's stop, then its processes."""
+    sys.path.insert(0, str(EMULATOR / RUNNER))
+    import webui
+    run, info = webui.current()
+    if not run:
+        print("emulator: not running")
+        return
+    with (run / "controller-actions.jsonl").open("a", encoding="utf-8") as actions:
+        actions.write('{"action": "stop"}\n')
+    for _ in range(20):
+        if not webui.alive(info.get("qemu_pid")):
+            break
+        time.sleep(0.5)
+    for pid in (info.get("owner_pid"), info.get("qemu_pid")):
+        if pid and webui.alive(pid):
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("emulator: stopped (%s)" % run.name)
+
+
+def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None, headless=False):
     """Build the image with the plugin from the payload (installer/payload) into folder/ and start the emulator on it;
     with nbt_knob and the emulated session when nbt_knob builds; phone: the session it plays (PHONES, default
     EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder); coding:
     ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding); chairplay_at: ChairPlay on
-    another PC (chairplay())."""
+    another PC (chairplay()); headless: no window (the web page shows and drives it; stop() ends it)."""
     global EMULATED_PHONE
     if phone:
         EMULATED_PHONE = phone
     emulator = Path(emulator).resolve()
     check(emulator)
     if running(emulator):
-        raise SystemExit("emulator: it is running, close its window first (then run again)")
+        raise SystemExit("emulator: it is running, close its window first (or python scripts/emulator.py --stop)")
+    if headless:
+        os.environ["NBT_EMULATOR_HEADLESS"] = "1"
     ncd = write_coding(emulator, coding, folder / "coding.ncd") if coding else None
     started = time.monotonic()
     knob, extra = None, {}
@@ -722,7 +801,8 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
     global WEB
     import build_qnx   # on the path since build_knob / build_guest
     sdk = [build_qnx.find_sdp() / f[0] for f in (NIC_DRIVER, PCI_SERVER, ROUTE)]
-    if knob and "tftp_get" in guest and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
+    needed = ("tftp_get", "libwal_emu.so", "libprio_floor.so")
+    if knob and all(n in guest for n in needed) and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
         served = folder / TFTP_DIR
         served.mkdir(parents=True, exist_ok=True)
         shutil.copy2(payload / "slot/nbt_remote", served / "nbt_remote")
@@ -730,6 +810,7 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
             extra[there.lstrip("/")] = path
         os.environ.setdefault("NBT_EMULATOR_NET", "-netdev user,id=net0,tftp=%s,hostfwd=tcp:0.0.0.0:%d-:%d "
                               "-device e1000,netdev=net0,romfile=" % (served, WEB_PORT, WEB_PORT))
+        os.environ["NBT_EMULATOR_FRAMES"] = str(FRAME_PORT)   # the launcher's frame server (VIEWER)
         WEB = True
         print("emulator: the web page at http://<this PC>:%d/, every address (admin / admin unless remote.conf says otherwise)"
               % WEB_PORT)
@@ -748,15 +829,21 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
     start(emulator, image, renderer, ncd)
+    if headless:
+        print("emulator: headless, no window: the web page shows it; python scripts/emulator.py --stop ends it")
 
 
 if __name__ == "__main__":
-    arguments = [a for a in sys.argv[1:] if a != "--no-overlay"]
+    if sys.argv[1:] == ["--stop"]:
+        stop()
+        raise SystemExit(0)
+    arguments = [a for a in sys.argv[1:] if a not in ("--no-overlay", "--headless")]
     phone = None
     if len(arguments) == 3 and arguments[1] == "--phone" and arguments[2] in PHONES:
         phone = arguments[2]   # the session the emulator plays (none: no phone connected)
         del arguments[1:]
     if len(arguments) != 1:
         raise SystemExit("usage: python scripts/emulator.py <emulator folder> [--phone carplay|android|none] "
-                         "[--no-overlay]")
-    deploy(arguments[0], ROOT / "installer/payload", ROOT / "local/emulator", phone, "--no-overlay" not in sys.argv)
+                         "[--no-overlay] [--headless]  |  python scripts/emulator.py --stop")
+    deploy(arguments[0], ROOT / "installer/payload", ROOT / "local/emulator", phone, "--no-overlay" not in sys.argv,
+           headless="--headless" in sys.argv)
