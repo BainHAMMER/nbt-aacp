@@ -105,6 +105,8 @@ bool pb_varint(const uint8_t*& p, const uint8_t* e, unsigned long long& v)
     return false;
 }
 
+} // namespace, for pb_field: aa_bt.c reads with it too (aa_video_capture.h)
+
 // First occurrence of field num in a message: varint -> *v, length-delimited -> *d / *n.
 // Returns the wire type (0 or 2) or -1 if the field is missing or the message is malformed.
 int pb_field(const uint8_t* p, size_t len, unsigned num, unsigned long long* v, const uint8_t** d, size_t* n)
@@ -147,6 +149,8 @@ int pb_field(const uint8_t* p, size_t len, unsigned num, unsigned long long* v, 
     }
     return -1;
 }
+
+namespace {
 
 // sub-message (or bytes) field num
 bool pb_sub(const uint8_t* p, size_t len, unsigned num, const uint8_t** d, size_t* n)

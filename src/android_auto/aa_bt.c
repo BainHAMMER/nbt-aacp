@@ -32,6 +32,7 @@
 #include <unistd.h>
 
 #include "../wifi/wifi_link.h"
+#include "aa_video_capture.h"
 
 #define AA_BT_SCP_PATH "/dev/scp_pss"
 #define AA_BT_CLIENT   "AAWifi"
@@ -65,7 +66,7 @@ static volatile int g_need_disconnect;
 
 static void gcf_wake(void);
 
-/* ---- Minimal protobuf encoder / decoder for Wireless AA RFCOMM ---- */
+/* ---- Minimal protobuf encoder for Wireless AA RFCOMM (the reader is aa_video_capture.cpp's pb_field) ---- */
 
 static size_t pb_varint(unsigned char* out, size_t cap, uint64_t v)
 {
@@ -104,22 +105,6 @@ static size_t pb_field_string(unsigned char* out, size_t cap, unsigned field, co
         return 0;
     memcpy(out + n1 + n2, s, slen);
     return n1 + n2 + slen;
-}
-
-static size_t pb_read_varint(const unsigned char* in, size_t len, uint64_t* out)
-{
-    uint64_t v = 0;
-    unsigned shift = 0;
-    size_t i;
-    for (i = 0; i < len && i < 10; ++i) {
-        v |= (uint64_t)(in[i] & 0x7Fu) << shift;
-        if ((in[i] & 0x80u) == 0) {
-            *out = v;
-            return i + 1;
-        }
-        shift += 7;
-    }
-    return 0;
 }
 
 static size_t wrap_frame(unsigned char* out, size_t cap, unsigned short msg_id, const unsigned char* pb, size_t plen)
@@ -179,47 +164,6 @@ static size_t encode_info_response(unsigned char* out, size_t cap, const struct 
         return 0;
     n += k;
     return wrap_frame(out, cap, AA_BT_MSG_WIFI_INFO_RESPONSE, pb, n);
-}
-
-static int decode_status_field(const unsigned char* pb, size_t len, unsigned target_field, int* status_out)
-{
-    size_t pos = 0;
-    while (pos < len) {
-        uint64_t tag = 0, val = 0;
-        size_t n = pb_read_varint(pb + pos, len - pos, &tag);
-        unsigned field, wire;
-        if (!n)
-            return -1;
-        pos += n;
-        field = (unsigned)(tag >> 3);
-        wire = (unsigned)(tag & 7u);
-        if (wire == 0) {
-            n = pb_read_varint(pb + pos, len - pos, &val);
-            if (!n)
-                return -1;
-            pos += n;
-            if (field == target_field) {
-                *status_out = (int)(int32_t)val;
-                return 0;
-            }
-        } else if (wire == 1) {
-            if (len - pos < 8)
-                return -1;
-            pos += 8;
-        } else if (wire == 2) {
-            n = pb_read_varint(pb + pos, len - pos, &val);
-            if (!n || val > len - pos - n)
-                return -1;
-            pos += n + (size_t)val;
-        } else if (wire == 5) {
-            if (len - pos < 4)
-                return -1;
-            pos += 4;
-        } else {
-            return -1;
-        }
-    }
-    return -1;
 }
 
 /* ---- Plain-text GCF helpers ---- */
@@ -354,13 +298,13 @@ static void* rfcomm_worker(void* arg)
                 }
                 printf("AA_BT_WIFI_INFO_SENT len=%u\n", (unsigned)n);
             } else if (mid == AA_BT_MSG_WIFI_START_RESPONSE) {
-                int st = -999;
-                if (!decode_status_field(rx + 4, plen, 3, &st))
-                    printf("AA_BT_START_RESPONSE status=%d\n", st);
+                unsigned long long st;
+                if (pb_field(rx + 4, plen, 3, &st, NULL, NULL) == 0)
+                    printf("AA_BT_START_RESPONSE status=%d\n", (int)st);
             } else if (mid == AA_BT_MSG_WIFI_CONNECT_STATUS) {
-                int st = -999;
-                if (!decode_status_field(rx + 4, plen, 1, &st))
-                    printf("AA_BT_CONNECT_STATUS status=%d\n", st);
+                unsigned long long st;
+                if (pb_field(rx + 4, plen, 1, &st, NULL, NULL) == 0)
+                    printf("AA_BT_CONNECT_STATUS status=%d\n", (int)st);
                 /* Handshake finished (either phone joined Wi-Fi or failed and will retry):
                  * close /dev/AA1 from this same thread and wake bt_thread to disconnect the handle. */
                 g_need_disconnect = 1;
