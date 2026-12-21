@@ -409,6 +409,32 @@ static int ac_label_type(const char* l, struct ac_result* r)
 }
 
 /* the icon left of the distance: its components; a ring of arcs with a digit inside, or one icon */
+/* Waze's destination card (2026-12-21, the iPhone through ChairPlay with the car's AltScreen declaration): its icon, a
+ * round chequered flag with a pin, stands above the distance in the middle of the card (x about 600..680, y 18..97),
+ * nothing left of the distance; the destination's name is the street line under it. Taken by where it stands and its
+ * shape (a roughly square group about 80 pixels across): Android Auto's destination, 39 (cp_iap2.c's arrival). */
+static int ac_destination(const struct ac_line* d, struct ac_result* r)
+{
+    int x0 = AC_W, y0 = AC_H, x1 = -1, y1 = -1, n = 0;
+    for (int k = 0; k < ac.nc; ++k) {
+        const struct ac_comp* c = &ac.c[k];
+        const int cx = (c->x0 + c->x1) / 2;
+        if (c->y1 < d->y0 - 2 && cx > AC_W * 2 / 5 && cx < AC_W * 3 / 5) {
+            ++n;
+            if (c->x0 < x0) x0 = c->x0;
+            if (c->y0 < y0) y0 = c->y0;
+            if (c->x1 > x1) x1 = c->x1;
+            if (c->y1 > y1) y1 = c->y1;
+        }
+    }
+    const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (!n || w < 50 || w > 130 || h < 50 || h > 130 || w * 10 < h * 7 || h * 10 < w * 7)
+        return 0;
+    r->type = 39;
+    r->angle = r->has_angle = r->exit_no = 0;
+    return 1;
+}
+
 static int ac_icon(const struct ac_line* d, struct ac_result* r)
 {
     int ks[32], nk = 0, x0 = AC_W, y0 = AC_H, x1 = -1, y1 = -1;
@@ -424,7 +450,7 @@ static int ac_icon(const struct ac_line* d, struct ac_result* r)
         }
     }
     if (!nk)
-        return 0;
+        return ac_destination(d, r);
     /* a ring: several parts around a digit in the middle of their box (its number; a ring whose digit is not known is
      * still a roundabout). The thin digits seen were 1 and 3, the others are Inter's: on test cards drawn with the
      * iPhone's font (54 rings, 1..9, three sizes, two weights) 50 read, 4 without a number, none wrong; 8 nearer
