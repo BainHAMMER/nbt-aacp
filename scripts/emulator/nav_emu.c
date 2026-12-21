@@ -14,6 +14,7 @@
  */
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <strings.h>
 #include <sys/socket.h>
@@ -115,6 +116,7 @@ static int get(const char* path, struct answer* a)
         close(s);
         return -1;
     }
+    const long long t0 = ms_now();
     unsigned cap = 1 << 16, got = 0;
     unsigned char* buf = malloc(cap + 1);
     int r;
@@ -128,6 +130,8 @@ static int get(const char* path, struct answer* a)
         }
     }
     close(s);
+    if (ms_now() - t0 > 1000)
+        say("ChairPlay: %s took %lld ms for %u bytes", path, ms_now() - t0, got);
     if (!buf) return -1;
     buf[got] = 0;
     unsigned char* body = NULL;
@@ -289,15 +293,17 @@ static void altscreen(void)
 #endif
 #define SIGN_EVERY_MS 500
 
-static void speed_sign(void)
+static volatile int g_waze;   /* Waze guides: its card is in nav.state, not the iPhone's own guidance (main loop) */
+
+/* a thread of its own, as nbt_decoder's reader: the CarPlay picture is large (1280 x 480, I420), and its transfer must
+ * not hold up the card's */
+static void* speed_sign(void* arg)
 {
-    static long long last, seq;
-    const long long now = ms_now();
-    /* nbt_decoder: the sign only while Waze guides (nav.state is its card, not the iPhone's own guidance) */
-    const int waze = g_pub.have_shown && g_pub.shown.status == 1 && !iap2_nav_active();
-    if (now - last < SIGN_EVERY_MS || !waze || access(FLAG_SIGN, F_OK) != 0 || access(FLAG_NAV_OFF, F_OK) == 0)
-        return;
-    last = now;
+    (void)arg;
+    long long seq = 0;
+    for (;; usleep(SIGN_EVERY_MS * 1000)) {
+    if (!g_waze || access(FLAG_SIGN, F_OK) != 0 || access(FLAG_NAV_OFF, F_OK) == 0)
+        continue;
     char path[100];
     struct answer a;
     snprintf(path, sizeof path, "/api/frame?after=%lld&wait=0", seq);
@@ -312,6 +318,8 @@ static void speed_sign(void)
         sli_track(speed, alert, ms_now());
     }
     free(a.body);
+    }
+    return 0;
 }
 
 int main(int argc, char** argv)
@@ -325,12 +333,14 @@ int main(int argc, char** argv)
     g_header = argv[3];
     mkdir("/fs/ram3/nbt-aa-native", 0777);
     say("route guidance and Waze's card from ChairPlay at %s:%d", g_host, g_port);
+    pthread_t sign;
+    pthread_create(&sign, 0, speed_sign, 0);
     for (;;) {
         const long long began = ms_now();
         guidance();
         if (GUIDING && ms_now() - g_rg.written > 5000) nav_write();   /* as nbt_carplay: fresh for nbt_cluster */
         altscreen();
-        speed_sign();
+        g_waze = g_pub.have_shown && g_pub.shown.status == 1 && !iap2_nav_active();
         if (ms_now() - began < 100) usleep(100000);   /* never a tight loop, whatever ChairPlay answers */
     }
 }
