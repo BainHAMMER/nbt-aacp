@@ -248,9 +248,14 @@ CHAIRPLAY_AT = "127.0.0.1:7529"            # its ui.port's default; another PC's
 # cp_alt.c declares it (1280x200, the turn card: Waze's card for the cluster); and its position to the iPhone over
 # CarPlay, for the web page's Route Simulation (route_emu.c): off, ChairPlay played the drive but the iPhone got nothing
 # ("carplay-reconnect-needed", emulator 2026-12-21); the iPhone learns of it when it connects
+# The AltScreen as the car declares it (cp_alt.c), so the iPhone draws Waze's card as in the car: the turn card with the
+# ETA on top (the same initialURL), the whole 1280x200 as its view area (ChairPlay's default: the middle three eighths,
+# a boxed card the reader's templates did not know, emulator 2026-12-21), and the appearance left to the iPhone, as the
+# car's automatic one without a headlights value (ChairPlay's default follows Windows' theme)
 CHAIRPLAY_SETTINGS = {"display.width": "1280", "display.height": "480", "display.fps": "30",
                       "altscreen.enabled": "true", "altscreen.width": "1280", "altscreen.height": "200",
-                      "altscreen.content": "card"}
+                      "altscreen.content": "card", "altscreen.cards": "top", "altscreen.card.area": "full",
+                      "display.theme": "phone"}
 CHAIRPLAY_GPS = {"gps.enabled": "true", "gps.method": "carplay"}   # in its file; a running one: POST gps-enabled
 
 
