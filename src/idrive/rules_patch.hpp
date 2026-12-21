@@ -24,8 +24,8 @@
 //     whose check mark is the row's own state, which a plugin's list cannot set; listc2type2d is the same row with
 //     the picture out of the list: column 1 the mark, 2 the name, 3 what it does). The "HeaderAndDetail" rule with
 //     the widget's name changed, the sizes' column properties left out and the Time zone list's properties added
-//     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 22 (there
-//     32: about 58 letters in a line, 24: about 71; ours has up to 75).
+//     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 32 as there
+//     (about 58 letters in a line).
 // All go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
 // rows drew that way; without the rules the same lists draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
@@ -46,7 +46,7 @@ const unsigned kTickMargin=2088, kTickMarginValue=2, kTickY=861;
 const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-endian
 const char* const kChoiceHint="Choice";
 const char* const kChoiceWidget="listc2type2d";
-const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=22;
+const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=32;
 const unsigned kBoxedLeftCut=2093;
 
 struct Buf { unsigned char* d; size_t n, cap; bool bad; };
