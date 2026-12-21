@@ -29,7 +29,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/select.h>
 #include <unistd.h>
 
 #include "../wifi/wifi_link.h"
@@ -51,6 +50,7 @@
 #define AA_BT_AP_TYPE_STATIC         0
 
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_tx_m = PTHREAD_MUTEX_INITIALIZER;
 static struct wl_up g_up;
 static unsigned short g_port = 5277;
 static int g_busy;
@@ -58,11 +58,12 @@ static volatile int g_stop;
 static int g_started;
 static pthread_t g_bt_thread;
 
+static int g_scp_fd = -1;
 static int g_uspp_handle = -1;
-static int g_dev_fd = -1;
-static volatile int g_worker_stop;
-static int g_worker_joinable;
-static pthread_t g_worker;
+static volatile int g_worker_running;
+static volatile int g_need_disconnect;
+
+static void gcf_wake(void);
 
 /* ---- Minimal protobuf encoder / decoder for Wireless AA RFCOMM ---- */
 
@@ -271,17 +272,6 @@ static int gcf_int(const char* msg, const char* key, int* out)
 
 /* ---- /dev/AA1 RFCOMM worker ---- */
 
-static void close_dev_fd(void)
-{
-    int fd;
-    pthread_mutex_lock(&g_m);
-    fd = g_dev_fd;
-    g_dev_fd = -1;
-    pthread_mutex_unlock(&g_m);
-    if (fd >= 0)
-        close(fd);
-}
-
 static int write_all(int fd, const unsigned char* buf, size_t len)
 {
     while (len > 0) {
@@ -308,7 +298,7 @@ static void* rfcomm_worker(void* arg)
     unsigned short port;
     (void)arg;
 
-    for (tries = 0; tries < 20 && !g_stop && !g_worker_stop; ++tries) {
+    for (tries = 0; tries < 20 && !g_stop; ++tries) {
         fd = open(AA_BT_DEV_PATH, O_RDWR);
         if (fd >= 0)
             break;
@@ -316,16 +306,10 @@ static void* rfcomm_worker(void* arg)
     }
     if (fd < 0) {
         printf("AA_BT_DEV_OPEN_FAILED path=%s errno=%d\n", AA_BT_DEV_PATH, errno);
-        return NULL;
+        goto done;
     }
 
     pthread_mutex_lock(&g_m);
-    if (g_stop || g_worker_stop) {
-        pthread_mutex_unlock(&g_m);
-        close(fd);
-        return NULL;
-    }
-    g_dev_fd = fd;
     up = g_up;
     port = g_port;
     pthread_mutex_unlock(&g_m);
@@ -338,7 +322,7 @@ static void* rfcomm_worker(void* arg)
     printf("AA_BT_START_REQUEST_SENT ip=%u.%u.%u.%u port=%u\n", (unsigned)up.ip[0], (unsigned)up.ip[1],
            (unsigned)up.ip[2], (unsigned)up.ip[3], (unsigned)port);
 
-    while (!g_stop && !g_worker_stop) {
+    while (!g_stop) {
         const ssize_t r = read(fd, rx + have, sizeof(rx) - have);
         if (r < 0) {
             if (errno == EINTR)
@@ -377,6 +361,10 @@ static void* rfcomm_worker(void* arg)
                 int st = -999;
                 if (!decode_status_field(rx + 4, plen, 1, &st))
                     printf("AA_BT_CONNECT_STATUS status=%d\n", st);
+                /* Handshake finished (either phone joined Wi-Fi or failed and will retry):
+                 * close /dev/AA1 from this same thread and wake bt_thread to disconnect the handle. */
+                g_need_disconnect = 1;
+                goto out;
             }
 
             if (have > total)
@@ -386,69 +374,59 @@ static void* rfcomm_worker(void* arg)
     }
 
 out:
-    close_dev_fd();
+    close(fd);
+done:
+    g_worker_running = 0;
+    if (g_need_disconnect)
+        gcf_wake();
     return NULL;
 }
 
-static void stop_worker(void)
-{
-    pthread_t t;
-    int do_join = 0;
-    g_worker_stop = 1;
-    close_dev_fd();
-    pthread_mutex_lock(&g_m);
-    if (g_worker_joinable) {
-        t = g_worker;
-        g_worker_joinable = 0;
-        do_join = 1;
-    }
-    pthread_mutex_unlock(&g_m);
-    if (do_join)
-        pthread_join(t, NULL);
-}
+/* ---- /dev/scp_pss GCF loop ----
+ *
+ * RmssService (/dev/scp_pss) does not implement _IO_NOTIFY (select() returns immediately)
+ * and ignores O_NONBLOCK (StarRec_RmssSub_RmRead always blocks with _RESMGR_NOREPLY when
+ * the queue is empty). Its RmWrite handler is independent, so sending a harmless
+ * BSS_GAP_SupportedServicesGet wakes a blocked read() in ~1 ms. */
 
-/* ---- /dev/scp_pss GCF loop ---- */
-
-static int gcf_send(int scp_fd, const char* msg)
+static int gcf_send(const char* msg)
 {
     const size_t len = strlen(msg);
-    return (write(scp_fd, msg, len) == (ssize_t)len) ? 0 : -1;
+    ssize_t w = -1;
+    pthread_mutex_lock(&g_tx_m);
+    if (g_scp_fd >= 0)
+        w = write(g_scp_fd, msg, len);
+    pthread_mutex_unlock(&g_tx_m);
+    return (w == (ssize_t)len) ? 0 : -1;
 }
 
-static int gcf_read_once(int scp_fd, char* buf, size_t cap, int wait_ms)
+static void gcf_wake(void)
 {
-    fd_set rfds;
-    struct timeval tv;
-    int rc;
-    ssize_t r;
+    gcf_send("CALL " AA_BT_CLIENT ":0 BSS_GAP_SupportedServicesGet ;");
+}
 
-    FD_ZERO(&rfds);
-    FD_SET(scp_fd, &rfds);
-    tv.tv_sec = wait_ms / 1000;
-    tv.tv_usec = (wait_ms % 1000) * 1000;
-    rc = select(scp_fd + 1, &rfds, NULL, NULL, &tv);
-    if (rc < 0)
-        return (errno == EINTR) ? 0 : -1;
-    if (rc == 0)
-        return 0;
-    r = read(scp_fd, buf, cap - 1);
+static int gcf_read(int scp_fd, char* buf, size_t cap)
+{
+    ssize_t r;
+    do {
+        r = read(scp_fd, buf, cap - 1);
+    } while (r < 0 && errno == EINTR && !g_stop);
     if (r <= 0)
         return -1;
     buf[r] = '\0';
     return (int)r;
 }
 
-static int gcf_wait_for(int scp_fd, const char* match, char* out, size_t cap, int timeout_ms)
+/* Read up to `max_msgs` GCF messages until one contains `match`. Returns 1 if matched, 0 if not, -1 on read error. */
+static int gcf_wait_reply(int scp_fd, const char* match, char* out, size_t cap, int max_msgs)
 {
-    int elapsed = 0;
-    while (elapsed < timeout_ms && !g_stop) {
-        const int step = (timeout_ms - elapsed < 100) ? (timeout_ms - elapsed) : 100;
-        const int n = gcf_read_once(scp_fd, out, cap, step);
+    int i;
+    for (i = 0; i < max_msgs; ++i) {
+        const int n = gcf_read(scp_fd, out, cap);
         if (n < 0)
             return -1;
-        if (n > 0 && strstr(out, match))
+        if (strstr(out, match))
             return 1;
-        elapsed += step;
     }
     return 0;
 }
@@ -464,21 +442,24 @@ static void* bt_thread(void* arg)
         printf("AA_BT_UNAVAILABLE path=%s errno=%d (%s)\n", AA_BT_SCP_PATH, errno, strerror(errno));
         return NULL;
     }
+    pthread_mutex_lock(&g_tx_m);
+    g_scp_fd = scp_fd;
+    pthread_mutex_unlock(&g_tx_m);
 
-    if (gcf_send(scp_fd, "CTRL REGS " AA_BT_CLIENT " GCF_Version='1.0' INFO='" AA_BT_CLIENT
-                         "' VERSION='1.0' CONFIG={};") < 0) {
+    if (gcf_send("CTRL REGS " AA_BT_CLIENT " GCF_Version='1.0' INFO='" AA_BT_CLIENT
+                 "' VERSION='1.0' CONFIG={};") < 0 ||
+        gcf_wait_reply(scp_fd, "CTRL CNFG", buf, sizeof(buf), 4) <= 0) {
         puts("AA_BT_GCF_INIT_FAILED step=REGS");
         goto cleanup;
     }
-    gcf_wait_for(scp_fd, "CTRL CNFG", buf, sizeof(buf), 500);
 
-    if (gcf_send(scp_fd, "CTRL REGA " AA_BT_CLIENT " ADDR=" AA_BT_CLIENT ";") < 0) {
+    if (gcf_send("CTRL REGA " AA_BT_CLIENT " ADDR=" AA_BT_CLIENT ";") < 0) {
         puts("AA_BT_GCF_INIT_FAILED step=REGA");
         goto cleanup;
     }
     usleep(50000);
 
-    if (gcf_send(scp_fd, "CTRL REGF " AA_BT_CLIENT ";") < 0) {
+    if (gcf_send("CTRL REGF " AA_BT_CLIENT ";") < 0) {
         puts("AA_BT_GCF_INIT_FAILED step=REGF");
         goto cleanup;
     }
@@ -486,8 +467,7 @@ static void* bt_thread(void* arg)
 
     snprintf(cmd, sizeof(cmd),
              "CALL " AA_BT_CLIENT ":%d BSS_GAP_RegisterEvents event_list={'BSS_GAP_SERVICE_REQUEST'} ;", call_id++);
-    if (gcf_send(scp_fd, cmd) < 0 ||
-        gcf_wait_for(scp_fd, "BSS_GAP_RegisterEvents", buf, sizeof(buf), 2000) <= 0 ||
+    if (gcf_send(cmd) < 0 || gcf_wait_reply(scp_fd, "BSS_GAP_RegisterEvents", buf, sizeof(buf), 8) <= 0 ||
         !strstr(buf, "BSS_GAP_ERROR_NONE")) {
         puts("AA_BT_REGISTER_EVENTS_FAILED");
         goto cleanup;
@@ -496,23 +476,26 @@ static void* bt_thread(void* arg)
     /* Register the 128-bit Wireless AA UUID in the single DevB slot; if a crashed run left it
      * registered, deregister and retry once. */
     for (attempt = 0; attempt < 2 && !registered && !g_stop; ++attempt) {
+        int rrc;
+        buf[0] = '\0';
         snprintf(cmd, sizeof(cmd),
                  "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidRegister name='" AA_BT_SERVICE "' uuidReg='" AA_BT_UUID
                  "' uuidCon='' type=DevB ;",
                  call_id++);
-        if (gcf_send(scp_fd, cmd) < 0)
+        if (gcf_send(cmd) < 0)
             break;
         reg_attempted = 1;
-        if (gcf_wait_for(scp_fd, "BSS_GAP_SppUuidRegister", buf, sizeof(buf), 2000) > 0 &&
-            strstr(buf, "BSS_GAP_ERROR_NONE")) {
+        rrc = gcf_wait_reply(scp_fd, "BSS_GAP_SppUuidRegister", buf, sizeof(buf), 8);
+        if (rrc > 0 && strstr(buf, "BSS_GAP_ERROR_NONE")) {
             registered = 1;
             break;
         }
+        printf("AA_BT_UUID_REGISTER_ATTEMPT n=%d rc=%d resp=%.120s\n", attempt + 1, rrc, buf);
         if (attempt == 0) {
             snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "' ;",
                      call_id++);
-            if (gcf_send(scp_fd, cmd) == 0)
-                gcf_wait_for(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 1000);
+            if (gcf_send(cmd) == 0)
+                gcf_wait_reply(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 8);
         }
     }
     if (!registered) {
@@ -522,13 +505,25 @@ static void* bt_thread(void* arg)
     printf("AA_BT_REGISTERED service=%s uuid=%s\n", AA_BT_SERVICE, AA_BT_UUID);
 
     while (!g_stop) {
-        const int n = gcf_read_once(scp_fd, buf, sizeof(buf), 200);
+        const int n = gcf_read(scp_fd, buf, sizeof(buf));
+        if (g_need_disconnect && !g_worker_running) {
+            int h;
+            g_need_disconnect = 0;
+            pthread_mutex_lock(&g_m);
+            h = g_uspp_handle;
+            g_uspp_handle = -1;
+            pthread_mutex_unlock(&g_m);
+            if (h >= 0) {
+                snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_USPP_Disconnect handle=%d ;", call_id++, h);
+                gcf_send(cmd);
+            }
+        }
+        if (g_stop)
+            break;
         if (n < 0) {
             puts("AA_BT_SCP_READ_FAILED");
             break;
         }
-        if (n == 0)
-            continue;
 
         if (strstr(buf, "BSS_GAP_SERVICE_REQUEST")) {
             char svc[64] = "", addr[64] = "";
@@ -549,18 +544,22 @@ static void* bt_thread(void* arg)
                      "CALL " AA_BT_CLIENT ":%d BSS_USPP_Connect instance='" AA_BT_INSTANCE
                      "' address='%s' uuid='" AA_BT_UUID "' ;",
                      call_id++, addr);
-            gcf_send(scp_fd, cmd);
+            gcf_send(cmd);
         } else if (strstr(buf, "BSS_USPP_Connect")) {
             if (strstr(buf, "BSS_USPP_OK")) {
                 int h = -1;
+                pthread_t tid;
                 gcf_int(buf, "handle", &h);
-                stop_worker();
-                g_worker_stop = 0;
                 pthread_mutex_lock(&g_m);
                 g_uspp_handle = h;
-                if (pthread_create(&g_worker, NULL, rfcomm_worker, NULL) == 0)
-                    g_worker_joinable = 1;
                 pthread_mutex_unlock(&g_m);
+                if (!g_worker_running) {
+                    g_worker_running = 1;
+                    if (pthread_create(&tid, NULL, rfcomm_worker, NULL) == 0)
+                        pthread_detach(tid);
+                    else
+                        g_worker_running = 0;
+                }
                 printf("AA_BT_CONNECTED handle=%d dev=%s\n", h, AA_BT_DEV_PATH);
             } else {
                 puts("AA_BT_CONNECT_FAILED");
@@ -569,7 +568,7 @@ static void* bt_thread(void* arg)
     }
 
 cleanup:
-    /* Disconnect and deregister BEFORE joining rfcomm_worker so the DevB slot is always freed. */
+    /* Disconnect any open RFCOMM handle and deregister the SDP UUID cleanly. */
     {
         int h;
         pthread_mutex_lock(&g_m);
@@ -578,19 +577,20 @@ cleanup:
         pthread_mutex_unlock(&g_m);
         if (h >= 0) {
             snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_USPP_Disconnect handle=%d ;", call_id++, h);
-            if (gcf_send(scp_fd, cmd) == 0)
-                gcf_read_once(scp_fd, buf, sizeof(buf), 300);
+            if (gcf_send(cmd) == 0)
+                gcf_wait_reply(scp_fd, "BSS_USPP_Disconnect", buf, sizeof(buf), 8);
         }
     }
-    close_dev_fd();
     if (registered || reg_attempted) {
         snprintf(cmd, sizeof(cmd), "CALL " AA_BT_CLIENT ":%d BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "' ;",
                  call_id++);
-        if (gcf_send(scp_fd, cmd) == 0)
-            gcf_read_once(scp_fd, buf, sizeof(buf), 500);
+        if (gcf_send(cmd) == 0)
+            gcf_wait_reply(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 8);
     }
+    pthread_mutex_lock(&g_tx_m);
+    g_scp_fd = -1;
+    pthread_mutex_unlock(&g_tx_m);
     close(scp_fd);
-    stop_worker();
     puts("AA_BT_STOPPED");
     return NULL;
 }
@@ -608,9 +608,8 @@ int aa_bt_start(const struct wl_up* up, unsigned short port)
     g_busy = 0;
     g_stop = 0;
     g_uspp_handle = -1;
-    g_dev_fd = -1;
-    g_worker_stop = 0;
-    g_worker_joinable = 0;
+    g_worker_running = 0;
+    g_need_disconnect = 0;
     if (pthread_create(&g_bt_thread, NULL, bt_thread, NULL) != 0) {
         pthread_mutex_unlock(&g_m);
         return -1;
@@ -646,6 +645,8 @@ void aa_bt_stop(void)
     g_stop = 1;
     t = g_bt_thread;
     pthread_mutex_unlock(&g_m);
-    if (started)
+    if (started) {
+        gcf_wake();
         pthread_join(t, NULL);
+    }
 }
