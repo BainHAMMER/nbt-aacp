@@ -714,7 +714,18 @@ Seen g_seen = { false, false, false, { 0 }, { 0 } };   // its last key, turn and
 bool g_awake = false;                 // iDrive has had a message of the controller (it drops the first one)
 void onE5(const nbt::most::View& m, void*) {   // MOST thread: the real controller's messages, not ours
     if (m.op != 0xC || !m.data || !g_most || m.src == g_most->deviceId() || m.dst == g_most->deviceId()) return;
-    if (m.src >= 0x2000 && m.src <= 0x2FFF) return;   // a program of the head unit: nbt_knob's own keys (car 2026-12-16: 2067)
+    if (m.src >= 0x2000 && m.src <= 0x2FFF) {   // a program of the head unit: nbt_knob's own keys (car 2026-12-16: 2067)
+        // ... except the controller's periodic status (E5/0F C06, every 2 s), which only the controller sends (none of
+        // our programs does) and which goes to iDrive: iDrive's address. In the car it comes from 3002 (below); in the
+        // emulator the controller is a program's device (2002), and without this the keys went to the car's 2021
+        // instead of the emulator's iDrive (2003; owner 2026-12-21)
+        if (m.fkt == 0xC06) {
+            pthread_mutex_lock(&g_ctrlMx);
+            if (!g_dst) g_dst = m.dst;
+            pthread_mutex_unlock(&g_ctrlMx);
+        }
+        return;
+    }
     if (m.fkt == 0xC30 && m.inst == 1) {
         pthread_mutex_lock(&g_ctrlMx);
         g_seen.config = true;
