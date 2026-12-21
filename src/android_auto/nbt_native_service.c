@@ -1265,12 +1265,12 @@ static void local_wifi_up(Child* wifi, Child* gate)
 static void local_wifi_wired(Child* wifi, Child* gate)
 {
     static long long wifi_next;
+    end(&g_btlink);   /* before the gate: it closes the phone's channel, and until then BMW's iPod driver stays out */
+    unlink(NBT_AA_PHONE);
     if (alive(gate)) {
         printf("[native] local wireless: nbt_iapgate stopped (a wired iPhone)\n");
         end(gate);
     }
-    end(&g_btlink);
-    unlink(NBT_AA_PHONE);
     if (!alive(wifi) && ms() >= wifi_next) {
         char* args[] = {"./nbt_wifi", 0};
         unlink(WIFI_SOCKET);
@@ -1287,7 +1287,7 @@ static void local_wifi_down(Child* wifi, Child* gate, const char* why)
     if (!alive(wifi) && !alive(gate) && !alive(&g_btlink))
         return;
     printf("[native] local wireless: stopping nbt_wifi, nbt_iapgate and nbt_btlink (%s)\n", why);
-    end(&g_btlink);
+    end(&g_btlink);   /* closes the phone's channel first; the gate last, it keeps BMW's iPod driver out until then */
     unlink(NBT_AA_PHONE);
     end(wifi);
     end(gate);

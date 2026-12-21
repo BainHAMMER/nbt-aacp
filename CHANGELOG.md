@@ -16,7 +16,9 @@ switched on.
 **Wireless CarPlay without a bridge board** ([docs](docs/WIRELESS-LOCAL-WIFI.md))
 
 - The head unit need not be coded `BTAS_IAP` any more: the iPhone's iAP channel over the car's Bluetooth is opened by our
-  own `nbt_btlink`. A coded car works as before: host.
+  own `nbt_btlink`: car. A coded car works as before: host.
+- Unticking the phone for wireless during CarPlay: the phone's channel is closed before our Bluetooth services are
+  removed (car 2026-12-22: the head unit restarted shortly after; that this was the cause is not shown yet): host.
 - Wireless Android Auto and CarPlay side by side: the phone that comes decides, no switch
   ([docs](docs/WIRELESS-ANDROID-AUTO.md)): host.
 - With a USB Wi-Fi stick in the car's USB port. TP-Link Archer T2U (RTL8821AU): car. Archer T3U and Mercusys MA30N

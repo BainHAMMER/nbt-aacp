@@ -88,6 +88,7 @@ static pthread_mutex_t g_tx_m = PTHREAD_MUTEX_INITIALIZER;
 static struct wl_up g_up;
 static unsigned short g_port = 5277;
 static volatile int g_stop;
+static volatile int g_done;                /* bt_thread is over */
 static int g_started;
 static pthread_t g_bt_thread;
 
@@ -115,6 +116,8 @@ static struct ask {
 } g_asks[16];
 
 static void gcf_wake(void);
+
+#define AA_BT_END_MS 3500   /* for the whole end; native_service kills nbt_btlink 5 s after its SIGTERM */
 
 static long long now_ms(void)
 {
@@ -548,7 +551,7 @@ static int gcf_read(int scp_fd, char* buf, size_t cap)
 }
 
 /* Read up to `max_msgs` GCF messages until one contains `match`. Returns 1 if matched, 0 if not, -1 on read error.
- * Once g_stop is set nothing more is waited for: a read then returns only with aa_bt_stop()'s gcf_wake() answer. */
+ * Once g_stop is set nothing more is waited for here (gcf_wait_end() does). */
 static int gcf_wait_reply(int scp_fd, const char* match, char* out, size_t cap, int max_msgs)
 {
     int i;
@@ -557,6 +560,22 @@ static int gcf_wait_reply(int scp_fd, const char* match, char* out, size_t cap, 
         if (n < 0)
             return -1;
         if (strstr(out, match))
+            return 1;
+    }
+    return 0;
+}
+
+/* the same at the end, until a time: aa_bt_stop() keeps sending gcf_wake(), so a read returns also when the answer
+ * does not come. 1 answered */
+static int gcf_wait_end(int scp_fd, const char* match, char* out, size_t cap, long long until)
+{
+    if (!g_stop)   /* the connection failed, no stop: nobody wakes a read */
+        return gcf_wait_reply(scp_fd, match, out, cap, 8) > 0;
+    while (now_ms() < until) {
+        if (gcf_read(scp_fd, out, cap) < 0) {
+            if (errno != EINTR)
+                return 0;
+        } else if (strstr(out, match))
             return 1;
     }
     return 0;
@@ -960,7 +979,8 @@ static void connect_answer(const char* buf)
 static int bt_run(int say)
 {
     static char buf[16384];   /* a device list has every paired device */
-    int scp_fd, registered = 0, iap, attempted = 0, h[2], i;
+    int scp_fd, registered = 0, iap, attempted = 0, open_link = 0, h[2], i;
+    long long until;
 
     scp_fd = open(AA_BT_SCP_PATH, O_RDWR);
     if (scp_fd < 0) {
@@ -1041,7 +1061,10 @@ static int bt_run(int say)
     }
 
 cleanup:
-    /* the links, then the registrations (a UUID with a link stays registered) */
+    /* The links, then the registrations, each only after the answer to the one before: BMW's stack takes the port
+     * (/dev/IAP1) away before it answers the disconnect. Until 2026-12-22 nothing was waited for once stopping, the
+     * registrations went while the link was still closing (car: the head unit restarted after the phone was unticked
+     * for wireless during CarPlay). A link that does not close: the registrations stay, the next start clears them. */
     pthread_mutex_lock(&g_m);
     g_ready = 0;
     h[0] = g_uspp_handle;
@@ -1051,14 +1074,21 @@ cleanup:
     iap = g_iap_ours;
     g_iap_ours = 0;
     pthread_mutex_unlock(&g_m);
+    until = now_ms() + AA_BT_END_MS;
     for (i = 0; i < 2; ++i)
-        if (h[i] >= 0 && gcf_call("BSS_USPP_Disconnect handle=%d", h[i]) >= 0)
-            gcf_wait_reply(scp_fd, "BSS_USPP_Disconnect", buf, sizeof(buf), 8);
-    if (attempted) {
-        if (gcf_call("BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "'") >= 0)
-            gcf_wait_reply(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 8);
-        if (iap != 2 && gcf_call("BSS_GAP_SppUuidDeregister name='" IAP_SERVICE "'") >= 0)
-            gcf_wait_reply(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), 8);
+        if (h[i] >= 0) {
+            const int ok = gcf_call("BSS_USPP_Disconnect handle=%d", h[i]) >= 0 &&
+                           gcf_wait_end(scp_fd, "BSS_USPP_Disconnect", buf, sizeof(buf), until);
+            printf("AA_BT_END link=%s closed=%d\n", i ? "iap" : "aa", ok);
+            open_link |= !ok;
+        }
+    if (attempted && !open_link) {
+        int ok = gcf_call("BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "'") >= 0 &&
+                 gcf_wait_end(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), until);
+        if (iap != 2)
+            ok &= gcf_call("BSS_GAP_SppUuidDeregister name='" IAP_SERVICE "'") >= 0 &&
+                  gcf_wait_end(scp_fd, "BSS_GAP_SppUuidDeregister", buf, sizeof(buf), until);
+        printf("AA_BT_END deregistered=%d\n", ok);
     }
     pthread_mutex_lock(&g_tx_m);
     g_scp_fd = -1;
@@ -1081,6 +1111,7 @@ static void* bt_thread(void* arg)
             usleep(100000);
     }
     puts("AA_BT_STOPPED");
+    g_done = 1;
     return NULL;
 }
 
@@ -1092,7 +1123,7 @@ int aa_bt_start(unsigned short port)
         return 0;
     }
     g_port = port ? port : 5277;
-    g_stop = 0;
+    g_stop = g_done = 0;
     g_uspp_handle = -1;
     g_worker_running = 0;
     g_need_disconnect = 0;
@@ -1126,7 +1157,18 @@ void aa_bt_stop(void)
     t = g_bt_thread;
     pthread_mutex_unlock(&g_m);
     if (started) {
-        gcf_wake();
-        pthread_join(t, NULL);
+        const long long until = now_ms() + AA_BT_END_MS + 500;
+        int n;
+        for (n = 0; !g_done && now_ms() < until; ++n) {
+            if (n % 10 == 0)
+                gcf_wake();
+            usleep(20000);
+        }
+        if (g_done)
+            pthread_join(t, NULL);
+        else {   /* a stack that answers nothing at all: the program ends without it */
+            puts("AA_BT_STOP_TIMEOUT");
+            pthread_detach(t);
+        }
     }
 }

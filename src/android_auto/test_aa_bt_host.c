@@ -5,10 +5,9 @@
  *   ./test_aa_bt      (exit 0 = every check passed)
  *
  * The two frames the phone gets over RFCOMM, byte for byte. Then the stop: /dev/scp_pss is a socket pair whose other
- * end plays WICOME, one message per read as on the car. It answers the start-up calls and aa_bt_stop()'s wake-up call
- * (BSS_GAP_SupportedServicesGet) but nothing after it: a WICOME that stays quiet. aa_bt_stop() must still return
- * (native_service kills the program 5 s after its SIGTERM, nbt_native_service.c end()) and the UUID's deregister must
- * have gone out. Stopped once registered, and once while the register's answer is still awaited.
+ * end plays WICOME, one message per read as on the car. aa_bt_stop() must return in time (native_service kills the
+ * program 5 s after its SIGTERM, nbt_native_service.c end()) and the UUID's deregister must have gone out. Stopped once
+ * registered, and once while the register's answer is still awaited.
  * And whose phone gets the service: only one ticked for wireless (aa_bt_allowed; its tick files in /tmp/nbt-tests).
  * Then whole runs (addresses made up): a ticked Android phone asks while nbt_carplay waits, and while no program does;
  * the ticked and connected iPhone, and only that phone, is asked for its iAP, in the address form of the device list;
@@ -39,6 +38,8 @@ static int g_quiet_register;                   /* the UUID register gets no answ
 static volatile int g_got_register, g_got_dereg;
 static pthread_t g_wicome;
 
+static int g_iap_opens, g_link_stays;          /* the iPhone's link opens (handle 8); it never answers a disconnect */
+static volatile int g_closed, g_early;         /* handle 8 closed; a deregister came before that */
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
@@ -71,9 +72,12 @@ static void* wicome(void* arg)
         } else if (strstr(m, "BSS_GAP_SupportedServicesGet"))
             what = "BSS_GAP_SupportedServicesGet BSS_GAP_ERROR_NONE ;";
         else if (strstr(m, "BSS_GAP_SppUuidDeregister")) {
-            if (g_stop)
-                g_got_dereg = 1;   /* never answered */
-            else
+            if (g_stop) {
+                g_got_dereg = 1;
+                if (g_iap_opens && !g_closed)
+                    g_early = 1;
+                what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_NONE ;";
+            } else
                 what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_DEFAULT ;";
         } else if (strstr(m, "BSS_GAP_DeviceListGet")) {
             ++g_lists;
@@ -81,13 +85,20 @@ static void* wicome(void* arg)
         } else if (strstr(m, "BSS_USPP_Connect") && strstr(m, "'IAP1'")) {
             snprintf(g_iap_call_text, sizeof(g_iap_call_text), "%.250s", m);
             ++g_iap_asked;
-            what = "BSS_USPP_Connect error=BSS_USPP_ERROR_DEFAULT ;";
+            what = g_iap_opens ? "BSS_USPP_Connect error=BSS_USPP_OK handle=8 ;"
+                               : "BSS_USPP_Connect error=BSS_USPP_ERROR_DEFAULT ;";
         } else if (strstr(m, "BSS_USPP_Connect")) {
             snprintf(g_aa_call_text, sizeof(g_aa_call_text), "%.250s", m);
             ++g_aa_accepted;
             what = "BSS_USPP_Connect error=BSS_USPP_OK handle=7 ;";
-        } else if (strstr(m, "BSS_USPP_Disconnect handle=7"))
+        } else if (strstr(m, "BSS_USPP_Disconnect handle=7")) {
             ++g_aa_let_go;
+            what = "BSS_USPP_Disconnect result=BSS_USPP_OK ;";
+        } else if (strstr(m, "BSS_USPP_Disconnect handle=8") && !g_link_stays) {
+            usleep(300000);   /* the port goes first, then the answer */
+            g_closed = 1;
+            what = "BSS_USPP_Disconnect result=BSS_USPP_OK ;";
+        }
         if (what && c)
             snprintf(a, sizeof(a), "RESP %.*s %s", (int)strcspn(c, " "), c, what);
         if (a[0] && write(fd, a, strlen(a)) < 0)
@@ -261,6 +272,25 @@ static int runs(const struct wl_up* up)
     ok &= check(until(&g_iap_asked, 1, 15000) && strstr(g_iap_call_text, "address='02:1A:2B:3C:4D:5"),
                 "iPhone: a list that cannot be read: the ticked phones asked");
     finish();
+
+    /* the phone unticked during CarPlay: the services go only after its link; a link that stays: not at all */
+    for (n = 0; n < 2; ++n) {
+        long long t;
+        g_iap_opens = 1;
+        g_link_stays = n;
+        g_closed = g_early = g_got_dereg = 0;
+        begin(up, 0, 0);
+        touch(NBT_BT_WAIT);
+        until(&g_iap_asked, 1, 8000);
+        until(&g_iap_handle, 8, 1000);
+        ok &= check(g_iap_handle == 8, "iPhone: its link is open");
+        t = now_ms();
+        finish();
+        t = now_ms() - t;
+        ok &= n ? check(!g_got_dereg && t < 4500, "stop: a link that does not close: the services stay, in time")
+                : check(g_closed && g_got_dereg && !g_early && t < 2000, "stop: the link closed, then the services");
+    }
+    g_iap_opens = g_link_stays = 0;
 
     begin(up, 1, 0);
     touch(NBT_BT_WAIT);
