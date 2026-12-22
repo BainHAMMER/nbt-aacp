@@ -221,7 +221,7 @@ ENGLISH = {
     234: 'Navigation',
     235: 'System',
     236: 'Wired (USB)',
-    237: 'Wireless (Bluetooth and WiFi)',
+    237: 'Wireless (Bluetooth and Wi-Fi)',
     238: 'Use CarPlay / Android Auto over USB with:',
     240: 'Manage USB devices',
     241: 'Forget the following USB devices:',
