@@ -107,6 +107,7 @@
       <raAction id="1115"/>
       <raAction id="712"/>
       <raAction id="906"/>
+      <raAction id="909"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
       <raAction id="4169"/>
@@ -257,6 +258,7 @@
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
       <raBoolModel id="907"/>
+      <raBoolModel id="910"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
@@ -460,12 +462,14 @@
         <components>
           <checkbox id="822" action="712" model="793" text="Hold BACK button to open CarPlay / Android Auto"/>
           <checkbox id="905" action="906" model="907" text="Hold steering wheel voice button for Siri / Gemini"/>
+          <!-- touchpad: nbt_knob, looked at each time the picture is shown -->
+          <checkbox id="908" action="909" model="910" text="Use controller touchpad in CarPlay / Android Auto"/>
           <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>
         </components>
       </hmiState>
-      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home, touchpad; nbt_knob) -->
+      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home; nbt_knob) -->
       <hmiState id="50" parentId="68" textModel="6060" text="Forward buttons">
         <components>
           <list id="4170" model="4171" action="4172"/>

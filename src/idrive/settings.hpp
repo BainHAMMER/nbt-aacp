@@ -115,7 +115,7 @@ const Box kBoxes[]={{712,793,kFlagBackOff,false},{721,796,kFlagSw,true},{722,797
                     {725,789,kFlagDebug,true},{733,786,kFlagRestoreSource,false},
                     {736,788,kFlagRounded,true},
                     {739,782,kFlagFavFirst,true},
-                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},
+                    {903,904,kFlagResumeOff,false},{906,907,kFlagVoiceOff,false},{909,910,kFlagTouchpad,true},
                     {1092,1093,kFlagSessionLogs,true},{1108,1109,kFlagResumeBackOff,false},
                     {1115,1116,kFlagPromptsMute,true},{1131,1132,kFlagNavOff,false},
                     {2601,2602,kFlag500mA,true},{3001,3002,kFlagCarGps,true},
@@ -127,8 +127,7 @@ struct Forward { Flag flag; const char* title; const char* about; };
 const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music app"},
                            {kFlagTelCp,"TEL button","Opens the phone's dialer app when no phone in iDrive"},
                            {kFlagNavPhone,"NAV button","Opens current navigation app"},
-                           {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"},
-                           {kFlagTouchpad,"Controller touchpad","Swipe to turn or tilt, double tap to push"}};
+                           {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"}};
 const int kForwardCount=sizeof(kForwards)/sizeof(kForwards[0]);
 const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=4172;
 // rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the

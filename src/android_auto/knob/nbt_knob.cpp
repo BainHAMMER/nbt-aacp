@@ -207,7 +207,7 @@ void onC20(const nbt::most::View& m, void*) {
 }
 
 // --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
-// "Controller touchpad" is ticked (Forward buttons: the package's touchpad, looked at each time the page is shown) ---
+// "Use controller touchpad" is ticked (Interaction: the package's touchpad, looked at each time the page is shown) ---
 volatile bool g_padOn = false, g_padUsed = false;
 void onPad(const nbt::most::View& m) {   // callback thread
     static nbt::Touchpad pad;
