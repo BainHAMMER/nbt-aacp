@@ -4,7 +4,7 @@
 // (device 0x0101, FBlock 0x82 "HUDTerminal", inst 00; see docs/CLUSTER-HUDTERMINAL.md). Car-verified commands
 // (OpType 6 StartResultAck, tx 4, payload = instance u16 + parameters):
 //   204 [inst][0|1]                  visibility (0x17 = whole guidance area)
-//   210 [inst][01 Latin-1 text 00]    text: 0x1A street (top line, right-aligned, ~15 chars), 0x1B distance (big,
+//   210 [inst][01 Latin-1 text 00]    text: 0x1A street (top line, centred in 303 px, ctext::px6wb), 0x1B distance (big,
 //                                    ~5 chars), 0x1C unit (small, ~3 chars); a street outside Latin-1 as
 //                                    [00 UTF-16BE text 00 00] (cluster_text.hpp)
 //   21D [inst][item][03 filled | 02 line][n][n x (x i16, y i16)]   polygon / polyline (0x1F: junction-view plane, in
@@ -2447,7 +2447,6 @@ int main(int argc, char** argv) {
                 }
                 // top line: street and distance of the current step (user 2026-11-08: the following step later)
                 const std::string road = streetOf(n.road);
-                std::string street = ctext::street(road);   // coding, text and end (cluster_text.hpp)
                 std::string dist = d.number;
                 if (dist.size() > 5) dist = dist.substr(0, 5);
                 // road shield (A = blue, B = yellow) in both RoadIcon areas when the step's road carries a number
@@ -2463,14 +2462,22 @@ int main(int argc, char** argv) {
                     g_outHud = hud;
                 }
                 if (g_hudBitmaps) { OneTerminal hud(true); topPicture("hud", shownHudShield, sh, hl, ha, g_hudIconW, g_hudIconH); }
-                if (!sh.empty()) street = ctext::street(withoutShield(road, sh));
+                // one street for the cluster and its HUD, as wide as the cluster takes it (the HUD's field takes as much), sent to
+                // both at once. BMW's HUD keeps the last manoeuvre's in guiding step 1 (0x850a63d); ours did so until
+                // 2026-12-22: another street than the cluster's for the whole way to a far turn (owner: "a major issue")
+                const bool picture = !sh.empty() || limit > 0 || alert || (g_hudBitmaps && (hl > 0 || ha));
+                const std::string name = sh.empty() ? road : withoutShield(road, sh);
+                std::vector<unsigned> words = ctext::fitStreet(ctext::codePoints(name), picture ? ctext::k6wbStreetPxPicture
+                                                                                                : ctext::k6wbStreetPx, ctext::px6wb);
+                const std::string street = ctext::coded(words);
                 if (street != shownStreet) { OneTerminal cluster(false); streetText(kStreet, street); shownStreet = street; }
-                if (g_hudDev) {   // the HUD's street in its layout 3: 24 characters, as PCichowczyc drove it; the road's
-                    // number stays in it while the HUD gets no road sign picture
-                    const std::string hs = ctext::coded(ctext::fitStreet(
-                        ctext::codePoints(sh.empty() || !g_hudBitmaps ? road : withoutShield(road, sh)), 24));
-                    // BMW's HUD keeps its street in guiding step 1 (0x850a63d)
-                    if (hs != shownHudStreet && hudStep != 1) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
+                if (g_hudDev) {
+                    if (name != road && !g_hudBitmaps) {   // the road's number in words while the HUD gets no road sign picture
+                        const std::string number = words.empty() ? sh : sh + " ";
+                        words.insert(words.begin(), number.begin(), number.end());
+                    }
+                    const std::string hs = ctext::coded(words);
+                    if (hs != shownHudStreet) { OneTerminal hud(true); streetText(kStreet, hs); shownHudStreet = hs; }
                 }
                 if (dist != shownDist || stepped) { distText(kDist, dist, shownDist, false); shownDist = dist; }
                 if (d.unit != shownUnit || stepped) { distText(kUnit, d.unit, shownUnit, false); shownUnit = d.unit; }

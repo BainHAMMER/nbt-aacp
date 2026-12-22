@@ -56,6 +56,16 @@ switched on.
 
 **Navigation in the cluster and the Head-Up Display**
 
+- Waze after a new route: the cluster and HUD follow within half a second. The iPhone sends up to 30 pictures a second
+  then, each was read in turn at 0.1 to 0.17 s, and the cluster stood empty for 4 to 6 s, up to 23 s behind (car
+  2026-12-22). Now only the newest picture is read, a reading takes about a third of the time, and the last card stays
+  while Waze shows its "Rerouting" words in any language (8 s at most): host.
+- Waze's streets: Lithuanian, Latvian, Polish, Czech, Estonian and other letters with marks are read ("J. Tiškevičiaus
+  g." came as "|. TiSkeviciaus g."); not yet ß æ ø ł đ, whose picture is kept as `snapshots/alt-08.pgm` and up: host.
+- 6WB: cluster and HUD show the same street at the same moment. The cluster got 15 characters, the HUD 24, and the HUD
+  kept the turn before's street until 700 m before the next (car 2026-12-22). A street now fills the field by the real
+  width of its letters: "J. Tiškevičiaus g." whole, "Abiejų Tautų Respublikos pl." as "Abiejų Tautų Respubli.":
+  simulated.
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the

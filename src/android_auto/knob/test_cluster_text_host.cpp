@@ -165,6 +165,20 @@ int main() {
           std::string("\x01") + "Str. Xy" + '\0');
     check("one long word cut", ctext::coded(ctext::fitStreet(ctext::codePoints("Abcdefghijklmnopqrstuvwxyz"), 18)),
           std::string("\x01") + "Abcdefghijklmnopq." + '\0');
+    // the 6WB's street field in its font's pixels: 298 alone, 205 beside a road sign picture (the owner's F10, 2026-12-22)
+    const struct { const char* road; int px; const char* want; } fits[] = {
+        { "J. Ti\xc5\xa1kevi\xc4\x8diaus g.", ctext::k6wbStreetPx, "J. Ti\xc5\xa1kevi\xc4\x8diaus g." },   // 224 px; "J. Tiškevičiaus" until then
+        { "Vakarinis aplinkkelis", ctext::k6wbStreetPx, "Vakarinis aplinkkelis" },
+        { "Abiej\xc5\xb3 Taut\xc5\xb3 Respublikos pl.", ctext::k6wbStreetPx, "Abiej\xc5\xb3 Taut\xc5\xb3 Respubli." },   // 375 px whole
+        { "Abiej\xc5\xb3 Taut\xc5\xb3 Respublikos pl.", ctext::k6wbStreetPxPicture, "Abiej\xc5\xb3 Taut\xc5\xb3" },
+        { "Wittelsbacherallee MMMMMMMMMM", ctext::k6wbStreetPx, "Wittelsbacherallee" },   // wide letters: fewer of them
+        { "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", ctext::k6wbStreetPx, "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii" } };   // 30 narrow ones: 240 px
+    for (size_t i = 0; i < sizeof(fits) / sizeof(*fits); ++i) {
+        const std::vector<unsigned> got = ctext::fitStreet(ctext::codePoints(fits[i].road), fits[i].px, ctext::px6wb);
+        char what[96]; snprintf(what, sizeof(what), "6WB, %d px: %s", fits[i].px, fits[i].road);
+        check(what, ctext::coded(got), ctext::coded(ctext::codePoints(fits[i].want)));
+        check(what, ctext::width(got, got.size(), ctext::px6wb) <= fits[i].px ? "fits" : "too wide", "fits");
+    }
     check("Cyrillic kept", ctext::coded(ctext::fitStreet(ctext::codePoints("\xd0\x9b\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xbd\xd0\xb0"), 18)),
           ctext::coded(ctext::codePoints("\xd0\x9b\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xbd\xd0\xb0")));
     check("wide()", std::string(ctext::wide(ctext::street("\xe4\xb8\xad")) ? "1" : "0") +
