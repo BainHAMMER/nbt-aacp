@@ -6,16 +6,16 @@
 // (protobuf: one message, field 1, of rules, field 1 each; a rule: 3 = the component with its widget (5: 1 name,
 // 5 sizes, then widget properties: 10 a text, 11 an int, 16 a float), 4 = the XML tag, 8 = the model's modelType).
 // Ours, for a <list> whose raListModel has that modelType:
-//   "Language": drawn as Settings > Time/date draws "Time zone" (the widget lista1_language2d: a text, and its value
-//     in a box), which no rule gives a plugin. The car's rule for a list with modelType "HeaderAndDetail", with the
-//     widget's name changed, the sizes' column properties (fields other than 1, 3 .. 6) left out and two widget
-//     properties added: RightFontSize 2514 = 32 (as on the Time/date page) and LeftTextCuttingStyle 2093 = noCut (the
-//     text's column is 324 wide, about 18 letters; a longer name goes on into the gap before the box: about 21).
-//     Where the box is: the widget's layout in /opt/hmi/data/ro/common/view/views.pbvs has fixed columns (the text
-//     324, a gap 74, the box 230), made for Settings' 678 wide pages; on a plugin's 928 wide page the box so ends
-//     264 short of the right edge. No property moves it (the list's own column property 6 neither), and iDrive
-//     reads the views before it creates the plugin: with a changed copy linked over that file in create()
-//     Time/date drew as before (emulator 2026-12-22).
+//   "Language": a name and at the right its value in a box, as Settings > Time/date draws "Time zone". There it is the
+//     widget lista1_language2d, whose columns are fixed (the box 398 right of the name, made for Settings' 678 wide
+//     pages: on a plugin's 928 wide page it stood in the middle; nothing moves it). So the row is made of the plain
+//     list's widget (column7listrowdyn2d), whose columns are properties: 1 the name, 2 .. 4 the box, as the three
+//     pictures that widget draws it from (left, middle, right), 5 the value, which starts to the right of the box and
+//     is moved back over it (Column5Offset). The car's plain list rule with the sizes' own properties left out (the
+//     widths among them: -1, which the list then sets itself) and these added: Column1 / 5TextCuttingStyle 853 / 901 =
+//     noCut, Column1Width .. Column5Width 857, 870, 884, 895, 905, Column3TextureWrapU 881 = default (the middle
+//     picture as wide as its column), Column5Offset 898, LineHeightMin / Max 2111 / 2107 = 50 (the pictures' height).
+//     On the page the box is 816 .. 1106, the value from 826 with room for about 265.
 //   "Tick": a row with a tick at its left as iDrive's checkbox rows have it (column 1 a picture of iDrive's own
 //     checkbox, column 2 the text). The car's plain list rule (no modelType) with two widget properties added:
 //     LeftMarginWidth 2088 = 2 (the row starts where a checkbox row does) and Column1Y 861 = 0.70 (the picture at the
@@ -38,16 +38,17 @@
 namespace rulespatch {
 
 const char* const kBoxedHint="Language";            // the raListModels' modelType in NbtAndroidAuto.xml
-const char* const kBoxedWidget="lista1_language2d";
 const char* const kBaseHint="HeaderAndDetail";
-const unsigned kBoxProperty=2514, kBoxValue=32;   // RightFontSize
 const char* const kTickHint="Tick";
 const unsigned kTickMargin=2088, kTickMarginValue=2, kTickY=861;
 const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-endian
 const char* const kChoiceHint="Choice";
 const char* const kChoiceWidget="listc2type2d";
 const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=32;
-const unsigned kBoxedLeftCut=2093;
+const unsigned kBoxedCut[2]={853,901};              // Column1TextCuttingStyle, Column5TextCuttingStyle
+const unsigned kBoxedWrap=881;                      // Column3TextureWrapU
+const struct { unsigned id; int value; } kBoxedNumbers[]={{857,612},{870,54},{884,186},{895,50},{905,10},   // Column1Width ..
+                                                          {898,-278},{2111,50},{2107,50}};   // Column5Offset, LineHeightMin / Max
 
 struct Buf { unsigned char* d; size_t n, cap; bool bad; };
 inline void bufInit(Buf& b) { b.d=0;b.n=b.cap=0;b.bad=false; }
@@ -117,7 +118,7 @@ inline bool sizes(const unsigned char* p,size_t n,Buf& out) {
     }
     return true;
 }
-inline void propNum(Buf& out,unsigned id,unsigned value) {
+inline void propNum(Buf& out,unsigned id,unsigned long long value) {
     Buf prop;bufInit(prop);
     putNum(prop,1,id);putNum(prop,2,value);
     putBytes(out,11,prop.d,prop.n);
@@ -132,13 +133,13 @@ inline void propText(Buf& out,unsigned id,const char* value) {
     bufFree(prop);
 }
 enum Kind { kBoxed, kTick, kChoice };
-// the widget: its name ours (exactly one), its sizes without their properties, then ours
-inline bool widget(const unsigned char* p,size_t n,Buf& out,Kind kind) {
-    const unsigned char* end=p+n;Field f;int names=0;
-    const char* const name=kind==kBoxed?kBoxedWidget:kChoiceWidget;
+// the widget with the sizes' properties left out, and its name changed where one is given; *names: how many it had
+inline bool bare(const unsigned char* p,size_t n,Buf& out,const char* name,int* names) {
+    const unsigned char* end=p+n;Field f;
+    *names=0;
     while(p<end){
         if(!next(p,end,f))return false;
-        if(f.field==1&&f.wire==2){putBytes(out,1,name,strlen(name));++names;}
+        if(f.field==1&&f.wire==2){++*names;if(name)putBytes(out,1,name,strlen(name));else put(out,f.raw,f.rawLen);}
         else if(f.field==5&&f.wire==2){
             Buf s;bufInit(s);
             const bool ok=sizes(f.data,f.len,s);
@@ -147,12 +148,23 @@ inline bool widget(const unsigned char* p,size_t n,Buf& out,Kind kind) {
             if(!ok||bad)return false;
         }else put(out,f.raw,f.rawLen);
     }
-    if(kind==kBoxed){propText(out,kBoxedLeftCut,"noCut");propNum(out,kBoxProperty,kBoxValue);}
-    else{
-        propText(out,kChoiceTopCut,"noCut");
-        propText(out,kChoiceBottomAlign,"left-top");
-        propNum(out,kChoiceBottomFont,kChoiceBottomFontValue);
-    }
+    return true;
+}
+inline bool boxedWidget(const unsigned char* p,size_t n,Buf& out) {
+    int names;
+    if(!bare(p,n,out,0,&names))return false;
+    for(int i=0;i<2;++i)propText(out,kBoxedCut[i],"noCut");
+    propText(out,kBoxedWrap,"default");
+    for(size_t i=0;i<sizeof(kBoxedNumbers)/sizeof(kBoxedNumbers[0]);++i)
+        propNum(out,kBoxedNumbers[i].id,(unsigned long long)(long long)kBoxedNumbers[i].value);
+    return names==1&&!out.bad;
+}
+inline bool choiceWidget(const unsigned char* p,size_t n,Buf& out) {
+    int names;
+    if(!bare(p,n,out,kChoiceWidget,&names))return false;
+    propText(out,kChoiceTopCut,"noCut");
+    propText(out,kChoiceBottomAlign,"left-top");
+    propNum(out,kChoiceBottomFont,kChoiceBottomFontValue);
     return names==1&&!out.bad;
 }
 // the plain list's widget as it is, then the two properties of a ticked row
@@ -178,7 +190,7 @@ inline bool component(const unsigned char* p,size_t n,Buf& out,Kind kind) {
         if(!next(p,end,f))return false;
         if(f.field!=5||f.wire!=2){put(out,f.raw,f.rawLen);continue;}
         Buf w;bufInit(w);
-        const bool ok=kind==kTick?tickWidget(f.data,f.len,w):widget(f.data,f.len,w,kind);
+        const bool ok=kind==kBoxed?boxedWidget(f.data,f.len,w):kind==kTick?tickWidget(f.data,f.len,w):choiceWidget(f.data,f.len,w);
         putBytes(out,5,w.d,w.n);
         const bool bad=w.bad;bufFree(w);
         if(!ok||bad)return false;
@@ -240,7 +252,7 @@ inline Result patch(const unsigned char* in,size_t n,Buf& out) {
     if(boxed&&ticked&&choice)return kAlready;
     if(boxed||ticked||choice||!haveBase||!havePlain)return kNotUnderstood;
     Buf entries;bufInit(entries);
-    bool ok=derive(base,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
+    bool ok=derive(plain,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
     if(ok){
         const unsigned char* const after=base.raw+base.rawLen;
         putVarint(out,1u<<3|2);putVarint(out,top.len+entries.n);

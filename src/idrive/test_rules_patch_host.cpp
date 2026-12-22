@@ -45,19 +45,23 @@ static Result run(const std::string& in,std::string& out) {
 }
 
 int main(int argc,char** argv) {
-    const std::string plain=field(1,rule("list","","column7listrowdyn2d",false));
+    const std::string plain=field(1,rule("list","","column7listrowdyn2d",true));
     const std::string base=field(1,rule("list","HeaderAndDetail","lista1_2_cur_2coltype2d",true));
     const std::string button=field(1,rule("button","HeaderAndDetail","imagetextbutton_detail2d",true));
     const std::string in=file(plain+button+base+plain);
     std::string out,again;
     check("a rules file with the base rule: patched",run(in,out)==kPatched);
-    // ours: the base rule with the widget's name, no column properties, the two properties and the hint
+    // ours: the plain list rule, its sizes without their properties, then the boxed row's
     const std::string sizes=field(1,"moveable")+field(2,sizeEntry("default",678,false))+field(2,sizeEntry("wide",928,false));
-    const std::string ours=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kBoxedWidget)+field(5,sizes)+field(10,num(1,2093)+field(2,"noCut"))+field(11,num(1,2514)+num(2,32))))
+    const int numbers[][2]={{857,612},{870,54},{884,186},{895,50},{905,10},{898,-278},{2111,50},{2107,50}};
+    std::string boxed=field(10,num(1,853)+field(2,"noCut"))+field(10,num(1,901)+field(2,"noCut"))+field(10,num(1,881)+field(2,"default"));
+    for(int i=0;i<8;++i)boxed+=field(11,num(1,numbers[i][0])+num(2,(unsigned long long)(long long)numbers[i][1]));
+    const std::string ours=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,"column7listrowdyn2d")+field(5,sizes)+boxed))
                            +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Language")+num(9,0);
     // the tick's: the plain list rule, its widget with LeftMarginWidth 2088 = 2 and Column1Y 861 = 0.70 after it
+    const std::string plainSizes=field(1,"moveable")+field(2,sizeEntry("default",678,true))+field(2,sizeEntry("wide",928,true));
     const std::string props("\x5a\x05\x08\xa8\x10\x10\x02\x82\x01\x08\x08\xdd\x06\x15\x33\x33\x33\x3f",18);
-    const std::string tick=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,"column7listrowdyn2d")+field(5,sizes)+props))
+    const std::string tick=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,"column7listrowdyn2d")+field(5,plainSizes)+props))
                            +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Tick")+num(9,0);
     // the options': the base rule with the two line widget's name, no column properties, the Time zone list's
     const std::string choiceProps=field(10,num(1,3347)+field(2,"noCut"))+field(10,num(1,521)+field(2,"left-top"))+field(11,num(1,481)+num(2,32));
@@ -89,7 +93,7 @@ int main(int argc,char** argv) {
         if(parsed&&out.size()>real.size()){
             const std::string body((const char*)top.data,top.len);
             const size_t added=out.size()-real.size();   // our rule; the outer length kept its size (checked below)
-            const size_t headLen=real.size()-top.len, at=out.find(kBoxedWidget);
+            const size_t headLen=real.size()-top.len, at=out.find(kBoxedHint);
             size_t same=0;
             while(same<body.size()&&out[headLen+same]==body[same])++same;
             check("the car's file: its rules before ours and after it unchanged",at!=std::string::npos&&same<at&&at<headLen+same+added&&

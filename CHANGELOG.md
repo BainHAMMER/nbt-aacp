@@ -6,6 +6,8 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
+  names and values: seen on the emulator.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 

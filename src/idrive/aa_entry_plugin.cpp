@@ -254,6 +254,10 @@ const unsigned kTickOn=62743, kTickOff=62740;
 // The mark of a selection page's chosen option: the check mark iDrive's own selection lists show (their widgets'
 // CheckIcon in the same file), and its empty picture for the others.
 const unsigned kMarkOn=58527, kMarkOff=62332;
+// The box around a row's value: its left, middle and right picture (BackgroundDefaultL / M / R of the widget
+// lista1_language2d in the same file). On a firmware with other ids the box looks different or is not there.
+const unsigned kBoxPicture=58024;
+bool g_rulesOurs=false;   // rulesLink(): our rules are in use
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -1088,13 +1092,16 @@ public:
         if(menuMask&kForgetPageBit)usbRows(true,force);
         if(menuMask&kBtPageBit)btRows(force);
     }
-    // a row with a value: its list of one row, the name and what is chosen (drawn boxed with our rule, rulesLink)
+    // a row with a value: its list of one row, the name and what is chosen, drawn in a box at the right with our rule
+    // (rulesLink: the name, the box's three pictures, the value); without it as two plain columns
     void rowTable(const Choice& ch,int v) {
-        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[2];
+        const int pictures=g_rulesOurs?3:0;
+        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[pictures+2];
         const unsigned row=0;
         m[0][row].obj=new TextCell(ch.name);
-        m[1][row].obj=new TextCell(ch.shown[v]);
-        bmw::DataTableBase t(m,2);
+        for(int i=0;i<pictures;++i)m[1+i][row].obj=new PictureCell(kBoxPicture+i);
+        m[1+pictures][row].obj=new TextCell(ch.shown[v]);
+        bmw::DataTableBase t(m,pictures+2);
         app->updateModel(ch.base+1,t);
     }
     // page 74's first row: its name and, on the second line, what is chosen
@@ -3847,7 +3854,7 @@ void rulesLink() {
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,out);
     free(in);
-    if(r==rulespatch::kAlready)plog("rules: ours are there (linked before in this start)",(int)n);
+    if(r==rulespatch::kAlready){g_rulesOurs=true;plog("rules: ours are there (linked before in this start)",(int)n);}
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
     else{
         const int fd=open(kRulesOurs,O_WRONLY|O_CREAT|O_TRUNC,0644);
@@ -3860,7 +3867,7 @@ void rulesLink() {
         free(again);
         if(!same){unlink(kRulesOurs);plog("rules: ours could not be written to RAM, the lists stay plain; errno",errno);}
         else if(pathmgr_symlink(kRulesOurs,kRulesFile)!=0)plog("rules: no link over the car's file, the lists stay plain; errno",errno);
-        else plog("rules: the car's file with our three rules linked over it, bytes",(int)out.n);
+        else{g_rulesOurs=true;plog("rules: the car's file with our three rules linked over it, bytes",(int)out.n);}
     }
     rulespatch::bufFree(out);
 }

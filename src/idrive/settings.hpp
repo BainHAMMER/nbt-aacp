@@ -143,8 +143,7 @@ const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
 // base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5); the page's list
 // base + 7, its raListModel base + 8, its raAction base + 9 (its value: the row). name and shown: the row's two
-// texts (the name has room for about 21 letters before the box, the box for about 13: emulator 2026-12-22; the box
-// cannot be moved, see rules_patch.hpp); titles and about: an option's two lines (a line of about has room for
+// texts (the box has room for about 15 letters: emulator 2026-12-22, see rules_patch.hpp); titles and about: an option's two lines (a line of about has room for
 // about 58 letters). All English, as free text.
 struct Choice { const char* file; const char* name; int n, def; unsigned base, page; bool stays;
                 const char* const* values; const char* const* shown; const char* const* titles; const char* const* about; };
