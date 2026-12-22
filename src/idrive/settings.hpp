@@ -69,7 +69,7 @@ enum Flag { kFlagSplit, kFlagBackOff, kFlagPanelAuto, kFlagLarge, kFlagSw, kFlag
             kFlagDebug, kFlagRestoreSource, kFlagAltOverlay, kFlagRounded, kFlagBtOn, kFlagTelCp, kFlagFavFirst,
             kFlagNavPhone, kFlagResumeOff, kFlagVoiceOff, kFlagMediaPhone, kFlagSessionLogs,
             kFlagResumeBackOff, kFlagPromptsMute, kFlagNavOff, kFlagSpeed, kFlag500mA, kFlagMini, kFlagCarGps,
-            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlags };
+            kFlagWebServer, kFlagPushHome, kFlagPanelPage2, kFlagTouchpad, kFlags };
 const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start","decoder.panelsize","decoder.sw",
                                      "decoder.30fps","decoder.showfps","decoder.novolume","decoder.debuginteraction",
                                      "restore-source-off","decoder.altoverlay","carplay.rounded","maintain-bt-on",
@@ -77,7 +77,7 @@ const char* const kFlagFile[kFlags]={"split800","hold-back-off","panel-at-start"
                                      "voice-off","media-to-phone","session-logs","resume-back-off",
                                      "prompts-mute","cluster-nav-off","decoder.speedlimit","carplay.500ma",
                                      "mini-screen","car-gps-on","web-server","push-long-home",
-                                     "decoder.panelpage2"};
+                                     "decoder.panelpage2","touchpad"};
 // the files "Reset values" removes besides kFlagFile: settings of older versions that nothing reads any more. Since
 // 2026-12-21 (owner: devices are chosen one by one, the cluster's options are automatic) also gate-on ("Connect
 // automatically"), wifi.off, wifi-onboard.on, bmw-to-fav8 (now bmw-app), hud-lanes, hud.on, hud-modern-3d,
@@ -127,7 +127,8 @@ struct Forward { Flag flag; const char* title; const char* about; };
 const Forward kForwards[]={{kFlagMediaPhone,"MEDIA button","Opens current music app"},
                            {kFlagTelCp,"TEL button","Opens the phone's dialer app when no phone in iDrive"},
                            {kFlagNavPhone,"NAV button","Opens current navigation app"},
-                           {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"}};
+                           {kFlagPushHome,"Controller long press","Opens home screen in CarPlay / Android Auto"},
+                           {kFlagTouchpad,"Controller touchpad","Swipe to turn or tilt, double tap to push"}};
 const int kForwardCount=sizeof(kForwards)/sizeof(kForwards[0]);
 const unsigned kForwardList=4170, kForwardListModel=4171, kForwardListAction=4172;
 // rows greyed out while another flag is there (set) or not (!set): "Phone button shows Favourites first" while the
