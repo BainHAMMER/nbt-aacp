@@ -42,6 +42,9 @@ switched on.
   of range, and a session no longer ends at the edge of the range while the iPhone is still heard: car, with the
   head unit's own module (the stick runs the same code, not tried with it).
 - A stick that hangs or is pulled out is started again, and `/dev/IAP1` is taken back from BMW's iPod driver: car.
+- CarPlay over a stick is there sooner after the car's start: the stick starts while iDrive still boots, not after it (it
+  took 8 of an F10's 60 s to the first picture), and the numbers for pairing with the iPhone are made ahead (0.65 s, over
+  the cable too): host.
 - Sound: a packet lost on the Wi-Fi is asked for again (car: 4 of 4 came back in 90 s of music) and one that does
   not come is covered instead of skipped (host). The AAC decoder needs about half the CPU: 14 % to 8 % of one core,
   measured in a car.
@@ -49,6 +52,9 @@ switched on.
   within 1 LSB of floating point (host).
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
+- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22),
+  nor for the 7.5 s of iDrive's drive-mode popup (Comfort / Sport / Eco Pro): the picture stays over it. Warnings (Check
+  Control) still take the picture away: host.
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
 **The controller's touchpad** (Interaction > "Use controller touchpad in CarPlay / Android Auto", off by default)

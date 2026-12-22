@@ -464,8 +464,8 @@ const unsigned kHoldCount=1;
 //   else (MENU, MEDIA, ... left the page)                           -> hide
 class Checker : public bmw::Runnable {
 public:
-    Entry* e; bool pending;
-    Checker():e(0),pending(false) {}
+    Entry* e; bool pending,popup;   // popup: the picture stays over iDrive's drive-mode popup
+    Checker():e(0),pending(false),popup(false) {}
     void run();
 };
 // Safety net: 2.5 s after a re-hold attempt a hold state must have the focus; otherwise the picture is hidden, so turns
@@ -593,7 +593,8 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
 bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
-bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
+long long g_modeMs=-100000;   // its last change (drivePopup)
+bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){g_modeMs=now_ms();cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
 // Parking assistant over Android Auto (car 2026-11-19, decoder mode):
 // - on: the Checker sometimes saw the hold page still visible under it and took the focus back, so the picture covered
 //   the parking assistant. Now the picture is hidden at once and nothing is held while it is on.
@@ -1224,13 +1225,12 @@ public:
         shownDrReset=reset;
     }
     // the hold state's view at its focus: full screen, with or without a session (user 2026-12-04: the page without a
-    // session looked different in normal view; one look for every status). The hidden flag cleared either way, so
-    // nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's normal view and the
-    // key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
+    // session looked different in normal view; one look for every status). The hidden flag is cleared either way
+    // (holdFocus), so nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's
+    // normal view and the key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
         app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
-        if(!g_pdcActive)unlink(kHidden);
         plog(why,running?1:0);
     }
     static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
@@ -1671,6 +1671,8 @@ public:
                     return true;
                 }
             }
+            // the picture first: the rest of this took up to 0.23 s, the empty page on the screen (car 2026-12-22)
+            if(!g_pdcActive)unlink(kHidden);
             unlink(kLeave);touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
@@ -2055,7 +2057,8 @@ void KeyWatch::run() {
 }
 
 void Checker::run() {
-    pending=false;
+    const bool wasPopup=popup;
+    pending=popup=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
     if(unlink(kLeave)==0){plog("check: leave key");g_driverLeftMs=now_ms();touch(kHidden);e->showUntilMs=0;e->showRetryAtMs=0;return;}
@@ -2064,6 +2067,12 @@ void Checker::run() {
         if(wait>0){e->check((unsigned)wait+50);plog("check: focus taken after a show request, hold in ms",(int)wait);return;}
         e->showUntilMs=0;
         e->showHold("check: focus taken after a show request (NAV: iDrive navigation) -> hold");
+        return;
+    }
+    if(e->running&&!g_pdcActive&&drivePopup(e->holdVisible(),e->lastFocusMs,g_modeMs,now_ms())){
+        if(!wasPopup)plog("check: iDrive's drive-mode popup, the picture stays");
+        popup=true;
+        e->check(100);
         return;
     }
     plog("check: page left");
@@ -2079,7 +2088,7 @@ void RedirectCheck::run() {
 }
 void Verifier::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||e->holdFocused())return;
+    if(!e||e->stopping||!e->app||e->holdFocused()||e->checker.popup)return;
     plog("verify: no hold state focused -> hide");
     touch(kHidden);
 }
