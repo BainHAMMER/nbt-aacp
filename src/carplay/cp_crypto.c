@@ -284,6 +284,7 @@ static int srp_start(struct srp* s, const char* user, const char* password)
  * they took 0.65 s of the car's CPU while it waited. */
 static struct srp g_ahead;
 static pthread_t g_ahead_t;
+static pthread_mutex_t g_ahead_m = PTHREAD_MUTEX_INITIALIZER;   /* g_ahead_up: one session takes them */
 static int g_ahead_up;
 
 static void* ahead_thread(void* arg)
@@ -299,7 +300,12 @@ void srp_ahead(void)
 int srp_next(struct srp* s)
 {
     void* made = 0;
-    if (__sync_bool_compare_and_swap(&g_ahead_up, 1, 0) && !pthread_join(g_ahead_t, &made) && made) {
+    int up;
+    pthread_mutex_lock(&g_ahead_m);
+    up = g_ahead_up;
+    g_ahead_up = 0;
+    pthread_mutex_unlock(&g_ahead_m);
+    if (up && !pthread_join(g_ahead_t, &made) && made) {
         *s = g_ahead;
         mbedtls_platform_zeroize(&g_ahead, sizeof(g_ahead));
         return 0;
