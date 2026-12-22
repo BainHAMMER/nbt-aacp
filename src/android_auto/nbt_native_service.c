@@ -49,6 +49,7 @@
 #define CARPLAY_HOLD RUNTIME_DIR "/carplay.go"   /* nbt_carplay --hold: iDrive is up */
 #define HMI_STATE_FILE "/fs/ram3/nbt-aa-state"
 #define HMI_STEP_FILE "/fs/ram3/nbt-aa-step"
+#define NBT_CP_BT_WAIT "/fs/ram3/nbt-cp-bt-wait"   /* BT_WAIT_FLAG (cp.h): there while nbt_carplay waits for a phone */
 #define HMI_REQUEST_FILE "/fs/ram3/nbt-aa-request"
 #define CINEMO_LIBRARY_PATH "/opt/mm/lib/cinemo:/opt/mm/lib:/lib:/usr/lib"
 #define SYSTEM_LIBRARY_PATH "/opt/sys/lib:/lib:/usr/lib"
@@ -1782,7 +1783,7 @@ int main(int argc, char** argv)
         if (g_local_wifi && local_source(type)) {
             const int onboard = g_onboard;
             const int wifi_aa = access(NBT_AA_PHONE, F_OK) == 0;   /* else nbt_carplay, which waits */
-            int aa_came = 0;
+            int aa_came = 0, waited = 0;   /* waited: nbt_carplay has said that it waits */
             char* args[8];
             int na = 0;
             char logname[40];
@@ -1790,7 +1791,7 @@ int main(int argc, char** argv)
             absent_since = 0;
             attempts = 0;
             g_phone_present = 1;   /* the page shows the session as for the board */
-            g_phone_kind = wifi_aa ? 1 : 2;
+            g_phone_kind = wifi_aa ? 1 : 0;   /* no phone yet: the loop below says when it is an iPhone */
             local_wifi_up(&wifi, &iapgate);
             ++session;
             report("starting_decoder", session);
@@ -1884,8 +1885,16 @@ int main(int argc, char** argv)
                         break;
                     }
                     g_phone_present = 1;
-                    g_phone_kind = 2;
                     local_wifi_up(&wifi, &iapgate);   /* one that ended: again */
+                }
+                {   /* nbt_carplay waits for whichever phone comes: "CarPlay / Android Auto" until an iPhone is there */
+                    const int waits = access(NBT_CP_BT_WAIT, F_OK) == 0;
+                    const int kind = !waits && waited ? 2 : 0;
+                    waited |= waits;
+                    if (kind != g_phone_kind) {
+                        g_phone_kind = kind;
+                        report(g_last_state, session);
+                    }
                 }
                 keep_reported(session);
             }
