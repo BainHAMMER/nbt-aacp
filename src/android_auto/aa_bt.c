@@ -28,6 +28,11 @@
  * phone joins the Wi-Fi. A running session is left alone. BSS_GAP_Close is never sent (it would end the car's
  * Bluetooth). A restart of the car's Bluetooth forgets the registrations: made again every 30 s, an error when there.
  *
+ * A phone that is connected already asks for Android Auto only when the service is registered anew (car 2026-12-22: it
+ * asked once, did not get on the Wi-Fi, status -11, and came back over Bluetooth three times without asking; it asked
+ * after nbt_btlink was started again). So while a phone is waited for and no link is open, the service is taken out and
+ * registered again every 30 s; the iPhone's stays.
+ *
  * Settings > Connections > Wireless (owner 2026-12-21, nbt_devices.h): only for a phone that is ticked there
  * (bt/<addr>.on); another phone's request gets no answer (aa_bt_allowed).
  *
@@ -80,6 +85,10 @@
 #define AA_BT_MSG_WIFI_CONNECT_STATUS 6
 #define AA_BT_MSG_WIFI_START_RESPONSE 7
 
+#ifndef AA_BT_RENEW_MS
+#define AA_BT_RENEW_MS 30000   /* the registrations again; after a link of Android Auto's, from its end */
+#endif
+
 #define AA_BT_SECURITY_WPA2_PERSONAL 8
 #define AA_BT_AP_TYPE_STATIC         0
 
@@ -103,7 +112,9 @@ static int g_iap_ours;                    /* 1 ours, 2 Connectivity's (coded), 0
 static int g_iap_handle = -1;
 static long long g_iap_up_at;
 static int g_iap_call = -1, g_aa_call = -1, g_aa_reg_call = -1, g_iap_reg_call = -1;   /* awaited answers, -1 none */
-static long long g_iap_call_at;
+static int g_aa_dereg_call = -1;          /* the service is being renewed */
+static int g_renewed;
+static long long g_iap_call_at, g_aa_call_at;
 static char g_iap_address[64];            /* the phone g_iap_call is for */
 static char g_request[64];                /* a phone's request while the programs change over: its address, */
 static long long g_request_at;            /* and since when */
@@ -638,6 +649,7 @@ static void aa_accept(const char* address)
     const int id = gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);
     pthread_mutex_lock(&g_m);
     g_aa_call = id;
+    g_aa_call_at = now_ms();
     g_request[0] = '\0';
     pthread_mutex_unlock(&g_m);
     puts("AA_BT_SERVICE_REQUEST service=" AA_BT_SERVICE);
@@ -839,7 +851,7 @@ void aa_bt_tick(void)
     const long long now = now_ms();
     const int waits = carplay_waits(), coming = aa_on_its_way();
     char request[64] = "";
-    int ours, up, idle, iap_h = -1, drop = -1, do_list = 0, do_ticked = 0, do_reg = 0;
+    int ours, up, idle, iap_h = -1, drop = -1, do_list = 0, do_ticked = 0, do_reg = 0, renew = 0;
     const int node = access(IAP_DEV_PATH, F_OK) == 0;
 
     if (!g_ready)
@@ -882,10 +894,13 @@ void aa_bt_tick(void)
             g_list_sent = now;
         }
     }
-    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !coming;
-    if (idle && now >= g_reg_next) {
+    if (g_uspp_handle >= 0 || g_worker_running || (g_aa_call >= 0 && now - g_aa_call_at < 45000))
+        g_reg_next = now + AA_BT_RENEW_MS;
+    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0];
+    renew = up && (waits || coming);   /* on its way, but not there yet: it may have failed to join */
+    if (idle && (renew || !coming) && now >= g_reg_next) {
         do_reg = 1;
-        g_reg_next = now + 30000;
+        g_reg_next = now + AA_BT_RENEW_MS;
     }
     pthread_mutex_unlock(&g_m);
 
@@ -908,10 +923,12 @@ void aa_bt_tick(void)
         }
     }
     if (do_reg) {
-        const int a = gcf_call(REGISTER_IAP), b = gcf_call(REGISTER_AA);
+        const int a = gcf_call(REGISTER_IAP);
+        const int b = renew ? gcf_call("BSS_GAP_SppUuidDeregister name='" AA_BT_SERVICE "'") : gcf_call(REGISTER_AA);
         pthread_mutex_lock(&g_m);
         g_iap_reg_call = a;
-        g_aa_reg_call = b;
+        g_aa_dereg_call = renew ? b : -1;   /* deregister_answer() registers it */
+        g_aa_reg_call = renew ? -1 : b;
         pthread_mutex_unlock(&g_m);
     }
     if (do_list)
@@ -921,6 +938,25 @@ void aa_bt_tick(void)
 }
 
 /* ---- the answers and events ---- */
+
+static void deregister_answer(const char* buf)   /* aa_bt_tick()'s: registered again, whatever the answer */
+{
+    const int id = gcf_call_id(buf);
+    int ours, call;
+    pthread_mutex_lock(&g_m);
+    ours = g_aa_dereg_call >= 0 && (id == g_aa_dereg_call || id < 0);
+    if (ours)
+        g_aa_dereg_call = -1;
+    pthread_mutex_unlock(&g_m);
+    if (!ours)
+        return;
+    call = gcf_call(REGISTER_AA);
+    pthread_mutex_lock(&g_m);
+    g_aa_reg_call = call;
+    if (g_renewed++ % 20 == 0)
+        printf("AA_BT_SERVICE_RENEWED n=%d removed=%d\n", g_renewed, strstr(buf, "BSS_GAP_ERROR_NONE") != NULL);
+    pthread_mutex_unlock(&g_m);
+}
 
 static void register_answer(const char* buf)   /* aa_bt_tick()'s: there still, or made again */
 {
@@ -933,9 +969,8 @@ static void register_answer(const char* buf)   /* aa_bt_tick()'s: there still, o
         }
         g_iap_reg_call = -1;
     } else if (id >= 0 && id == g_aa_reg_call) {
-        if (ok) {
+        if (ok && !g_renewed)
             puts("AA_BT_REGISTERED again");
-        }
         g_aa_reg_call = -1;
     }
     pthread_mutex_unlock(&g_m);
@@ -1023,7 +1058,8 @@ static int bt_run(int say)
            iap == 1 ? "ours" : iap ? "there already (BTAS_IAP coded: the car connects it)" : "NO");
     pthread_mutex_lock(&g_m);
     g_iap_ours = iap == 1 ? 1 : iap ? 2 : 0;
-    g_reg_next = now_ms() + 30000;
+    g_reg_next = now_ms() + AA_BT_RENEW_MS;
+    g_renewed = 0;
     g_list_next = g_list_sent = 0;
     g_ready = 1;
     pthread_mutex_unlock(&g_m);
@@ -1056,6 +1092,8 @@ static int bt_run(int say)
             service_request(buf);
         else if (strstr(buf, "BSS_USPP_Connect"))
             connect_answer(buf);
+        else if (strstr(buf, "BSS_GAP_SppUuidDeregister"))
+            deregister_answer(buf);
         else if (strstr(buf, "BSS_GAP_SppUuidRegister"))
             register_answer(buf);
     }
@@ -1070,7 +1108,7 @@ cleanup:
     h[0] = g_uspp_handle;
     h[1] = g_iap_handle;
     g_uspp_handle = g_iap_handle = -1;
-    g_iap_call = g_aa_call = g_iap_reg_call = g_aa_reg_call = -1;
+    g_iap_call = g_aa_call = g_iap_reg_call = g_aa_reg_call = g_aa_dereg_call = -1;
     iap = g_iap_ours;
     g_iap_ours = 0;
     pthread_mutex_unlock(&g_m);

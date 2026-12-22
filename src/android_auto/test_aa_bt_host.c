@@ -11,6 +11,7 @@
  * And whose phone gets the service: only one ticked for wireless (aa_bt_allowed; its tick files in /tmp/nbt-tests).
  * Then whole runs (addresses made up): a ticked Android phone asks while nbt_carplay waits, and while no program does;
  * the ticked and connected iPhone, and only that phone, is asked for its iAP, in the address form of the device list;
+ * the service renewed while a phone is waited for, also after a failed join, never during a link or a session;
  * the same without a usable list; a car with BTAS_IAP coded (the UUID is there already): never asked. How WICOME writes
  * a device list is assumed here, not seen.
  */
@@ -29,6 +30,7 @@
 #define NBT_BT_WAIT "/tmp/nbt-tests/aa-bt-wait"
 #define AA_BT_PHONE_FILE "/tmp/nbt-tests/aa-bt-phone"
 #define IAP_DEV_PATH "/tmp/nbt-tests/aa-bt-IAP1"
+#define AA_BT_RENEW_MS 1000
 static int fake_open(const char* path, int flags, ...);
 #define open fake_open
 #include "aa_bt.c"
@@ -40,6 +42,7 @@ static pthread_t g_wicome;
 
 static int g_iap_opens, g_link_stays;          /* the iPhone's link opens (handle 8); it never answers a disconnect */
 static volatile int g_closed, g_early;         /* handle 8 closed; a deregister came before that */
+static volatile int g_out, g_renewals, g_iap_out;   /* AAW is out; out and in again; NBTIAP taken out while running */
 static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list that cannot be read */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
@@ -66,6 +69,10 @@ static void* wicome(void* arg)
             what = "BSS_GAP_RegisterEvents BSS_GAP_ERROR_NONE ;";
         else if (strstr(m, "BSS_GAP_SppUuidRegister")) {
             g_got_register = 1;
+            if (strstr(m, "'AAW'") && g_out) {
+                g_out = 0;
+                ++g_renewals;
+            }
             what = g_quiet_register ? NULL
                    : g_coded && strstr(m, "deafdecacafe") ? "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_DEFAULT ;"
                                                           : "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_NONE ;";
@@ -77,8 +84,13 @@ static void* wicome(void* arg)
                 if (g_iap_opens && !g_closed)
                     g_early = 1;
                 what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_NONE ;";
-            } else
-                what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_DEFAULT ;";
+            } else {
+                if (strstr(m, "'AAW'"))
+                    g_out = 1;
+                else
+                    ++g_iap_out;
+                what = "BSS_GAP_SppUuidDeregister error=BSS_GAP_ERROR_NONE ;";
+            }
         } else if (strstr(m, "BSS_GAP_DeviceListGet")) {
             ++g_lists;
             what = g_bad_list ? "BSS_GAP_DeviceListGet error=BSS_GAP_ERROR_NONE devices=3 ;" : LIST;
@@ -193,6 +205,7 @@ static void begin(const struct wl_up* up, int coded, int bad_list)
     g_coded = coded;
     g_bad_list = bad_list;
     g_quiet_register = 0;
+    g_out = g_renewals = g_iap_out = 0;
     g_lists = g_iap_asked = g_aa_accepted = g_aa_let_go = 0;
     g_phone_fd = -1;
     g_list_bad = 0;
@@ -253,6 +266,24 @@ static int runs(const struct wl_up* up)
     touch(NBT_BT_WAIT);
     ok &= check(until(&g_aa_accepted, 2, 1000) && !g_iap_asked, "Android: accepted once it is over");
     finish();
+
+    /* a failed join: the link goes, the service is renewed though native_service still gives the phone its time */
+    begin(up, 0, 0);
+    until(&g_renewals, 1, 1500);
+    ok &= check(!g_renewals, "renewal: none while no program waits");
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_renewals, 2, 6000) && !g_iap_out, "renewal: while a phone is waited for, the iPhone's service stays");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    unlink(NBT_BT_WAIT);
+    n = g_renewals;
+    until(&g_renewals, 99, 2500);
+    ok &= check(g_aa_accepted == 1 && g_renewals == n, "renewal: none while the phone's link is open");
+    ok &= check(write(g_phone_fd, "\0\13\0\6\x08\xf5\xff\xff\xff\xff\xff\xff\xff\xff\x01", 15) == 15 &&
+                until(&g_aa_let_go, 1, 2000) && until(&g_renewals, n + 1, 3000), "renewal: after a failed join (-11)");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    ok &= check(until(&g_aa_accepted, 2, 500), "Android: its second try accepted");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
 
     begin(up, 0, 0);
     until(&g_lists, 1, 300);
