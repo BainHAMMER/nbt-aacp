@@ -88,6 +88,8 @@
       <raAction id="4142"/>
       <raAction id="4149"/>
       <combinedAction id="4144"><actions><raAction id="4145"/><hmiAction id="4146" target="74"/></actions></combinedAction>
+      <raAction id="4152"/>
+      <combinedAction id="4154"><actions><raAction id="4155"/><hmiAction id="4156" target="78"/></actions></combinedAction>
       <raAction id="4407"/>
       <raAction id="723"/>
       <raAction id="703"/>
@@ -109,10 +111,7 @@
       <raAction id="4162"/>
       <raAction id="4169"/>
       <combinedAction id="4164"><actions><raAction id="4165"/><hmiAction id="4166" target="76"/></actions></combinedAction>
-      <raAction id="996"/>
-      <raAction id="738"/>
-      <raAction id="740"/>
-      <raAction id="4401"/>
+      <raAction id="4172"/>
       <raAction id="1131"/>
       <raAction id="4404"/>
       <raAction id="3001"/>
@@ -228,20 +227,19 @@
       <textIdModel id="6015" textId="245" preinst="false"/>
       <textIdModel id="6021" textId="251" preinst="false"/>
       <textIdModel id="6022" textId="252" preinst="false"/>
-      <textIdModel id="6023" textId="253" preinst="false"/>
       <textIdModel id="6027" textId="257" preinst="false"/>
       <raListModel id="4101" modelType="Language"/>
       <raListModel id="4108" modelType="Choice"/>
       <raListModel id="4021" modelType="Language"/>
       <raListModel id="4028" modelType="Choice"/>
       <raListModel id="4041" modelType="Language"/>
-      <raListModel id="4048" modelType="Tick"/>
+      <raListModel id="4048" modelType="Choice"/>
       <raListModel id="4141" modelType="Language"/>
+      <raListModel id="4151" modelType="Choice"/>
       <raListModel id="4148" modelType="Choice"/>
       <textIdModel id="6033" textId="263" preinst="false"/>
       <textIdModel id="6038" textId="268" preinst="false"/>
       <textIdModel id="6039" textId="269" preinst="false"/>
-      <textIdModel id="6040" textId="270" preinst="false"/>
       <raBoolModel id="4408"/>
       <raBoolModel id="798"/>
       <textIdModel id="6047" textId="277" preinst="false"/>
@@ -249,30 +247,21 @@
       <raListModel id="4081" modelType="Language"/>
       <raListModel id="4088" modelType="Choice"/>
       <raListModel id="4061" modelType="Language"/>
-      <raListModel id="4068" modelType="Tick"/>
+      <raListModel id="4068" modelType="Choice"/>
       <raBoolModel id="904"/>
       <raBoolModel id="1109"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1116"/>
-      <textIdModel id="6048" textId="278" preinst="false"/>
       <textIdModel id="6052" textId="282" preinst="false"/>
-      <textIdModel id="6053" textId="283" preinst="false"/>
+      <textIdModel id="6053" textId="252" preinst="false"/>
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
       <raBoolModel id="907"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
-      <raBoolModel id="997"/>
-      <textIdModel id="6056" textId="286" preinst="false"/>
-      <raBoolModel id="781"/>
-      <textIdModel id="6057" textId="287" preinst="false"/>
-      <raBoolModel id="783"/>
-      <textIdModel id="6058" textId="288" preinst="false"/>
-      <raBoolModel id="4402"/>
-      <textIdModel id="6059" textId="289" preinst="false"/>
+      <raListModel id="4171" modelType="Choice"/>
       <textIdModel id="6060" textId="290" preinst="false"/>
-      <textIdModel id="6061" textId="291" preinst="false"/>
       <textIdModel id="6068" textId="298" preinst="false"/>
       <raBoolModel id="1132"/>
       <raBoolModel id="4405"/>
@@ -294,6 +283,7 @@
       <actionEvent id="4023" action="4024"/>
       <actionEvent id="4043" action="4044"/>
       <actionEvent id="4143" action="4144"/>
+      <actionEvent id="4153" action="4154"/>
       <actionEvent id="4083" action="4084"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
@@ -390,8 +380,7 @@
       </hmiState>
       <hmiState id="72" parentId="65" textModel="6027" text="Keep telephone connected">
         <components>
-          <label id="5013" model="6022" text="Keep telephone connected over Bluetooth"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <label id="5014" model="6023" text="(requires reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <label id="5013" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4127" model="4128" action="4129"/>
         </components>
       </hmiState>
@@ -418,19 +407,23 @@
           <list id="4027" model="4028" action="4029"/>
         </components>
       </hmiState>
-      <hmiState id="49" parentId="66" textModel="6039" text="Appearance">
+      <hmiState id="49" parentId="66" textModel="6039" text="Suggested Appearance">
         <components>
-          <list id="4047" model="4048" action="4049"><properties><property id="6" value="41,*"/></properties></list>
+          <list id="4047" model="4048" action="4049"/>
         </components>
       </hmiState>
-      <!-- Overlay: the box's content (a pick stays on the page), its side and the frame rate -->
+      <!-- Overlay: the box's content (a row with its value under it, opens page 78), its side and the frame rate -->
       <hmiState id="74" parentId="66" textModel="6047" text="Overlay">
         <components>
-          <label id="5039" model="6040" text="Display the following info over the stream"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <list id="4147" model="4148" action="4149"/>
+          <list id="4150" model="4151" action="4152"/>
           <!-- decoder.altoverlay: the box on the left, clear of the phone's navigation bar -->
           <checkbox id="4406" action="4407" model="4408" text="Show overlay on the left side"/>
           <checkbox id="833" action="723" model="798" text="Show frame rate"/>
+        </components>
+      </hmiState>
+      <hmiState id="78" parentId="74" textModel="6047" text="Overlay">
+        <components>
+          <list id="4147" model="4148" action="4149"/>
         </components>
       </hmiState>
       <!-- Sound -->
@@ -453,14 +446,13 @@
       </hmiState>
       <hmiState id="64" parentId="67" textModel="6052" text="Show volume changes">
         <components>
-          <label id="5050" model="6048" text="Show volume changes in session"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4087" model="4088" action="4089"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
         <components>
-          <label id="5057" model="6053" text="Playback method (requires reboot)"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <list id="4067" model="4068" action="4069"><properties><property id="6" value="41,*"/></properties></list>
+          <label id="5057" model="6053" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4067" model="4068" action="4069"/>
         </components>
       </hmiState>
       <!-- Interaction -->
@@ -473,22 +465,14 @@
           <list id="4160" model="4161" action="4162"/>
         </components>
       </hmiState>
-      <!-- the forwarded buttons: checkboxes, each its own (media-to-phone, tel-to-carplay, nav-to-phone, push-long-home; nbt_knob) -->
+      <!-- the forwarded buttons: a list, each row its own tick (settings.hpp kForwards: media-to-phone, tel-to-carplay, nav-to-phone, push-long-home; nbt_knob) -->
       <hmiState id="50" parentId="68" textModel="6060" text="Forward buttons">
         <components>
-          <checkbox id="995" action="996" model="997" text="MEDIA button"/>
-          <label id="5060" model="6056" text="Opens current music app"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <checkbox id="840" action="738" model="781" text="TEL button"/>
-          <label id="5061" model="6057" text="Opens the phone's dialer app when no phone in iDrive"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <checkbox id="846" action="740" model="783" text="NAV button"/>
-          <label id="5062" model="6058" text="Opens current navigation app"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
-          <checkbox id="4400" action="4401" model="4402" text="Controller long press"/>
-          <label id="5063" model="6059" text="Opens home screen in CarPlay / Android Auto"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <list id="4170" model="4171" action="4172"/>
         </components>
       </hmiState>
       <hmiState id="76" parentId="68" textModel="6068" text="BMW app">
         <components>
-          <label id="5064" model="6061" text="Clicking the BMW app should"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4167" model="4168" action="4169"/>
         </components>
       </hmiState>
@@ -526,12 +510,12 @@
           <checkbox id="835" action="725" model="789" text="Hide image"/>
           <checkbox id="831" action="721" model="796" text="Decode picture in software *"/>
           <checkbox id="832" action="722" model="797" text="Limit display rate to 30 FPS *"/>
-          <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
-          <gauge action="1105" id="1104" model="1107" textModel="1106"/>
           <!-- carplay.rounded, from the next connection -->
           <checkbox id="838" action="736" model="788" text="Rounded corners in CarPlay"/>
           <!-- favourites-first: the CarPlay-only call mode's PHONE key; greyed out while the telephone is always kept -->
           <checkbox id="845" action="739" model="782" text="Phone button shows Favourites first"/>
+          <!-- Android Auto's DPI, 100 .. 200 in steps of 10, text by the value; a change connects the phone again -->
+          <gauge action="1105" id="1104" model="1107" textModel="1106"/>
         </components>
       </hmiState>
       <!-- Logging (user 2026-12-07): the checkbox, then in grey whether logging runs this start, the sessions logged,

@@ -701,7 +701,8 @@ static void testMenu() {
     check("greyed", j.find("\"greyed\":[3100,") != string::npos && j.find(",845") == string::npos && j.find(",4403") == string::npos && j.find(",1044]") != string::npos);
     check("the slots", j.find("Slot A: empty") != string::npos && j.find("\"1046\":\"Reboot and use slot B\"") != string::npos && j.find("\"1098\"") == string::npos);
     check("a row with its value: what it shows and the page it opens", j.find("\"4000\":{\"opens\":46,\"rows\":[[\"Bring session to front\",\"Only at startup\"]]}") != string::npos &&
-                                                                    j.find("\"4140\":{\"opens\":74,\"rows\":[[\"Overlay\",\"None\"]]}") != string::npos);
+                                                                    j.find("\"4140\":{\"opens\":74,\"rows\":[[\"Overlay\",\"None\"]]}") != string::npos &&
+                                                                    j.find("\"4150\":{\"opens\":78,\"rows\":[[\"Overlay the following info over the stream\",\"None\"]]}") != string::npos);
     check("a box whose file means off", menu::act(712, 0, false, 'a') == menu::kDone && Has::f(pkg + "/hold-back-off") && menu::act(712, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/hold-back-off"));
     // "Show speed limit" (owner 2026-12-21: one tick): decoder.speedlimit "both"; an older choice's word counts as on
     check("the speed limit", menu::act(4404, 1, false, 'a') == menu::kDone && theFile(pkg + "/decoder.speedlimit") == "both\n" && menu::json('a').find("\"4404\":1") != string::npos &&
@@ -712,7 +713,7 @@ static void testMenu() {
     check("the speed limit greyed while the directions are off", menu::json('a').find(",4403") != string::npos);
     check("a selection page: its options, each with what it does", j.find("\"4127\":{\"action\":4129,\"one\":1,\"rows\":[[1,\"Automatic\",\"Maintains connection only for Android Auto sessions\"],"
                                                                           "[0,\"Always\",\"Maintains connection for both CarPlay and Android Auto\"]]}") != string::npos);
-    check("a selection page without words", j.find("\"4067\":{\"action\":4069,\"one\":1,\"rows\":[[1,\"Automatic\"],[0,\"Legacy\"]]}") != string::npos);
+    check("the playback methods", j.find("\"4067\":{\"action\":4069,\"one\":1,\"rows\":[[1,\"Automatic\",\"Override Online Entertainment (F3)\"],[0,\"Legacy\",\"Override Rear-seat Entertainment (F6)\"]]}") != string::npos);
     check("a selection page: no such option", menu::act(4129, 2, false, 'a') == menu::kUnknown && menu::act(4129, -1, false, 'a') == menu::kUnknown && !Has::f(pkg + "/maintain-bt-on"));
     menu::act(1131, 1, false, 'a');
     // "Overlay": the files nbt_knob's overlaySet() keeps, and the session that runs
@@ -741,7 +742,10 @@ static void testMenu() {
     // "Clicking the BMW app should": bmw-app, none for BACK
     check("BMW app", menu::act(4169, 1, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "menu\n" && menu::act(4169, 2, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "fav8\n" &&
                      menu::act(4169, 3, false, 'a') == menu::kDone && theFile(pkg + "/bmw-app") == "none\n" && menu::act(4169, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/bmw-app"));
-    check("the controller's long press", menu::act(4401, 1, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home"));
+    // "Forward buttons": a list, a row's push switches its tick
+    check("forward buttons", j.find("\"4170\":{\"action\":4172,\"rows\":[[0,\"MEDIA button\",\"Opens current music app\"],") != string::npos &&
+                             menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
+                             menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
     // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
     update::put(pkg + "/decoder.novolume", "", 0644);
     check("volume changes: the old checkbox unticked is Disabled", chosen(menu::json('a'), 4087, 2) &&

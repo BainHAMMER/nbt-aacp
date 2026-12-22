@@ -47,7 +47,7 @@ inline Str deviceRows(unsigned list) {
 
 // {"values":{action: 0 / 1 or a gauge's value}, "gauges":{action:[name, unit]}, "buttons":{action: what it does},
 //  "greyed":[components], "texts":{model: text},
-//  "lists":{list component: {"opens": page, "rows":[[name, value]]} or {"action": its action, "rows":[[ticked, text] ...]}
+//  "lists":{list component: {"opens": page, "rows":[[name, value]]} or {"action": its action, "rows":[[ticked, text, what it does (if any)] ...]}
 //           or, a selection page's, {"action": its action, "one": 1, "rows":[[chosen, name, what it does (if any)] ...]}}};
 // running: the slot in use or 0
 inline Str json(char running) {
@@ -62,6 +62,11 @@ inline Str json(char running) {
         lists += item(lists, choiceList(kChoices[c]), "{\"action\":" + web::num((long long)choiceListAction(kChoices[c])) + ",\"one\":1,\"rows\":[" + options + "]}");
         lists += item(lists, kChoices[c].base, "{\"opens\":" + web::num((long long)kChoices[c].page) + ",\"rows\":[[" + web::Json::quote(kChoices[c].name) + "," + web::Json::quote(kChoices[c].shown[now]) + "]]}");
     }
+    lists += item(lists, kOverlayRow, "{\"opens\":" + web::num((long long)kOverlayPage) + ",\"rows\":[[" + web::Json::quote(kOverlayRowName) + "," + web::Json::quote(kChoices[kOverlayChoice].shown[choiceGet(kChoices[kOverlayChoice])]) + "]]}");
+    Str forwards;
+    for (int i = 0; i < kForwardCount; ++i)
+        forwards += Str(i ? "," : "") + "[" + (forwardTicked(i) ? "1" : "0") + "," + web::Json::quote(kForwards[i].title) + "," + web::Json::quote(kForwards[i].about) + "]";
+    lists += item(lists, kForwardList, "{\"action\":" + web::num((long long)kForwardListAction) + ",\"rows\":[" + forwards + "]}");
     const unsigned deviceList[3][2] = { { kUsbList, kUsbListAction }, { kForgetList, kForgetListAction }, { kBtList, kBtListAction } };
     for (int i = 0; i < 3; ++i) lists += item(lists, deviceList[i][0], "{\"action\":" + web::num((long long)deviceList[i][1]) + ",\"rows\":[" + deviceRows(deviceList[i][0]) + "]}");
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
@@ -108,6 +113,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
         choiceSet(kChoices[c], value);
         return kDone;
     }
+    if (action == kForwardListAction) return forwardPush(value) ? kDone : kUnknown;
     if (action == kUsbListAction) return devices::usbRowPush(value, false) ? kDone : kUnknown;
     if (action == kForgetListAction) return devices::usbRowPush(value, true) ? kDone : kUnknown;
     if (action == kBtListAction) return devices::btRowPush(value) ? kDone : kUnknown;
