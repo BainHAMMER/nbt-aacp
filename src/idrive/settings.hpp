@@ -199,10 +199,10 @@ const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},
                          {"bmw-app","BMW app should",4,0,4160,76,false,kBmwValues,kBmwShown,kBmwTitles,kBmwAbout}};
 const int kChoiceCount=sizeof(kChoices)/sizeof(kChoices[0]);
-// "Overlay" opens page 74, whose first row (its name, under it what is chosen: no room for the box beside a name this
-// long) opens the options' page 78; ids as a row's from its base
+// "Overlay" opens page 74, whose first row (a name and its value, as the rows above) opens the options' page 78;
+// ids as a row's from its base
 const unsigned kOverlayRow=4150, kOverlayPage=78;
-const char* const kOverlayRowName="Overlay the following info over the stream";
+const char* const kOverlayRowName="Overlay the following info";
 static inline unsigned choiceList(const Choice& c) { return c.base+7; }
 static inline unsigned choiceListModel(const Choice& c) { return c.base+8; }
 static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }

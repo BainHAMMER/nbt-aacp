@@ -235,7 +235,7 @@
       <raListModel id="4041" modelType="Language"/>
       <raListModel id="4048" modelType="Choice"/>
       <raListModel id="4141" modelType="Language"/>
-      <raListModel id="4151" modelType="Choice"/>
+      <raListModel id="4151" modelType="Language"/>
       <raListModel id="4148" modelType="Choice"/>
       <textIdModel id="6033" textId="263" preinst="false"/>
       <textIdModel id="6038" textId="268" preinst="false"/>
@@ -380,8 +380,8 @@
       </hmiState>
       <hmiState id="72" parentId="65" textModel="6027" text="Keep telephone connected">
         <components>
-          <label id="5013" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4127" model="4128" action="4129"/>
+          <label id="5013" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="126"/><property id="21" value="336"/></properties></label>
         </components>
       </hmiState>
       <!-- Display -->
@@ -412,7 +412,7 @@
           <list id="4047" model="4048" action="4049"/>
         </components>
       </hmiState>
-      <!-- Overlay: the box's content (a row with its value under it, opens page 78), its side and the frame rate -->
+      <!-- Overlay: the box's content (a row with its value, opens page 78), its side and the frame rate -->
       <hmiState id="74" parentId="66" textModel="6047" text="Overlay">
         <components>
           <list id="4150" model="4151" action="4152"/>
@@ -451,8 +451,8 @@
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
         <components>
-          <label id="5057" model="6053" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <list id="4067" model="4068" action="4069"/>
+          <label id="5057" model="6053" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="126"/><property id="21" value="336"/></properties></label>
         </components>
       </hmiState>
       <!-- Interaction -->

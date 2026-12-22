@@ -1042,7 +1042,7 @@ public:
         for(int c=0;c<kChoiceCount;++c){
             const Choice& ch=kChoices[c];
             const int v=choiceGet(ch);
-            if(v!=shownRow[c]){rowTable(ch,v);shownRow[c]=v;}
+            if(v!=shownRow[c]){rowTable(ch.name,ch.shown[v],ch.base+1);shownRow[c]=v;}
             if(v==shownChoice[c])continue;
             choiceTable(ch,v);
             shownChoice[c]=v;
@@ -1094,29 +1094,23 @@ public:
     }
     // a row with a value: its list of one row, the name and what is chosen, drawn in a box at the right with our rule
     // (rulesLink: the name, the box's three pictures, the value); without it as two plain columns
-    void rowTable(const Choice& ch,int v) {
+    void rowTable(const char* name,const char* value,unsigned model) {
         const int pictures=g_rulesOurs?3:0;
         bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[pictures+2];
         const unsigned row=0;
-        m[0][row].obj=new TextCell(ch.name);
+        m[0][row].obj=new TextCell(name);
         for(int i=0;i<pictures;++i)m[1+i][row].obj=new PictureCell(kBoxPicture+i);
-        m[1+pictures][row].obj=new TextCell(ch.shown[v]);
+        m[1+pictures][row].obj=new TextCell(value);
         bmw::DataTableBase t(m,pictures+2);
-        app->updateModel(ch.base+1,t);
+        app->updateModel(model,t);
     }
-    // page 74's first row: its name and, on the second line, what is chosen
+    // page 74's first row, drawn as those
     void overlayRow() {
         const Choice& ch=kChoices[kOverlayChoice];
         const int v=choiceGet(ch);
         if(v==shownOverlayRow)return;
         shownOverlayRow=v;
-        bmw::Map<unsigned,bmw::Variant>* m=new bmw::Map<unsigned,bmw::Variant>[3];
-        const unsigned row=0;
-        m[0][row].obj=new PictureCell(kMarkOff);
-        m[1][row].obj=new TextCell(kOverlayRowName);
-        m[2][row].obj=new TextCell(ch.titles[v]);
-        bmw::DataTableBase t(m,3);
-        app->updateModel(kOverlayRow+1,t);
+        rowTable(kOverlayRowName,ch.shown[v],kOverlayRow+1);
     }
     // "Forward buttons": per row its tick, its name and what it does
     void forwardRows() {
