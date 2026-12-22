@@ -51,7 +51,7 @@ switched on.
   seen in a log).
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
-**The controller's touchpad** (Interaction > Forward buttons > "Controller touchpad", off by default)
+**The controller's touchpad** (Interaction > "Use controller touchpad in CarPlay / Android Auto", off by default)
 
 - With an iDrive Touch controller, its pad works CarPlay and Android Auto: swipe up or down to turn, a long swipe left or
   right to tilt, double tap to push. A single tap does nothing, so a resting finger selects nothing. The pad is switched
@@ -70,6 +70,15 @@ switched on.
   kept the turn before's street until 700 m before the next (car 2026-12-22). A street now fills the field by the real
   width of its letters: "J. Tiškevičiaus g." whole, "Abiejų Tautų Respublikos pl." as "Abiejų Tautų Respubli.":
   simulated.
+- Waze's roundabouts: a ring drawn closed was not known (street and distance without a symbol), now it is, and the
+  exit's number in it is read only where it is clear. On a 6WB and its HUD exits 1 to 4 are BMW's own roundabout symbol
+  going right, straight on, left and back; with any other number, or none, BMW's small ring without a way. Waze gives the
+  number alone, so at a roundabout that isn't a plain cross the drawn way can differ from the road's: host, simulated.
+- Waze's slight turn or exit to the left (a white arrow beside the grey road ahead) and its U-turn to the right show
+  their arrow. The reader knew them only the other way round: host, with a photo of the icon from the car.
+- Waze's streets keep their "g." at the end ("J. Tiškevičiaus ." came whenever the g was a row higher than usual): host.
+- 6WB HUD: more than 700 m before a turn the distance's "km" ran into the small arrow. BMW's own layout from 700 m on,
+  with the distance further left, is now used all the way: simulated.
 - The web page's Live view shows the instrument cluster as we draw it: the guidance (rebuilt from the commands that
   went to the cluster, placed as on a plain 6WA) or our list (calls, track, overlay menu), and has the steering wheel's
   roller (up, push, down) for those lists; the iDrive controller on one side (its turn buttons either side of the
