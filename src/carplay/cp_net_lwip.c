@@ -131,6 +131,12 @@ int net_recv(int s, void* b, int n, int timeout_ms)
     return r;
 }
 
+int net_pending(int s)
+{
+    char b;
+    return lwip_recv(s, &b, 1, MSG_PEEK | MSG_DONTWAIT) > 0;
+}
+
 int net_recv_all(int s, void* b, int n, int timeout_ms)
 {
     unsigned char* p = (unsigned char*)b;

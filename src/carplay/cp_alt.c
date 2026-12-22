@@ -14,9 +14,9 @@
  * Every frame is decoded on the CPU (FFmpeg 2.8's H.264, as nbt_decoder's, in this thread, one thread, below the
  * program's priority): the iPhone sends one key frame and then only changes (W1: 1 key frame in 2929; a still card
  * sends nothing, a sliding one 30 a second). A picture is read only when its luma changed (luma_same: 62 % of W1's
- * pictures were the same again, up to the encoder's noise); the reading goes into nav.state as Waze's
- * main-screen reader wrote it (src=screen: nbt_cluster shows it with the Waze arrows on, and the speed sign with it),
- * by cp_alt_pub.h's rules: once it stood 300 ms, never over the iPhone's own route guidance.
+ * pictures were the same again, up to the encoder's noise) and no newer one has arrived; the reading goes into
+ * nav.state as Waze's main-screen reader wrote it (src=screen: nbt_cluster shows it with the Waze arrows on, and the
+ * speed sign with it), by cp_alt_pub.h's rules: once it stood 300 ms, never over the iPhone's own route guidance.
  * Built without FFmpeg (build_qnx.py: nbt_decoder's libraries missing), nothing is declared and this does nothing. */
 #include <errno.h>
 #include <fcntl.h>
@@ -161,7 +161,8 @@ struct reader {
     unsigned params_n, nal_len;
     uint8_t grid[(ALT_W / 2) * (ALT_H / 2)];   /* the last picture read, every other pixel of every other row */
     int have_grid, on, keys_asked;
-    int unknown_run, unknown_saved;   /* readings in a row with an icon not known; its picture kept in this run (alt_keep) */
+    int fresh;              /* pic was decoded and not read yet */
+    int unknown_run, unknown_saved;   /* readings in a row with an icon or a letter not known; the picture kept (alt_keep) */
     long long checked, last_read_ms;
     unsigned long long frames, decoded, read, read_us;
 };
@@ -182,9 +183,9 @@ static void tick(struct reader* rd)
     }
     /* Waze computing its route: logged once each time it stands (the card shown stays, cp_alt_pub.h) */
     static int waiting_said;
-    const int waiting = g_pub.have_pend && g_pub.pend.status == AC_WAITING && now - g_pub.pend_at >= ALT_SETTLE_MS;
+    const int waiting = g_pub.have_pend && g_pub.pend.status > 1 && now - g_pub.pend_at >= ALT_SETTLE_MS;
     if (rd->on && waiting && !waiting_said)
-        say("altscreen: Waze computes its route: %s", g_pub.have_shown && g_pub.shown.status == 1 ? "the last card kept" : "no card to keep");
+        say("altscreen: no card but '%s': %s", ac.words, g_pub.have_shown && g_pub.shown.status == 1 ? "the last card kept" : "no card to keep");
     waiting_said = waiting;
     if (rd->on && alt_pub_tick(&g_pub, now, iap2_nav_active())) {
         nav_write(&g_pub.shown);
@@ -197,11 +198,11 @@ static void tick(struct reader* rd)
     }
 }
 
-/* n bytes; on every 200 ms without them a tick. -1 when the stream ends */
+/* n bytes; on every 100 ms without them a tick. -1 when the stream ends */
 static int read_ticking(int c, unsigned char* b, unsigned n, struct reader* rd)
 {
     while (n) {
-        const int r = net_recv(c, b, (int)n, 200);
+        const int r = net_recv(c, b, (int)n, 100);
         if (r == -2) {
             if (g_closing || g_stop)
                 return -1;
@@ -260,31 +261,31 @@ static void config(struct reader* rd, const unsigned char* b, unsigned n)
  * these samples by far more than ALT_SAME_LEVEL. */
 #define ALT_SAME_LEVEL 24
 #define ALT_SAME_COUNT 6
-/* a card whose icon the reader does not know (Waze's destination flag, ...: owner 2026-12-19): its picture's luma as
- * snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the first free NN, as its sn-NN.pgm, none once all
- * 16 are there: to be brought home and made known icons (scripts/alt_card_templates.py). Kept when two readings in a row
- * had it (one alone is a card's animation), once in each run of them */
+/* a card whose icon (Waze's destination flag, ...: owner 2026-12-19) or a letter of whose street the reader does not
+ * know: its picture's luma as snapshots/alt-NN.pgm (1280 x 200, 256 KB) in nbt_decoder's folder, the first free NN (the
+ * letters' from 8 on: icons always find room), as its sn-NN.pgm, none once all 16 are there: to be brought home and
+ * made known (scripts/alt_card_templates.py). Kept when two readings in a row had it (one alone is a card's animation),
+ * once in each run of them */
 #ifndef ALT_KEEP_DIR
 #define ALT_KEEP_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT/snapshots"   /* nbt_decoder.c's RT_DIR "/snapshots" */
 #endif
-static void alt_keep(const AVFrame* f)
+static void alt_keep(const AVFrame* f, const char* what, int i)
 {
     char path[sizeof(ALT_KEEP_DIR) + 16];
-    int i = 0;
     mkdir(ALT_KEEP_DIR, 0755);
     do
         snprintf(path, sizeof(path), ALT_KEEP_DIR "/alt-%02d.pgm", i);
     while (access(path, F_OK) == 0 && ++i < 16);
     FILE* out = i < 16 ? fopen(path, "wb") : 0;
     if (!out) {
-        say("altscreen: an icon not known, its picture NOT kept (%s)", i < 16 ? "cannot write" : "16 kept already");
+        say("altscreen: %s not known, its picture NOT kept (%s)", what, i < 16 ? "cannot write" : "16 kept already");
         return;
     }
     fprintf(out, "P5 %d %d 255\n", ALT_W, ALT_H);
     for (int row = 0; row < ALT_H; ++row)
         fwrite(f->data[0] + (size_t)row * (size_t)f->linesize[0], 1, ALT_W, out);
     fclose(out);
-    say("altscreen: an icon not known, the picture kept as %s", path);
+    say("altscreen: %s not known, the picture kept as %s", what, path);
 }
 
 static int luma_same(struct reader* rd, const AVFrame* f)
@@ -309,7 +310,7 @@ static int luma_same(struct reader* rd, const AVFrame* f)
     return 0;
 }
 
-/* one access unit (Annex B, SPS / PPS before a key frame): decoded; read if it changed */
+/* one access unit (Annex B, SPS / PPS before a key frame) decoded */
 static void picture(struct reader* rd, unsigned n, int key)
 {
     AVPacket pkt;
@@ -317,6 +318,7 @@ static void picture(struct reader* rd, unsigned n, int key)
     av_init_packet(&pkt);
     pkt.data = rd->au;
     pkt.size = (int)n;
+    rd->fresh = 0;   /* the decoder lets go of the picture before this one, also when it gives none */
     if (avcodec_decode_video2(rd->dec, rd->pic, &got, &pkt) < 0 || !got) {
         if (!key && ms_now() - rd->last_read_ms > 3000 && rd->keys_asked < 20) {   /* no picture yet: a key frame */
             rd->last_read_ms = ms_now();
@@ -332,18 +334,24 @@ static void picture(struct reader* rd, unsigned n, int key)
             say("altscreen: pictures of %dx%d (format %d): not read", f->width, f->height, f->format);
         return;
     }
-    if (!rd->on)
-        return;
-    if (luma_same(rd, f))
+    rd->fresh = 1;
+}
+
+/* the picture decoded last, read if it changed */
+static void read_card(struct reader* rd)
+{
+    const AVFrame* f = rd->pic;
+    rd->fresh = 0;
+    if (!rd->on || luma_same(rd, f))
         return;
     struct ac_result r;
     const long long t0 = us_now();
     ac_read(f->data[0], f->linesize[0], &r);
     rd->read_us += (unsigned long long)(us_now() - t0);
-    if (r.status == 1 && r.type == AC_UNKNOWN) {
+    if (r.status == 1 && (r.type == AC_UNKNOWN || r.left_out)) {
         if (++rd->unknown_run >= 2 && !rd->unknown_saved) {
             rd->unknown_saved = 1;
-            alt_keep(f);
+            alt_keep(f, r.type == AC_UNKNOWN ? "an icon" : "a letter", r.type == AC_UNKNOWN ? 0 : 8);
         }
     } else if (r.status == 1) {
         rd->unknown_run = rd->unknown_saved = 0;
@@ -408,6 +416,10 @@ static void* alt_thread(void* arg)
     }
     while (!g_closing && !g_stop) {
         unsigned size, op;
+        /* only the newest picture is read: a moving card sends one every 33 ms and a reading takes longer; read one after
+         * the other they kept the cluster 4 to 6 s behind Waze at each new route (F10, 2026-12-22) */
+        if (rd.fresh && (!net_pending(c) || ms_now() - rd.last_read_ms >= 500))
+            read_card(&rd);
         if (read_ticking(c, head, sizeof(head), &rd))
             break;
         size = get32le(head);

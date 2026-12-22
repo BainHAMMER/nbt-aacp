@@ -12,6 +12,8 @@
  *     source's nav.state is left alone
  *   - Waze computing its route ("Rerouting", then "Proceed to route": AC_WAITING, between the old route's card and the
  *     new one's, owner 2026-12-19) changes nothing: the card shown stays, kept fresh, for as long as Waze shows it
+ *   - anything else without a card (AC_OTHER: those words in the phone's language, a card half slid in) keeps it for
+ *     ALT_OTHER_MS (the F10's phone, 2026-12-22: the cluster was empty for 4 to 6 s at each new route)
  *   - nbt_cluster shows the guidance only while nav.state is younger than 15 s: a card that stands is written again every
  *     ALT_KEEP_MS (as cp_iap2.c does) */
 #ifndef CP_ALT_PUB_H
@@ -20,6 +22,9 @@
 #include "cp_alt_card.h"
 
 #define ALT_SETTLE_MS 300
+#define ALT_DIST_MS 100     /* only the distance changed: at 130 km/h Waze's 10 m are 277 ms, no reading would stand 300 */
+#define ALT_CLEAR_MS 1000   /* nothing shown: a gap between two cards is shorter; the cluster takes 0.6 s to draw again */
+#define ALT_OTHER_MS 8000   /* no card, but something Waze shows (AC_OTHER): the last card stays this long */
 #define ALT_KEEP_MS 5000
 
 struct alt_pub {
@@ -40,10 +45,17 @@ static int alt_same(const struct ac_result* a, const struct ac_result* b)
 /* a changed picture's reading (status 0: no card) */
 static void alt_pub_reading(struct alt_pub* p, const struct ac_result* r, long long now)
 {
+    struct ac_result far = *r;   /* the reading with the distance of the one before */
+    far.dist_m = p->pend.dist_m;
+    far.unit = p->pend.unit;
+    strcpy(far.dist_text, p->pend.dist_text);
     if (p->have_pend && alt_same(&p->pend, r))
         return;
+    if (!p->have_pend || !alt_same(&p->pend, &far))
+        p->pend_at = now;
+    else if (p->pend_at < now - (ALT_SETTLE_MS - ALT_DIST_MS))
+        p->pend_at = now - (ALT_SETTLE_MS - ALT_DIST_MS);
     p->pend = *r;
-    p->pend_at = now;
     p->have_pend = 1;
 }
 
@@ -57,8 +69,11 @@ static int alt_pub_tick(struct alt_pub* p, long long now, int other_active)
         return 0;
     }
     int write = 0;
-    const int waiting = p->have_pend && p->pend.status == AC_WAITING;   /* the card shown stays */
-    if (!waiting && p->have_pend && now - p->pend_at >= ALT_SETTLE_MS && (!p->have_shown || !alt_same(&p->pend, &p->shown))) {
+    if (p->have_pend && p->pend.status == AC_OTHER && now - p->pend_at >= ALT_OTHER_MS)
+        p->pend.status = 0;
+    const int waiting = p->have_pend && p->pend.status > 1;   /* the card shown stays */
+    if (!waiting && p->have_pend && now - p->pend_at >= (p->pend.status ? ALT_SETTLE_MS : ALT_CLEAR_MS) &&
+        (!p->have_shown || !alt_same(&p->pend, &p->shown))) {
         p->shown = p->pend;
         p->have_shown = 1;
         write = p->shown.status || p->ours;   /* no card: only over ours */

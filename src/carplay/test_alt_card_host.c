@@ -61,11 +61,42 @@ static void draw(const struct act* t, int x, int y, int level)
         }
 }
 
-/* text of one kind on a baseline from x: letters 2 px apart, a space 10 px; descenders 5 under the line, a comma 7 */
+/* a mark (U+0300 on, its second UTF-8 byte) on the letter at x, w wide and h high: Inter's at the street's size, 0..9 */
+static void mark(unsigned char code, int x, int w, int h, int base, int level)
+{
+    static const struct { unsigned char code; const char* row[6]; } m[] = {
+        {0x8c, {"11110000111", "29993007996", "02999269960", "00299999600", "00039996000", 0}},   /* a caron */
+        {0x87, {"00100", "39960", "89993", "89993", "28960", 0}},                                 /* a dot */
+        {0x84, {"000000000", "133333331", "399999994", "399999994", "122222221", 0}},             /* a macron */
+        {0xa8, {"0399950", "0899400", "2999200", "2999874", "0799998", "0047763"}},               /* an ogonek */
+    };
+    for (unsigned i = 0; i < sizeof(m) / sizeof(m[0]); ++i)
+        for (int r = 0; m[i].code == code && r < 6 && m[i].row[r]; ++r) {
+            const int n = (int)strlen(m[i].row[r]), left = code != 0xa8 ? x + (w - n) / 2 : w > 7 ? x + w - 7 : x - 1;
+            uint8_t* p = &g_y[(base + (code == 0xa8 ? 1 : h < 19 ? -21 : -26) + r) * AC_W + left];
+            for (int c = 0; c < n; ++c)
+                if (m[i].row[r][c] > '0')
+                    p[c] = (uint8_t)(p[c] + (level - p[c]) * (m[i].row[r][c] - '0') / 9);
+        }
+}
+
+/* text of one kind on a baseline from x: letters 2 px apart, a space 10 px; descenders 5 under the line, a comma 7; a
+ * street's i a stem and a dot, its marks after their letter (U+0300 on) */
 static int text(int kind, const char* s, int x, int base, int level)
 {
     char one[2] = {0, 0};
+    int last_x = 0, last_w = 0, last_h = 0;
     for (; *s; ++s) {
+        if ((unsigned char)*s == 0xcc) {
+            mark((unsigned char)*++s, last_x, last_w, last_h, base, level);
+            continue;
+        }
+        if (*s == 'i' && kind == ACT_STREET) {
+            draw(find(kind, "STEM"), x, base - 14, level);
+            mark(0x87, last_x = x, last_w = 4, last_h = 15, base, level);
+            x += 4 + 2;
+            continue;
+        }
         if (*s == ' ') {
             x += 10;
             continue;
@@ -89,6 +120,9 @@ static int text(int kind, const char* s, int x, int base, int level)
         }
         const int bottom = *s == ',' ? base + 7 : strchr("gjpqy", *s) ? base + 5 : base;
         draw(t, x, bottom - t->h + 1, level);
+        last_x = x;
+        last_w = t->w;
+        last_h = t->h;
         x += t->w + 2;
     }
     return x;
@@ -127,6 +161,25 @@ static void test_drawn(void)
     check(what, r.type == 11 && !strcmp(r.dist_text, "3,4") && r.dist_m == 3400 && r.unit == 3 &&
                     !strcmp(r.road, "Calea Floreasca") && !strcmp(r.lanes, "8h,1o,1o") && r.type2 == 7);
 
+    static const char* const names[][2] = {   /* the F10's streets, 2026-12-22 ("Abie Tautq Respublikos pl.", "J. Tiskeviciaus g.") */
+        {"Abieju\xcc\xa8 Tautu\xcc\xa8 Respublikos pl.", "Abiejų Tautų Respublikos pl."},
+        {"J. Tis\xcc\x8ckevic\xcc\x8ciaus g.", "J. Tiškevičiaus g."},
+        {"Z\xcc\x8cirmu\xcc\x84nu\xcc\xa8 g.", "Žirmūnų g."},
+        {"Ukmerge\xcc\x87s g.", "Ukmergės g."},
+        {"Ke\xcc\xa8stuc\xcc\x8cio g.", "Kęstučio g."},
+        {"Z\xcc\x8c" "a\xcc\xa8su\xcc\xa8 Mi\xcc\xa8slu\xcc\xa8 g.", "Žąsų Mįslų g."},
+        {"S\xcc\x8c" "es\xcc\x8ckine\xcc\x87s A\xcc\xa8z\xcc\x8cuolu\xcc\xa8 g.", "Šeškinės Ąžuolų g."}};
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        blank(0);
+        draw(find(ACT_ICON, "T8"), 36, 54, 255);
+        text(ACT_DIST, "380", 106, 92, 255);
+        text(ACT_DIST, "m", 185, 92, 255);
+        text(ACT_STREET, names[i][0], 27, 149, 202);
+        ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "a Lithuanian street: '%s' read as '%s'", names[i][1], r.road);
+        check(what, !strcmp(r.road, names[i][1]));
+    }
+
     blank(0);   /* a roundabout without a number, its street missing */
     draw(find(ACT_ICON, "R180"), 41, 38, 255);
     text(ACT_DIST, "130", 86, 61, 255);
@@ -156,9 +209,9 @@ static void test_drawn(void)
         text(ACT_STREET, "ng", x + 6, 83, 255);
     }
     check("Rerouting: no card, waiting for the route", !ac_read(g_y, AC_W, &r) && r.status == AC_WAITING);
-    blank(0);   /* other white text without a distance: no card, nothing kept */
+    blank(0);   /* other white text without a distance (those words in another language): no card, the last kept for a while */
     text(ACT_STREET, "Head north", 521, 111, 255);
-    check("other text without a distance: no card", !ac_read(g_y, AC_W, &r) && !r.status);
+    check("other text without a distance: no card", !ac_read(g_y, AC_W, &r) && r.status == AC_OTHER);
 
     blank(0);   /* digits without a unit: no card */
     draw(find(ACT_ICON, "T7"), 36, 54, 255);
@@ -244,7 +297,8 @@ static void test_publish(void)
     check("publish: nothing while it guides", !alt_pub_tick(&p, 8000, 1) && !alt_pub_tick(&p, 20000, 1));
     check("publish: ours again when it stops", alt_pub_tick(&p, 20100, 0) && alt_same(&p.shown, &a) && p.ours);
     alt_pub_reading(&p, &none, 21000);
-    check("publish: no card clears ours", alt_pub_tick(&p, 21300, 0) && !p.shown.status && !p.ours);
+    check("publish: a short gap between two cards clears nothing", !alt_pub_tick(&p, 21900, 0) && p.ours);
+    check("publish: no card clears ours", alt_pub_tick(&p, 22000, 0) && !p.shown.status && !p.ours);
     check("publish: and is not written again", !alt_pub_tick(&p, 30000, 0));
     check("publish: the end clears nothing of others", !alt_pub_end(&p));
 
@@ -260,10 +314,28 @@ static void test_publish(void)
     check("rerouting: the new route's card", alt_pub_tick(&p, 30300, 0) && alt_same(&p.shown, &b));
     alt_pub_reading(&p, &wait, 31000);
     alt_pub_reading(&p, &none, 32000);
-    check("rerouting, then the end: cleared", alt_pub_tick(&p, 32300, 0) && !p.shown.status && !p.ours);
+    check("rerouting, then the end: cleared", alt_pub_tick(&p, 33000, 0) && !p.shown.status && !p.ours);
     memset(&p, 0, sizeof(p));
     alt_pub_reading(&p, &wait, 0);
     check("rerouting with no card shown: nothing written", !alt_pub_tick(&p, 500, 0) && !alt_pub_tick(&p, 9000, 0));
+
+    memset(&p, 0, sizeof(p));   /* something else without a card: the last one stays 8 s, not longer */
+    struct ac_result other = none;
+    other.status = AC_OTHER;
+    alt_pub_reading(&p, &a, 0);
+    alt_pub_tick(&p, 300, 0);
+    alt_pub_reading(&p, &other, 1000);
+    check("other words: the card stays", !alt_pub_tick(&p, 5200, 0) && alt_pub_tick(&p, 5300, 0) && alt_same(&p.shown, &a));
+    check("other words: not for ever", !alt_pub_tick(&p, 8900, 0) && alt_pub_tick(&p, 9000, 0) && !p.shown.status);
+
+    memset(&p, 0, sizeof(p));   /* 10 m less every 277 ms (130 km/h): each is shown, a new street still has to stand */
+    alt_pub_reading(&p, &a, 0);
+    check("motorway: a card", alt_pub_tick(&p, 300, 0));
+    alt_pub_reading(&p, &b, 400);
+    check("motorway: 10 m on, after 100 ms", !alt_pub_tick(&p, 450, 0) && alt_pub_tick(&p, 500, 0) && alt_same(&p.shown, &b));
+    alt_pub_reading(&p, &half, 600);
+    alt_pub_reading(&p, &a, 677);
+    check("motorway: another street and back, 300 ms", !alt_pub_tick(&p, 900, 0) && alt_pub_tick(&p, 977, 0));
 
     memset(&p, 0, sizeof(p));   /* no card first: another source's nav.state is not touched */
     alt_pub_reading(&p, &none, 0);

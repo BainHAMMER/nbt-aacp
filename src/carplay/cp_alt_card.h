@@ -17,8 +17,8 @@
  * Everything is matched against templates as recorded (cp_alt_tpl.h, scripts/alt_card_templates.py): at that size each
  * glyph is drawn the same, up to antialiasing at a fraction of a pixel. A component is compared as its ink's strength
  * (0..255 of its strongest pixel) with each template of its kind and about its size, shifted by up to a pixel; the
- * nearest wins if close enough. The marks are told by where they sit: a dot over a stem (i), a circumflex (â, î), a
- * breve (ă), a comma under s / t (ș, ț), a point on the baseline.
+ * nearest wins if close enough. The marks are told by where they sit and where their ink lies (ac_mark, ac_accent: the
+ * Latin alphabets' accents, š č ž ė ū ę ų, â ș, é, ö; not ß æ ø ł), a point by the baseline.
  *
  * Results as nav.state (cp_iap2.c): Android Auto's maneuver numbers (sn_icon's: 0 straight, 5 / 6 slight, 7 / 8 turn,
  * 11 U-turn, 34 roundabout), a roundabout's angle as Android Auto's (90 right, 180 straight on, 270 left) only where
@@ -35,10 +35,14 @@
 #define AC_H 200
 #define AC_INK 40         /* ink: this much from the background */
 #define AC_MAXC 600       /* components in one area */
+#define AC_EDGE 4         /* round a component's box: as far as a template reaches over it (slack 4, a shift of 1) */
+#define AC_ROW (64 + 2 * AC_EDGE)
+#define AC_A(x, y) ac.a[((y) + AC_EDGE) * AC_ROW + (x) + AC_EDGE]
 #define AC_MATCH 26       /* accepted: at most this % of the ink differs from the template's */
 #define AC_LOOSE 34       /* or, a letter rendered from Inter (not seen in the recordings), this far and no other near */
 
 #define AC_WAITING 2   /* ac_result.status: "Rerouting" or "Proceed to route" (cp_alt_pub.h keeps the last card) */
+#define AC_OTHER 3     /* no card but something else (a card sliding, Waze's words in another language: kept for a while) */
 #define AC_UNKNOWN (-1)   /* ac_result.type: an icon not known (cp_alt.c keeps its picture, nbt_cluster draws no arrow) */
 
 struct ac_result {
@@ -48,6 +52,7 @@ struct ac_result {
     char dist_text[12];
     char road[128];
     char lanes[40];
+    int left_out;             /* letters of the street not known (cp_alt.c keeps the picture; not compared) */
 };
 
 struct ac_comp {
@@ -62,7 +67,10 @@ static struct {
     struct ac_comp c[AC_MAXC];
     uint16_t lab[AC_W * AC_H];
     int q[AC_W * AC_H];
-    uint8_t a[64 * 64];       /* a component's ink strength, its box */
+    uint8_t a[AC_ROW * AC_ROW];   /* a component's ink strength, its box at AC_EDGE, AC_EDGE, nothing around it */
+    int row[AC_ROW], sum;     /* the ink in each of its rows, and in all */
+    int tsum[AC_NTPL];        /* the ink in each template, once counted */
+    char words[48];           /* what a picture without a card says (ac_words), for the log */
     int margin;               /* the last match: how much nearer than the next letter's */
     struct {                  /* matches already made: the iPhone draws a glyph the same pixel for pixel each time */
         uint32_t key;
@@ -147,46 +155,55 @@ static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
     for (int i = 0; i < nk; ++i)
         if (ac.c[ks[i]].peak > peak)
             peak = ac.c[ks[i]].peak;
-    for (int yy = 0; yy < h; ++yy)
+    memset(ac.a, 0, sizeof(ac.a));
+    memset(ac.row, 0, sizeof(ac.row));
+    ac.sum = 0;
+    for (int yy = 0; yy < h; ++yy) {
         for (int x = 0; x < w; ++x) {
             const uint16_t l = ac.lab[(y0 + yy - ac.top) * AC_W + x0 + x];
             int in = 0;
             for (int i = 0; i < nk && !in; ++i)
                 in = l == ks[i] + 1;
             const int v = in ? abs(ac.y[(y0 + yy) * ac.stride + x0 + x] - ac.bg) * 255 / peak : 0;
-            ac.a[yy * w + x] = (uint8_t)(v > 255 ? 255 : v);
+            ac.row[yy + AC_EDGE] += AC_A(x, yy) = (uint8_t)(v > 255 ? 255 : v);
         }
+        ac.sum += ac.row[yy + AC_EDGE];
+    }
     return 1;
 }
 
 /* how far ac.a (w x h) is from template t, in % of the ink: the best of shifts by up to a pixel, centred (that shift
- * in *bx, *by) */
-static int ac_diff(const struct act* t, int w, int h, int* bx, int* by)
+ * in *bx, *by); most if none is nearer than that. The ink (the stronger of the two at each pixel) is half of both sums
+ * and the difference; a shift is left as soon as its rows so far are too far off (most templates in their first rows:
+ * a reading took 105 to 165 ms on the F10, 2026-12-22) */
+static int ac_diff(int n, int w, int h, int most, int* bx, int* by)
 {
-    int best = 100;
+    const struct act* t = &ac_tpl[n];
     const int cx = (w - t->w) / 2, cy = (h - t->h) / 2;
     *bx = cx;
     *by = cy;
+    if (!ac.tsum[n])
+        for (int i = 0; i < t->w * t->h; ++i)
+            ac.tsum[n] += t->a[i];
+    const int sum = ac.sum + ac.tsum[n];
     for (int oy = cy - 1; oy <= cy + 1; ++oy)
         for (int ox = cx - 1; ox <= cx + 1; ++ox) {
-            long diff = 0, ink = 0;
-            const int ux0 = ox < 0 ? ox : 0, uy0 = oy < 0 ? oy : 0;
-            const int ux1 = ox + t->w > w ? ox + t->w : w, uy1 = oy + t->h > h ? oy + t->h : h;
-            for (int yy = uy0; yy < uy1; ++yy)
-                for (int x = ux0; x < ux1; ++x) {
-                    const int a = x >= 0 && yy >= 0 && x < w && yy < h ? ac.a[yy * w + x] : 0;
-                    const int tx = x - ox, ty = yy - oy;
-                    const int b = tx >= 0 && ty >= 0 && tx < t->w && ty < t->h ? t->a[ty * t->w + tx] : 0;
-                    diff += abs(a - b);
-                    ink += a > b ? a : b;
-                }
-            if (ink > 0 && (int)(diff * 100 / ink) < best) {
-                best = (int)(diff * 100 / ink);
+            int diff = ac.sum;   /* the rows beside the template; those under it one after the other */
+            for (int ty = 0; ty < t->h; ++ty)
+                diff -= ac.row[oy + ty + AC_EDGE];
+            for (int ty = 0; ty < t->h && 200 * diff < most * (sum + diff); ++ty) {
+                const uint8_t *a = &AC_A(ox, oy + ty), *b = t->a + ty * t->w;
+                diff += ac.row[oy + ty + AC_EDGE];
+                for (int x = 0; x < t->w; ++x)
+                    diff += abs(a[x] - b[x]) - a[x];
+            }
+            if (200 * diff < most * (sum + diff)) {
+                most = 200 * diff / (sum + diff);
                 *bx = ox;
                 *by = oy;
             }
         }
-    return best;
+    return most;
 }
 
 static int ac_at(const struct act* t, int x, int y) { return x >= 0 && y >= 0 && x < t->w && y < t->h ? t->a[y * t->w + x] : 0; }
@@ -198,7 +215,7 @@ static int ac_split(const struct act* t1, int x1, int y1, const struct act* t2, 
     long s1 = 0, s2 = 0;
     for (int yy = -2; yy < h + 2; ++yy)
         for (int x = -2; x < w + 2; ++x) {
-            const int a = x >= 0 && yy >= 0 && x < w && yy < h ? ac.a[yy * w + x] : 0;
+            const int a = AC_A(x, yy);
             const int b1 = ac_at(t1, x - x1, yy - y1), b2 = ac_at(t2, x - x2, yy - y2), wgt = abs(b1 - b2);
             s1 += (long)wgt * abs(a - b1);
             s2 += (long)wgt * abs(a - b2);
@@ -228,7 +245,7 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
     uint32_t key = 2166136261u;   /* FNV-1a of the kind, the size and the ink; 0 is no entry */
     key = (key ^ (uint32_t)(kind | slack << 4 | w << 8 | h << 16)) * 16777619u;
     for (int i = 0; i < w * h; ++i)
-        key = (key ^ ac.a[i]) * 16777619u;
+        key = (key ^ AC_A(i % w, i / w)) * 16777619u;
     key |= 1;
     const unsigned slot = (key >> 7) % (sizeof(ac.memo) / sizeof(ac.memo[0]));
     if (ac.memo[slot].key == key) {
@@ -242,9 +259,10 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
         int ox, oy, j;
         if (t->kind != kind || abs(t->w - w) > s || abs(t->h - h) > s)
             continue;
-        const int d = ac_diff(t, w, h, &ox, &oy) + (t->src ? 4 : 0);   /* a recorded glyph first */
         for (j = 0; j < nt && strcmp(ac_tpl[top[j]].label, t->label); ++j)
             ;
+        const int near = t->src ? 4 : 0;   /* a recorded glyph first */
+        const int d = ac_diff(i, w, h, (j < nt ? td[j] : nt == TOP ? td[nt - 1] : 100 + near) - near, &ox, &oy) + near;
         if (j < nt && d >= td[j])
             continue;   /* its label has a nearer template */
         if (j == nt && nt < TOP)
@@ -292,6 +310,23 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
 }
 
 static int ac_match1(int kind, int k, int slack, int* diff) { return ac_match(kind, &k, 1, slack, diff); }
+
+/* component k's box around its ink in rows y0..y1 only */
+static void ac_cut(int k, int y0, int y1)
+{
+    struct ac_comp* c = &ac.c[k];
+    int x0 = c->x1, x1 = c->x0;
+    for (int yy = y0; yy <= y1; ++yy)
+        for (int x = c->x0; x <= c->x1; ++x)
+            if (ac.lab[(yy - ac.top) * AC_W + x] == k + 1) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+            }
+    c->x0 = (short)x0;
+    c->x1 = (short)x1;
+    c->y0 = (short)y0;
+    c->y1 = (short)y1;
+}
 
 /* ---- the distance ---- */
 
@@ -502,30 +537,51 @@ static void ac_put(char* out, int* len, int cap, const char* s)
     }
 }
 
-/* a letter with the mark over (1 dot, 2 circumflex, 3 breve) or under it (4 comma) */
-static const char* ac_accent(const char* l, int over, int under)
+/* what stands over a letter (AC_LOW: a caron or a breve, no letter has both), under it, or hangs on it (AC_HOOK: an
+ * ogonek or a cedilla, one component with its letter) */
+enum { AC_NONE, AC_DOT, AC_DOTS, AC_TIP, AC_LOW, AC_LINE, AC_TILDE, AC_RING, AC_ACUTE, AC_ACUTES, AC_GRAVE, AC_COMMA, AC_HOOK };
+
+/* the letter with its mark, 0 if there is none such (the F10, 2026-12-22: "Abiejų Tautų" was read as "Abie Tautq",
+ * "Tiškevičiaus" as "Tiskeviciaus": until then only Romanian's letters) */
+static const char* ac_accent(const char* l, int mark)
 {
-    if ((l[0] == 'i' || l[0] == '|') && over == 1)
+    static const char* const with[] = {   /* the plain letter, then the one with the mark (two bytes) */
+        "", "eėzżEĖZŻIİ", "aäeëiïoöuüAÄEËIÏOÖUÜ", "aâeêiîoôuûAÂEÊIÎOÔUÛ", "aăgğcčdďeěnňrřsštťzžAĂGĞCČDĎEĚNŇRŘSŠTŤZŽ",
+        "aāeēiīoōuūAĀEĒIĪOŌUŪ", "aãnñoõeēiīuūAÃNÑOÕEĒIĪUŪ", "aåuůAÅUŮ", "aácćeéiínńoósśuúyýzźAÁCĆEÉIÍNŃOÓSŚUÚYÝZŹ",
+        "oőuűOŐUŰ", "aàeèiìoòuùAÀEÈIÌOÒUÙ", "aącçeęiįkķlļnņrŗsștțuųAĄCÇEĘGĢIĮKĶLĻNŅRŖSȘTȚUŲ", "aąeęiįuųcçsşAĄEĘIĮUŲCÇSŞ" };
+    static char out[3];
+    const char c = l[0] == '|' ? 'i' : l[0];
+    if (c == 'i' && mark == AC_DOT)
         return "i";
-    if ((l[0] == 'i' || l[0] == '|') && over == 2)
-        return "\xc3\xae";   /* î */
-    if (l[0] == 'a' && over == 2)
-        return "\xc3\xa2";   /* â */
-    if (l[0] == 'a' && over == 3)
-        return "\xc4\x83";   /* ă */
-    if (l[0] == 'A' && over == 2)
-        return "\xc3\x82";   /* Â */
-    if (l[0] == 'A' && over == 3)
-        return "\xc4\x82";   /* Ă */
-    if (l[0] == 'I' && over == 2)
-        return "\xc3\x8e";   /* Î */
-    if (under == 4) {
-        if (l[0] == 's') return "\xc8\x99";   /* ș */
-        if (l[0] == 't') return "\xc8\x9b";   /* ț */
-        if (l[0] == 'S') return "\xc8\x98";   /* Ș */
-        if (l[0] == 'T') return "\xc8\x9a";   /* Ț */
-    }
+    for (const char* p = with[mark]; *p; p += 3)
+        if (*p == c && !l[1]) {
+            memcpy(out, p + 1, 2);
+            return out;
+        }
     return 0;
+}
+
+/* which mark over a letter component k is, by the height its ink lies at in its left, middle and right third (Inter's
+ * marks at the street's size, in eighths of a pixel: an acute 19 13 4, a caron 8 16 5, a circumflex 16 8 19, a macron
+ * and a dot the same everywhere) */
+static int ac_mark(int k)
+{
+    const struct ac_comp* c = &ac.c[k];
+    const int w = AC_CW(c), h = AC_CH(c);
+    int n[3] = {1, 1, 1}, at[3] = {0};
+    if (!ac_crop(c->x0, c->y0, c->x1, c->y1, &k, 1))
+        return AC_NONE;
+    for (int yy = 0; yy < h; ++yy)
+        for (int x = 0; x < w; ++x) {
+            n[x * 3 / w] += AC_A(x, yy);
+            at[x * 3 / w] += AC_A(x, yy) * yy * 8;
+        }
+    const int left = at[0] / n[0], mid = at[1] / n[1], right = at[2] / n[2], low = mid - (left + right) / 2;
+    if (low >= 5 || low <= -5)
+        return low > 0 ? AC_LOW : AC_TIP;
+    if (left - right >= 8 || right - left >= 8)
+        return left > right ? AC_ACUTE : AC_GRAVE;
+    return w <= 6 ? AC_DOT : h <= 3 ? AC_LINE : h <= 5 ? AC_TILDE : AC_RING;
 }
 
 /* the street: the weak (grey) components under the distance's top, on one baseline; its letters first, then the marks
@@ -554,29 +610,68 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
         }
     if (base < 0)
         return;
+    for (int yy = base > 7 ? base - 7 : 1, under_it = base, most = (votes[base] + votes[base - 1] + 2) / 3; yy <= under_it - 4; ++yy)
+        if (votes[yy] + votes[yy - 1] >= most) {   /* no letter ends above the line: what ended lower were ogoneks, g, p */
+            most = votes[yy] + votes[yy - 1] + 1;  /* ("Žąsų g.") */
+            base = yy;
+        }
     int glyph[64], ng = 0, over[64] = {0}, under[64] = {0}, unknown = 0, started = 0, len = 0, prev_x1 = -1;
     const char* lab[64];
     char out[128];
     out[0] = 0;
     for (int i = 0; i < n && ng < 64; ++i) {   /* the letters */
-        const struct ac_comp* c = &ac.c[ord[i]];
-        const int w = AC_CW(c), h = AC_CH(c);
-        int diff, t;
+        struct ac_comp* c = &ac.c[ord[i]];
+        const struct ac_comp whole = *c;
+        const int w = AC_CW(c);
+        int diff, t, h = AC_CH(c), mark = AC_NONE;
         if (c->y1 < base - 24 || c->y0 > base + 8 || (w <= 12 && h <= 7))
             continue;   /* not this line, or a mark */
-        if ((t = ac_match1(ACT_STREET, ord[i], 1, &diff)) < 0 ||
-            (diff > AC_MATCH && !(ac_tpl[t].src && diff <= AC_LOOSE && ac.margin >= 15))) {
+        t = ac_match1(ACT_STREET, ord[i], 1, &diff);
+        /* one component with its mark: read without what hangs under the line (an ogonek, j's hook), or without what
+         * touches its top, a small letter's or a capital's */
+        for (int part = 0; part < 3 && diff >= 10; ++part) {
+            const int margin = ac.margin, y0 = part == 0 ? whole.y0 : base - (part == 1 ? 16 : 20), y1 = part ? whole.y1 : base;
+            int diff2, m = AC_HOOK;
+            if (whole.y1 - y1 < 3 && y0 - whole.y0 < 3)
+                continue;
+            ac_cut(ord[i], y0, y1);
+            const struct ac_comp rest = *c;
+            const int t2 = ac_match1(ACT_STREET, ord[i], 1, &diff2), stem = t2 >= 0 && !strcmp(ac_tpl[t2].label, "STEM");
+            const int margin2 = ac.margin;
+            *c = whole;
+            if (part) {
+                ac_cut(ord[i], whole.y0, y0 - 1);
+                m = stem ? AC_NONE : ac_mark(ord[i]);
+            } else if (stem) {   /* j's hook ends left of the stem, an ogonek under it */
+                ac_cut(ord[i], whole.y1 - 1, whole.y1 - 1);
+                if (c->x0 + c->x1 <= rest.x0 + rest.x1 - 2)
+                    m = 'j';
+            }
+            *c = whole;
+            if (diff2 + 4 < diff && (m == 'j' || ac_accent(stem ? AC_CH(&rest) <= 17 ? "|" : "I" : t2 < 0 ? "" : ac_tpl[t2].label, m))) {
+                t = t2;
+                diff = diff2;
+                ac.margin = margin2;
+                h = AC_CH(&rest);
+                mark = m;
+            } else
+                ac.margin = margin;
+        }
+        if (t < 0 || (diff > AC_MATCH && !(ac_tpl[t].src && diff <= AC_LOOSE && ac.margin >= 15))) {
             if (!started)
                 continue;   /* a sign or a symbol before the street (a road's shield) */
+            mark = AC_NONE;
             lab[ng] = "";   /* not known (Waze's " \xe2\x80\xa2 " or an arrow between two streets): left out, its place
                              * still apart from the next letter (owner 2026-12-19: no "?" in the cluster) */
             ++unknown;
+            r->left_out += h >= 14;   /* a letter's height, no " \xe2\x80\xa2 " */
         } else {
             lab[ng] = ac_tpl[t].label;
             if (!strcmp(lab[ng], "STEM"))   /* i's stem (an x high), l (above a capital), I */
-                lab[ng] = h <= 17 ? "|" : h >= 21 ? "l" : "I";
+                lab[ng] = mark == 'j' ? "j" : h <= 17 ? "|" : h >= 21 ? "l" : "I";
         }
         started = 1;
+        *(mark == AC_HOOK ? &under[ng] : &over[ng]) = mark == 'j' ? AC_NONE : mark;
         glyph[ng++] = ord[i];
     }
     const int letters = ng;
@@ -595,12 +690,11 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
                 best = g;
             }
         }
-        if (c->y1 < base - 12 && best >= 0 && ov >= 0) {   /* over: a dot, a circumflex (its tip up), a breve */
-            const int mx = (c->x0 + c->x1) / 2;
-            const int top = abs(ac.y[c->y0 * ac.stride + mx] - ac.bg), bottom = abs(ac.y[c->y1 * ac.stride + mx] - ac.bg);
-            over[best] = w <= 6 ? 1 : top > bottom ? 2 : 3;
-        } else if (c->y0 > base + 1 && best >= 0 && ov >= 0)
-            under[best] = 4;   /* a comma under s / t */
+        if (c->y1 < base - 12 && best >= 0 && ov >= 0) {   /* over the letter; two dots or two acutes: one mark */
+            const int m = ac_mark(ord[i]);
+            over[best] = over[best] == m && (m == AC_DOT || m == AC_ACUTE) ? m + 1 : m;
+        } else if (c->y0 >= base && best >= 0 && ov >= 0)
+            under[best] = AC_COMMA;   /* under the letter */
         else if (c->y0 > base - 7 && ov < 0) {   /* on the line, between letters: a point or a comma */
             lab[ng] = c->y1 > base + 2 ? "," : ".";
             glyph[ng++] = ord[i];
@@ -624,7 +718,7 @@ static void ac_street(const struct ac_line* d, int strong, struct ac_result* r)
         const struct ac_comp* c = &ac.c[glyph[g]];
         if (prev_x1 >= 0 && c->x0 - prev_x1 >= 8)
             ac_put(out, &len, sizeof(out), " ");
-        const char* acc = ac_accent(lab[g], over[g], under[g]);
+        const char* acc = ac_accent(lab[g], under[g] ? under[g] : over[g]);
         if (len && out[len - 1] == ' ' && !lab[g][0])
             ;   /* an unknown glyph after a space: nothing */
         else
@@ -763,7 +857,7 @@ static void ac_bar(struct ac_result* r)
 }
 
 /* the card in a picture of the AltScreen (luma, 1280 x 200, stride): 1 and *r if a turn card was read; 0 else, with
- * r->status AC_WAITING when Waze shows it is computing its route (ac_words) */
+ * r->status AC_WAITING when Waze shows it is computing its route (ac_words), AC_OTHER when it shows anything else */
 static int ac_read(const uint8_t* y, int stride, struct ac_result* r)
 {
     memset(r, 0, sizeof(*r));
@@ -787,16 +881,19 @@ static int ac_read(const uint8_t* y, int stride, struct ac_result* r)
     const int strong = peak * 88 / 100;   /* the distance's white; the street's grey is 0.76 of it */
     struct ac_line d;
     if (!ac_distance(&d, strong) || !ac_parse_distance(d.text, r)) {
-        char w[48];
-        ac_words(strong, w, sizeof(w));
+        char* w = ac.words;
+        ac_words(strong, w, sizeof(ac.words));
         memset(r, 0, sizeof(*r));
-        r->type2 = -1;
-        if (ac_near(w, "rerouting", 2) || ac_near(w, "proceed to route", 4))
-            r->status = AC_WAITING;   /* no card, the route is coming: the last card stays (cp_alt_pub.h) */
+        r->type2 = -1;   /* no card, the route is coming: the last card stays (cp_alt_pub.h) */
+        r->status = ac_near(w, "rerouting", 2) || ac_near(w, "proceed to route", 4) ? AC_WAITING : AC_OTHER;
         return 0;
     }
-    if (!ac_icon(&d, r))
+    if (!ac_icon(&d, r)) {
+        memset(r, 0, sizeof(*r));
+        r->type2 = -1;
+        r->status = AC_OTHER;
         return 0;
+    }
     ac_street(&d, strong, r);
     r->status = 1;
     if (bar < AC_H && ac_label(bar, AC_H - bar, barbg) > 0)

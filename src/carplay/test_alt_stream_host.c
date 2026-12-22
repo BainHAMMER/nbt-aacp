@@ -122,6 +122,8 @@ int net_recv(int s, void* b, int n, int timeout_ms)
     return (int)take;
 }
 
+int net_pending(int s) { (void)s; return 0; }
+
 #define ALT_KEEP_DIR "/tmp/nbt-alt-keep"   /* a card with an icon not known: its picture here, not in the car's folder */
 #include "cp_alt.c"
 

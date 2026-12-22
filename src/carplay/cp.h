@@ -106,6 +106,7 @@ int net_tcp_listen(unsigned short port, unsigned short* bound);
 int net_accept(int s, struct net_addr* peer, int timeout_ms);       /* socket, -2 timeout, -1 error */
 int net_recv(int s, void* b, int n, int timeout_ms);                /* bytes, 0 closed, -1 error, -2 timeout */
 int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
+int net_pending(int s);                                             /* 1 if bytes wait to be read */
 int net_send(int s, const void* b, int n);                          /* 0, -1 */
 void net_send_timeout(int s, int ms);                               /* a send gives up after ms (0: never) */
 void net_shutdown(int s);                                           /* both ways: a recv on it returns 0 */
