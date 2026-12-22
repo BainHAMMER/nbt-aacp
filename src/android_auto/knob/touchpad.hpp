@@ -25,7 +25,7 @@ public:
 
     Out feed(const uint8_t* d, size_t n, long long ms) {   // one C44
         Out o = { 0, 0 };
-        if (n >= 13) { sample(d + 1, ms, o); sample(d + 7, ms, o); }
+        if (n >= 13) { sample(d + 1, ms - 40, o); sample(d + 7, ms, o); }   // 25 samples a second
         return o;
     }
     static void onMessage(uint8_t d[8], uint8_t& counter) {   // C41 "on" as iDrive sends it; the counter runs 1..14
@@ -35,20 +35,21 @@ public:
     }
 private:
     enum { kStep = 450, kSide = 2200, kStill = 250,                 // pad units
-           kTapMs = 350, kSplitMs = 100, kDoubleMs = 450 };         // kSplitMs: less is one touch, split by the pad
+           kTapMs = 350, kSplitMs = 100, kDoubleMs = 450 };         // kSplitMs: less is one touch, split by the pad;
+                                                                    // two taps start and end that far apart
     void sample(const uint8_t* s, long long ms, Out& o) {
         if (s[4] > 1) return;   // 0f ff 0f ff 0f 03, seen inside strokes: no position
         if (s[4]) {
             if (!down_) return;
             down_ = false;
-            up_ = ms;
             tap_ = !used_ && ms - start_ < kTapMs;
-            if (tap_ && second_) { o.key = 23; tap_ = false; used_ = true; }
+            if (tap_ && second_ && ms - up_ >= kSplitMs) { o.key = 23; tap_ = false; used_ = true; }
+            up_ = ms;
             return;
         }
         const int x = s[0] << 8 | s[1], y = s[2] << 8 | s[3];
         if (!down_ || (s[5] && ms - start_ >= kSplitMs)) {
-            if (down_ || ms - up_ >= kSplitMs) {   // a new touch
+            if (down_ || ms - (tap_ ? start_ : up_) >= kSplitMs) {   // a new touch
                 second_ = !down_ && tap_ && ms - up_ <= kDoubleMs;
                 used_ = false;
                 start_ = ms;
