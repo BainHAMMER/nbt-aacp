@@ -29,15 +29,12 @@ switched on.
   over Bluetooth": host.
 - Wireless Android Auto and CarPlay side by side: the phone that comes decides, no switch
   ([docs](docs/WIRELESS-ANDROID-AUTO.md)): host.
-- With a USB Wi-Fi stick in the car's USB port. TP-Link Archer T2U (RTL8821AU): car. Archer T3U and Mercusys MA30N
-  (RTL8812BU, 5 GHz, 40 MHz, two streams): car on an F11; on other cars the stick's chip switched itself off until
-  the bit-order fix (dcd766a7), not driven there since.
-- With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. **Off by
-  default, and it needs the car's Wi-Fi antenna** (without it the signal is too weak, measured on two cars): tick
-  Settings > Features > "Wireless: use the head unit's own Wi-Fi" (`wifi-onboard.on`); it is then used when nothing
-  is on USB.
-- Settings > Features > "Wireless CarPlay / Android Auto" and "Wireless: use the head unit's own Wi-Fi": the switches
-  without SSH: host.
+- With a USB Wi-Fi stick in the car's USB port, one of these four: TP-Link Archer T3U (F10), T3U Nano (F15) and Mercusys
+  MA30N (F11), all RTL8812BU at 5 GHz, 40 MHz and two streams, or TP-Link Archer T2U Nano (F30, RTL8821AU): car. What to
+  buy and how to set it up: [docs/WIRELESS.md](docs/WIRELESS.md).
+- With the head unit's own Wi-Fi module, no extra hardware (2.4 GHz, 802.11g): car, on two head units. It needs the
+  car's Wi-Fi antenna (without it the signal is too weak, measured on two cars) and is used when nothing is on USB.
+- A phone is used without a cable once it is ticked in Settings > Connections > Wireless; there is no other switch: car.
 - Wireless Android Auto over the stick: car on an F11.
 - The network's name is `BMW ` and the last 5 characters of the VIN, the same as the car's Bluetooth name (`ssid` in
   `wifi.conf` sets another): host.

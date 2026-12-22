@@ -35,7 +35,7 @@ two installed folders. **Save diagnostic logs** downloads the logs as a zip, e.g
 The NBT keeps two complete versions, **slot A** and **slot B**. An install goes into the slot that is not running, so
 the version you had stays next to it; the **Slot** field (`--slot a` / `--slot b` on the command line) chooses one,
 e.g. to keep a version you trust in A and try new ones in B. The new slot is used from the next start of iDrive.
-iDrive's **Settings > About** shows the version in each slot and which one is in use, and switches to the other one
+iDrive's **Settings > System > About** shows the version in each slot and which one is in use, and switches to the other one
 with **Reboot and use slot B** (or A).
 
 A newly installed slot whose start did not run 2 minutes (iDrive or the head unit went down) is taken for broken and
@@ -85,7 +85,7 @@ the third installs from the terminal (`--slot a` / `--slot b` the slot);
 - `python installer/make_payload.py [version]` collects the build's files into `installer/payload/`, with
   `manifest.json` (SHA-256 per file): `slot/` the files of a slot (target `{slot}/<name>`), `plugin/` the loader and
   the manifest, `rt/` the files both slots share. The folder is not checked in.
-- The package version, which the installer writes into the slot (`version`) and Settings > About shows, is named as
+- The package version, which the installer writes into the slot (`version`) and Settings > System > About shows, is named as
   the GitHub builds name it: `2026.12.07.17-b345a1ff` there (UTC date, run number, 8 characters of the commit),
   `2026.12.07-b345a1ff` from a build here; then `+CLEAN` when the working tree had no change and the commit is on
   GitHub, else `+DIRTY` (modified or new files, or commits not pushed yet). `make_payload.py` without a version

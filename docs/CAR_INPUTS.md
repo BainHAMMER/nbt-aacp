@@ -51,7 +51,7 @@ wider than it looks so that nothing covers it). `decoder.cpbar` in the package o
 
 **In the car** (CarPlay on screen, parked):
 
-1. iDrive: Settings > Advanced: tick "Show frame rate" and "Alternative overlay position". The frame rate box now sits
+1. iDrive: Settings > Display > Overlay: tick "Show frame rate" and "Show overlay on the left side". The frame rate box now sits
    at the dock's edge (140 px from the driver's side).
 2. Try a width, e.g. 120 (the box moves within a second):
 ```
@@ -76,7 +76,7 @@ or a photo of the screen with the box at a known width.
 
 **In the car** (Android Auto on screen, parked):
 
-1. iDrive: Settings > Advanced: tick "Show frame rate" and "Alternative overlay position".
+1. iDrive: Settings > Display > Overlay: tick "Show frame rate" and "Show overlay on the left side".
 2. Try a width, e.g. 90:
 ```
 %CAR% "echo 90 > /var/opt/hmi/data/rw/NbtAndroidAutoRT/decoder.aabar"
@@ -103,7 +103,7 @@ profile turned out to be one value, not the selection's bits: 02 connected the i
 known: whether 204C takes our C11 / C12, whether the iPhone stays disconnected or connects again by itself, and whether
 it comes back afterwards. If it connects again, the car builds its own Bluetooth call next to ours.
 
-**In the car** (iDrive: Settings > Compatibility: untick "Maintain Bluetooth *", reboot, plug in the iPhone):
+**In the car** (iDrive: Settings > Connections > Keep phone connected: Automatic, reboot, plug in the iPhone):
 
 1. The mode of this boot:
 ```
@@ -357,7 +357,7 @@ Automatic, from the headlights (as Android Auto's).
 
 **In the car** (CarPlay connected, Apple Maps open in CarPlay):
 
-1. Features > Color scheme > Night. Within a second CarPlay should turn dark. Then:
+1. Display > Suggested Appearance > Always Dark. Within a second CarPlay should turn dark. Then:
 ```
 %CAR% "grep 'night mode' /fs/ram3/nbt-aa-native/carplay-*.log"
 ```
@@ -450,7 +450,7 @@ stick in. Step 3 with a slot after `running=`: the stick was not mounted yet whe
 
 **Unknown:** whether the head unit's own diagnostic server (`NbtDiagHuHighApp`, port 6801) accepts a connection from
 the head unit itself (`127.0.0.1`) and answers it. It binds to every interface (user's analysis of the car's binary,
-2026-12-07), so it should; until 2026-12-07 nbt_reset went through the car's gateway instead. nbt_reset (Advanced >
+2026-12-07), so it should; until 2026-12-07 nbt_reset went through the car's gateway instead. nbt_reset (System >
 Reboot) now only uses `127.0.0.1:6801` (`src/idrive/reboot/hsfz.h`).
 
 **In the car,** with this version installed:
@@ -459,7 +459,7 @@ Reboot) now only uses `127.0.0.1:6801` (`src/idrive/reboot/hsfz.h`).
 ```
 %CAR% "LD_LIBRARY_PATH=/lib:/opt/sys/lib:/boot/lib:/opt/hmi/lib /fs/ram3/nbt-aa-slot/nbt_reset -n"
 ```
-2. Advanced > **Reboot** > **Yes**: the head unit should reboot. If it does not, the reboot log:
+2. System > **Reboot** > **Yes**: the head unit should reboot. If it does not, the reboot log:
 ```
 %CAR% "cat /fs/ram3/nbt-reboot.log"
 ```
@@ -495,13 +495,13 @@ ones took, and the output of step 3 (each stage with its time).
 
 ## persistent-logging
 
-**Unknown:** whether the session logs reach the head unit's storage as expected in the car (Advanced > Logging, docs/
+**Unknown:** whether the session logs reach the head unit's storage as expected in the car (System > Developer Options > Logging, docs/
 FORK-CHANGES.md "Logs"), and the storage's size and free space there.
 
 **In the car,** after installing:
 
-1. Advanced > Logging: tick "Enable persistent logging", then reboot (Advanced > Reboot).
-2. Connect the phone once (CarPlay wired or wireless, or Android Auto), use it a minute, then open Advanced > Logging
+1. System > Developer Options > Logging: tick "Enable persistent logging", then reboot (System > Reboot).
+2. Connect the phone once (CarPlay wired or wireless, or Android Auto), use it a minute, then open the Logging page
    again and note its grey lines.
 3. The files:
 ```

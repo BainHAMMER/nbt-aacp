@@ -2,17 +2,83 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
-What was found out on 2026-11-24 in the developer's car (BMW F30, NBT) about running CarPlay and Android Auto without
-a cable.
+CarPlay and Android Auto without a cable, over Wi-Fi made in the car. This page is the guide: what to buy, how to set it
+up, what to do when it doesn't connect. How it works inside is in [WIRELESS-LOCAL-WIFI.md](WIRELESS-LOCAL-WIFI.md).
 
-| | State |
+## Which way
+
+| Way | CarPlay | Android Auto | You need |
+|---|---|---|---|
+| **USB Wi-Fi stick** in the car's USB port (recommended) | ✅ | ✅ | one of the four sticks below |
+| **The head unit's own Wi-Fi module** | ✅ | 🟡 stuttered on the one car tried, which had no antenna | the car's Wi-Fi antenna |
+| Bridge board: Radxa ZERO 3W or Raspberry Pi 3 A+ | ✅ | – | the board and some Linux ([WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md)) |
+| Wired-to-wireless adapter (E-Boda and similar) | ❌ | ✅ | an Android Auto adapter ([below](#wired-to-wireless-adapters)) |
+
+## What to buy
+
+Only these four sticks work. The plug-in brings its own driver for them and knows them by their USB ID.
+
+| Stick | USB ID | Chip | Wi-Fi speed here | Used in a car with |
+|---|---|---|---|---|
+| **TP-Link Archer T3U** (AC1300) | `2357:012d` | RTL8812BU | up to 300 Mbit/s | wireless CarPlay, F10 (2026-12-18 and 2026-12-22) |
+| **TP-Link Archer T3U Nano** (AC1300) | `2357:012e` | RTL8812BU | up to 300 Mbit/s | wireless CarPlay, X5 F15 |
+| **Mercusys MA30N** (AC1300 Nano) | `2c4e:010a` | RTL8812BU | up to 300 Mbit/s | wireless Android Auto, F11 |
+| **TP-Link Archer T2U Nano** (AC600) | `2357:011e` | RTL8821AU | up to 72 Mbit/s | wireless CarPlay, F30 |
+
+- Buying new: take one with the RTL8812BU. The picture and sound need about 5 Mbit/s, so the T2U Nano is enough too, with
+  less in reserve.
+- **The name has to match exactly.** A "Plus" model or another stick with a similar name has another USB ID and is not
+  recognised, even with the same chip. Makers also change the chip inside a model without changing its name.
+- To check a stick, plug it into a Windows PC: Device Manager → the stick → Properties → Details → **Hardware Ids**. It has
+  to show one of the IDs above, written like `USB\VID_2357&PID_012D`.
+- You have another stick with an RTL8812BU? Post its USB ID in [Discussions](https://github.com/valinet/nbt-aacp/discussions):
+  it may only need its ID added.
+
+## Setting it up
+
+You need the plug-in installed ([README](../README.md#install)). The head unit needs no coding for this
+(`BTAS_IAP` is no longer needed).
+
+1. Plug the stick into the car's USB port, the one you'd use for the phone. Without a stick the head unit's own Wi-Fi
+   module is used by itself.
+2. Pair the phone with the car's Bluetooth in iDrive, as for calls. Leave Bluetooth and Wi-Fi on in the phone.
+3. Open CarPlay / Android Auto (hold <kbd>BACK</kbd>), press <kbd>OPTION</kbd>, then **Settings** → **Connections** →
+   **Wireless (uses Bluetooth and Wi-Fi)**, and tick the phone. A phone that isn't ticked is left alone.
+4. Wait. The phone gets the network's name and password over Bluetooth and joins by itself; you don't choose the
+   network by hand. If it asks whether to use CarPlay or Android Auto with the car, say yes. On an F10 with the T3U it
+   took about 25 seconds from the tick to the picture.
+
+From then on it connects by itself when you start the car. Several phones can be ticked, iPhones and Android phones
+together: the one that comes first is used.
+
+Good to know:
+- The stick stays in the USB port. A phone on a cable always goes first: with a USB hub you can plug one in and it
+  takes over.
+- The network is called `BMW` and five characters, like the car's Bluetooth name. It has no internet: the phone keeps
+  using its mobile data.
+- To stop using wireless, untick the phone in the same place.
+
+## If it doesn't connect
+
+Hold <kbd>BACK</kbd> without a session running: the page says what it's waiting for.
+
+| It says | Do this |
 |---|---|
-| Wireless Android Auto with a wired-to-wireless adapter | works (tested: E-Boda AA30) |
-| Wireless CarPlay with a wired-to-wireless adapter | does not work: the adapter needs a USB role switch the NBT cannot do |
-| Wireless CarPlay and Android Auto with a CarPlay receiver dongle for Android head units (Carlinkit CPC200-CCPA) | not done yet: the most realistic route, needs a program for the dongle's USB protocol |
-| The NBT's own Wi-Fi / Bluetooth | not attempted: needs a 5 GHz access point and our own Bluetooth service in BMW's stack |
+| Wireless: waiting for the Wi-Fi stick | The stick isn't recognised, or is still starting (a few seconds). Check its USB ID ([What to buy](#what-to-buy)), then unplug it and plug it in again. |
+| Wireless: waiting for a phone over Bluetooth | The Wi-Fi is up. Check that the phone is connected to the car's Bluetooth and ticked in Connections → Wireless. |
+| Nothing about wireless | No phone is ticked in Connections → Wireless, or a phone is on the cable. |
+
+- **Your phone isn't in the Wireless list:** pair it with the car in iDrive first, then open the list again.
+- **It connects but stutters, and there is no stick:** the car probably has no Wi-Fi antenna. Use a stick.
+- **It drops when you walk away:** that's normal. The session ends about 14 seconds after the phone is out of range and
+  starts again when you're back.
+- Still stuck: click **Save diagnostic logs** in the installer before you switch the car off, and attach the zip to a
+  [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports). `wifi.log` in it names the stick
+  (`RTL8812BU found, started in ... s`), `btlink.log` has the Bluetooth part.
 
 ## Wired-to-wireless adapters
+
+Tried on 2026-11-24 in the developer's car (F30).
 
 These adapters (E-Boda, Carlinkit "wired to wireless", Ottocast and similar) plug into the car's USB port and pretend
 to be the phone; towards the phone they are a wireless head unit (Bluetooth, own 5 GHz Wi-Fi access point). They do
@@ -73,25 +139,14 @@ Dongles such as the Carlinkit / Autokit **CPC200-CCPA** are complete CarPlay and
 chip, Bluetooth, 5 GHz Wi-Fi, wired and wireless) for head units whose USB port is host only, as the NBT's. To the
 head unit they are a USB device with their own simple protocol for the picture (H.264), the sound and the input; LIVI
 used them in its earlier versions, its code implements the protocol. On the NBT a program for that protocol would feed
-`nbt_decoder` and the existing sound, microphone and controller paths. Not started yet (dongle ordered).
-
-## The NBT's own Wi-Fi and Bluetooth
-
-Not attempted. Wireless CarPlay and Android Auto both start over Bluetooth (CarPlay: iAP2 with the authentication
-chip; Android Auto: its own channel for the Wi-Fi details), then the phone joins the head unit's 5 GHz access point
-(CarPlay also needs Bonjour / mDNS). That would need our own Bluetooth service inside BMW's closed Bluetooth stack next
-to its phone and audio profiles, and an access point on the NBT's Wi-Fi chip and driver; whether either is possible
-was not checked. xcertplay and LIVI do it this way on Android and Linux boards, where Bluetooth and Wi-Fi are open.
-
-A plain USB Wi-Fi stick through a hub would not help: QNX 6.5 has no driver that runs a 5 GHz access point. A small
-Linux board in USB device mode (Radxa ZERO 3W) can do the Wi-Fi and Bluetooth part and forward it to the NBT over a
-USB network link (CDC NCM, as `nbt_carplay` already uses); the car's own Apple chip still does the authentication.
-This works: [WIRELESS-BRIDGE.md](WIRELESS-BRIDGE.md).
+`nbt_decoder` and the existing sound, microphone and controller paths. Not started, and hardly needed now that a Wi-Fi
+stick does it.
 
 ## Logs
 
 - `/fs/ram3/nbt-aa-native/native.log`: the service (sessions, USB resets, "reconnected by itself"), since 2026-11-24;
   also in the installer's diagnostic zip.
+- `/fs/ram3/nbt-aa-native/wifi.log`: the stick or the own Wi-Fi module; `btlink.log`: the phones over Bluetooth.
 - `/fs/ram3/nbt-aa-native/capture-N.log`: each Android Auto session, with the phone's certificate (`[TLS] depth 0`).
 - `/fs/ram3/nbt-aa-native/switch.log`: the last switch to accessory mode (`AOA_PROTOCOL_OK identity=...`).
 - `/fs/ram3/nbt-aa-native/carplay-N.log`: each CarPlay attempt, with the USB configurations seen.

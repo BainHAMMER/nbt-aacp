@@ -73,7 +73,7 @@ ours did so until 2026-12-22, and showed another street than the cluster.
 
 ### Trying a plain 6WA's layout parked
 
-The web page's Cluster tab (Advanced > Enable web server, `nbt_remote`):
+The web page's Cluster tab (System > Developer Options > Enable web interface, `nbt_remote`):
 
 - What the cluster shows: the phone's guidance; Demo (our scenes, 6 s each: a right turn with lanes, a left turn, two
   roundabouts with their numbers, a U-turn, straight on, speed signs, the alert, long streets with " • " and »); or

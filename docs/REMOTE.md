@@ -7,9 +7,9 @@ Off by default.
 Use it with the car parked, not in reverse: the first picture after the page is opened stops iDrive's screen for a moment (0.13 s),
 all others do not (see [The picture](#the-picture)).
 
-## In iDrive: Enable web server
+## In iDrive: Enable web interface
 
-Settings > Advanced > **Enable web server** starts it at once and at every boot (30 s after the plugin), unticked ends it. Then
+Settings > System > Developer Options > **Enable web interface** starts it at once and at every boot (30 s after the plugin), unticked ends it. Then
 open `http://169.254.199.99:8000/` (the ENET cable) and log in as `admin`, password `admin`; change that on the Password page.
 The box is the package file `web-server`; `web-server.sh` of the slot makes what runs fit it (`scripts/nbt-web-server.sh`). The
 log is `/fs/ram3/nbt-web-server.log`, 256 KB at most.
@@ -211,7 +211,7 @@ is not running, or the one chosen, marked as not complete until it is, and the n
 come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install. A PyInstaller with another
 kind of list: the page says that it cannot read the file.
 
-**Reboot** runs `nbt_reset` of the version in use, as Settings > Advanced > Reboot does, and says what the head unit answered.
+**Reboot** runs `nbt_reset` of the version in use, as Settings > System > Reboot does, and says what the head unit answered.
 
 ## Cluster
 
@@ -226,8 +226,8 @@ nbt_cluster says it uses (`/fs/ram3/nbt-cluster-layout`). Details: [CLUSTER-GUID
 ## Route
 
 A drive played back to the iPhone while the car stands, so that Apple Maps, Waze and the cluster's guidance can be tried in the
-garage (`static/route_6D2A94F17C3B.js`; the same as `scripts/fake_drive.py`, [CARPLAY.md](CARPLAY.md)). With Settings > Features >
-"Use the car's GPS in CarPlay / Android Auto" ticked (the page says so when it is not):
+garage (`static/route_6D2A94F17C3B.js`; the same as `scripts/fake_drive.py`, [CARPLAY.md](CARPLAY.md)). With Settings > Navigation >
+"Offer CarPlay / Android Auto data from vehicle's GPS" ticked (the page says so when it is not):
 
 - Click the map where to go. The route comes from OSRM's public router, asked by the browser (the car has no internet), from where the
   iPhone is told it is: the simulated position while a drive is there, else the car's. The page makes the drive: OSRM's speed for each

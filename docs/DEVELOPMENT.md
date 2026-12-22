@@ -331,7 +331,7 @@ emulator runs no Connectivity (so `ENT_BTAS_IAP` does nothing there).
 ```
 set NBT_EMULATOR_SETUP=/boot/bin/cp -r /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-a /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-b; echo x > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot-b/unproven; echo b > /var/opt/hmi/data/rw/NbtAndroidAutoRT/slot;
 ```
-- The head unit's own diagnostic server (`NbtDiagHuHighApp`, port 6801), which nbt_reset (Advanced > Reboot) talks
+- The head unit's own diagnostic server (`NbtDiagHuHighApp`, port 6801), which nbt_reset (System > Reboot) talks
   to, does not run in the emulator. `scripts/emulator/fake_diag.c` plays it: a reset that is answered but not done.
   nbt_reset goes into slot A. A request can be made to fail once, e.g.
   `set NBT_EMULATOR_SETUP=echo silent11 > /fs/ram3/fake-diag-fail;` (the keys: `fake_diag.c`). Its lines and
@@ -389,8 +389,8 @@ the offline TLS and protocol tests (simulated phone) in the VM.
 
 Some 6WA cars (an F15 and an F11 with the colour windscreen HUD, an F10 2012 in the cluster itself) draw from other MOST
 areas than the standard 6WA cluster (`docs/CLUSTER-GUIDANCE.md`). For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20`
-with the normal cluster process stopped. In the car, Features > "6WA: layout with distance and street" creates
-`/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud`; boot.sh then starts nbt_cluster with `--f15-hud` from the next
+with the normal cluster process stopped. In the car the cluster is asked at the start and the layout
+chosen by its answer; `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud` forces it: boot.sh then starts nbt_cluster with `--f15-hud` from the next
 reboot. 6WA / 6WB is still detected (or set with `cluster-6wa` / `cluster-6wb`); the layout is used on a 6WA only.
 
 ## Working on the car

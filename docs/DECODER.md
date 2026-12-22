@@ -29,9 +29,9 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | `decoder.fuelscale` | Microlitres of fuel per count of CDS `engine.consumption`, x1000 (default 1000), for the box's instantaneous consumption |
 | `decoder.panelbg` | The box's background as hex RRGGBBAA (default 000000B4, translucent black; FF = opaque). Text and icons are white on a dark background and black on a light one; the 1 px outline is derived from it (lighter on dark, darker on light). Grey is exact; with a coloured one red and blue may come out swapped (not traced) |
 | `decoder.panelflip` | The box's bitmap: 1 rows reversed, 2 columns reversed, 3 both (default 0) |
-| `decoder.novolume` | No volume popup over the picture (Features > "Volume display: Off"; read every second; wins over `decoder.volpill`) |
-| `decoder.volpill` | Compact CarPlay-style volume pill (376x48) at the top of the screen with slide-and-fade animation and neutral dark/white styling, instead of the stock 540x84 bar (Features > "Volume display: Compact"; PR 148 by RobertStaceyCodes; read every second) |
-| `decoder.showfps` | Frame rate overlay in the top left corner: pictures shown in the last second, updated every second, white on opaque black ("Show frame rate" in Advanced; read every second; nothing drawn or uploaded while off; full width only, like the box) |
+| `decoder.novolume` | No volume popup over the picture (Sound > "Show volume changes": Disabled; read every second; wins over `decoder.volpill`) |
+| `decoder.volpill` | Compact CarPlay-style volume pill (376x48) at the top of the screen with slide-and-fade animation and neutral dark/white styling, instead of the stock 540x84 bar (Sound > "Show volume changes": Compact; PR 148 by RobertStaceyCodes; read every second) |
+| `decoder.showfps` | Frame rate overlay in the top left corner: pictures shown in the last second, updated every second, white on opaque black ("Show frame rate" in Display > Overlay; read every second; nothing drawn or uploaded while off; full width only, like the box) |
 | `decoder.panelsize` | The box's size, set by "Widget size" in iDrive's Android Auto page: `full` = full width (384 px); none (the default) or `small` = 256 px (same right edge, x 1003) with two pages, page 2 with `/fs/ram3/nbt-aa-panel-page2`; `trip` / `car` = 256 px with only that page. "Use large info overlay" in iDrive's Advanced settings writes `full` or removes it; read every second, the box changes size at once |
 | `decoder.args` | One line of extra arguments for `nbt_decoder` |
 | `decoder.bgvideo` | Keep decoding while the Android Auto / CarPlay page is not on screen. Default (since 2026-11-25): nothing is decoded then; Android Auto gets video focus NATIVE and pauses its video, `nbt_carplay` drops the iPhone's frames; back on the page both send a fresh key frame |
@@ -469,5 +469,5 @@ restarted. From the head unit's own crash files in `/var/dump` (`sloginfo_devg-N
   dump was taken after the driver had gone (all zero).
 - The head unit's file archive (`/var/dump/fileArchive.log`) dates its first `devg-NVRmlite.core` to 2023-11-27, before
   this project.
-- Persistent logging (Advanced > Logging, docs/FORK-CHANGES.md "Logs") keeps nbt_carplay's and nbt_decoder's logs next
+- Persistent logging (System > Developer Options > Logging, docs/FORK-CHANGES.md "Logs") keeps nbt_carplay's and nbt_decoder's logs next
   time.

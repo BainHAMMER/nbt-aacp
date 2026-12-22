@@ -1,5 +1,7 @@
 # Native Wireless Android Auto (No Bridge Board)
 
+What to buy and how to set it up: [WIRELESS.md](WIRELESS.md). This page is how it works.
+
 > **Status:** the session over `nbt_wifi` and the Bluetooth trigger ran in cars (F11 with a stick, F34 with the head
 > unit's own Wi-Fi module). Choosing Android Auto or CarPlay by the phone that comes (2026-12-22) is host-tested only.
 

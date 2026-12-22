@@ -275,7 +275,7 @@ collect in the car: [CAR_INPUTS.md](CAR_INPUTS.md). In detail:
 
 ## The car's GPS
 
-Features > "Use the car's GPS in CarPlay / Android Auto" (`car-gps-on`, off by default, after a reboot; one switch for
+Navigation > "Offer CarPlay / Android Auto data from vehicle's GPS" (`car-gps-on`, off by default, after a reboot; one switch for
 both). On, the iPhone is offered the car's position over iAP2 LocationInformation; whether and what it takes is the
 iPhone's decision. Off, nbt_carplay sends the same bytes as before the feature (host-tested on every kind of link), and
 there is no new file, log line or subscription.
@@ -345,7 +345,7 @@ steady speed, within 5 %), the yaw's sign and unit (3 turns that agree with the 
 It is kept in `carplay/wheel-scale`: metres per tick and the yaw's sign, then `learned=`, `changed=` (UTC seconds) and
 `updates=`. That file is written when it was learned and when it changed (more than 2 % from what is kept, after 20 new
 stretches more than 1 %), never for a date alone; every drive measures it again, and the last confirmation is only in
-`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Advanced >
+`/fs/ram3/nbt-aa-dr` with the steps of the learning, until the head unit restarts. iDrive shows all of it under Navigation >
 Dead reckoning; "Reset dead reckoning learning" there makes it forget everything (`/fs/ram3/nbt-aa-dr-reset`). Positions from it are sent only while the GPS is stale **and** both inputs are there
 **and** the calibration converged, twice a second (RMC; GGA on the whole seconds), for 10 km / 10 min at most. Its
 constants are `DR_DEFAULTS`. **How good it is** is measured while the GPS works: from one fix on the wheels and the yaw alone are followed for 500 m,

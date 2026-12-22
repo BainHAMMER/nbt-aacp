@@ -256,6 +256,10 @@ The head unit restarted on 2026-12-07 (a crash of the NVIDIA graphics driver, se
 A long BACK or "Open when connected" (ConnectedDrive -> **CarPlay / Android Auto** 2026-12-04 to 12-06, Multimedia before) opens the main page directly (user 2026-12-04: no menu page in between, so no flash of it): iDrive's TerminalUI page, always in full screen (one look for every status): the picture while a session runs, else the connection status ("Device connected" once a session's first picture has arrived; while the session is set up, its stage on two lines, English only, user 2026-12-07: see "Session stages" below) and under it "Press OPTION for CarPlay Settings." and "Hold BACK to go to previous screen in iDrive." (2026-12-06) (Android Auto / both, by the phone). OPTION there opens the settings. The page titles read **CarPlay** or **Android Auto** while such a phone is connected; the entry itself keeps its name (changed at run time, it broke start at boot). Settings are flag files in the package
 (`/var/opt/hmi/data/rw/NbtAndroidAutoRT`); `*` = applies after a reboot, everything else at once.
 
+The names and places below are the menu's of before 2026-12-21. Since then it has one page per topic (Connections, Display,
+Sound, Interaction, Navigation, System: the [README](../README.md#settings) has every row), and these files are gone: `gate-on`,
+`wifi.off`, `wifi-onboard.on`, `wifi-aa`, `bmw-to-fav8` (now `bmw-app`), `hud-lanes`, `nav-street-name`, `decoder.screennav`.
+
 | Item | Flag | Default | Read by |
 |---|---|---|---|
 | Settings > Connect automatically when a device is plugged in | `gate-on` when unticked | ticked | native_service before every connection; nbt_knob (unticked: the session started because the driver opened the page, so "Open when connected" does nothing) |

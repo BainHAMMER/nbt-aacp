@@ -8,9 +8,9 @@ Not car-tested this way: until 2026-12-07 nbt_reset went through the car's gatew
 to the head unit (car 2026-11-12: accepted, the head unit rebooted); its address had to be stored, searched for, and
 changed now and then.
 
-## nbt_reset - Advanced > Reboot
+## nbt_reset - System > Reboot
 
-Advanced > **Reboot** -> "Reboot head unit now?" -> **Yes** (pages 33 / 34 of `src/idrive/NbtAndroidAuto.xml`, code in
+System > **Reboot** -> "Reboot head unit now?" -> **Yes** (pages 33 / 34 of `src/idrive/NbtAndroidAuto.xml`, code in
 `src/idrive/aa_entry_plugin.cpp`), also About's "Reboot and use slot B" and the installer after an install. It sends
 UDS `11 01` (hardReset), the same request as Tool32's `STEUERGERAETE_RESET`. No HMI process is stopped.
 
