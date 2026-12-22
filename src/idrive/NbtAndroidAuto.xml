@@ -381,7 +381,7 @@
       <hmiState id="72" parentId="65" textModel="6027" text="Keep telephone connected">
         <components>
           <list id="4127" model="4128" action="4129"/>
-          <label id="5013" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="126"/><property id="21" value="336"/></properties></label>
+          <label id="5013" model="6022" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="56"/><property id="21" value="336"/></properties></label>
         </components>
       </hmiState>
       <!-- Display -->
@@ -452,7 +452,7 @@
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
         <components>
           <list id="4067" model="4068" action="4069"/>
-          <label id="5057" model="6053" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="126"/><property id="21" value="336"/></properties></label>
+          <label id="5057" model="6053" text="Reboot head unit for changes to take effect."><properties><property id="1" value="false"/><property id="2" value="false"/><property id="20" value="56"/><property id="21" value="336"/></properties></label>
         </components>
       </hmiState>
       <!-- Interaction -->
