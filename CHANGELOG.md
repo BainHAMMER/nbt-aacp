@@ -544,7 +544,8 @@ switched on.
   a PC with the head unit's layout: the car's `mailbox ea, MCU c078, functions 501f`). On top of that: a start whose
   firmware takes no commands is no longer reported as an access point but started again; an rtw88 stick is started
   5 s after it appears, after BMW's media launcher has reset it (it resets a new USB device 2 to 3 s after it
-  appears); wifi.log names what rtw88 read from the chip and the USB stack's notices for the stick.
+  appears; at the head unit's start, where the stick has been there for long, the access point no longer waits these
+  5 s: host-tested only); wifi.log names what rtw88 read from the chip and the USB stack's notices for the stick.
 - **Parking assistant over CarPlay (not car-tested):** when BACK in R brought our page back and the gear then left R
   without the car sending "off", CarPlay's picture now comes back (it stayed on the hold page until our page was
   opened again).

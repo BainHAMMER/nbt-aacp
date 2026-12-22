@@ -978,6 +978,8 @@ int main(int argc, char** argv)
     unsigned fw_size[2] = {0, 0};
     int i, probe = 0, waiting_said = 0, exit_code = 0;
     long long seen = 0;   /* when the stick was found */
+    const char* since = getenv("NBT_STICK_SINCE");
+    long long first = since ? atoll(since) : 0;   /* when native_service saw it, for the first one found (<= 0: not known) */
     pthread_t lt;
     setvbuf(stdout, 0, _IOLBF, 0);
     for (i = 1; i < argc; ++i) {
@@ -1066,10 +1068,12 @@ int main(int argc, char** argv)
         }
         waiting_said = 0;
         if (!seen) {
-            seen = ms_now();
+            const long long now = ms_now();
+            seen = first > 0 ? first : now;
+            first = 0;
             if (id->rtw88)
-                say("wifi: %s found, started in %d s (after BMW's media launcher has reset it)", id->name,
-                    LAUNCHER_MS / 1000);
+                say("wifi: %s found, started in %lld s (after BMW's media launcher has reset it)", id->name,
+                    now - seen < LAUNCHER_MS ? (seen + LAUNCHER_MS - now + 999) / 1000 : 0);
         }
         if (!fw[id->rtw88] && !(fw[id->rtw88] = load_firmware(fw_path, id->rtw88, &fw_size[id->rtw88])))
             return 1;

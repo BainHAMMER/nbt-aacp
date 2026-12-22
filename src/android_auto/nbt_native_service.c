@@ -367,6 +367,8 @@ static void keep_reported(unsigned session)
 #define USB_VENDOR_MERCUSYS 0x2c4e
 #define WIFI_STICK_PRODUCT3 0x010a /* Mercusys MA30N (RTL8812BU) */
 static int g_stick_present; /* find_phone saw the stick */
+/* when find_phone first saw it, 0 = not there, -1 = already told to an nbt_wifi (wifi_spawn) */
+static long long g_stick_since;
 /* No phone of the car's is ticked for wireless (Settings > Connections > Wireless, bt/<addr>.on; owner 2026-12-21, in
  * place of wifi.off and wifi-onboard.on): no stick, no own module, at once (the bridge board is not meant) */
 static int wireless_off(void) { return !nbt_bt_any(NBT_BT_DIR); }
@@ -714,6 +716,7 @@ again:
         } else
             found_aoa = u->p;
     }
+    g_stick_since = !g_stick_present ? 0 : g_stick_since ? g_stick_since : ms();
     if (phones && !serials) {
         static int said;
         if (!said++)
@@ -1186,9 +1189,16 @@ static void interface_dpi(void)
 
 #define WIFI_SOCKET "/fs/ram3/nbt-aa-native/wifi.sock"
 
-/* nbt_wifi's log of the run before stays as wifi.log.1: it says why that one ended */
+/* nbt_wifi's log of the run before stays as wifi.log.1: it says why that one ended. Its 5 s wait for a new stick
+ * (LAUNCHER_MS) counts from when we first saw the stick: at the head unit's start that is long over. Only its first
+ * start is told: it also ends when the stick is pulled, and one back within 2 s is not noticed here */
 static Child wifi_spawn(char* const args[])
 {
+    char since[24];
+    snprintf(since, sizeof(since), "%lld", g_stick_since);
+    setenv("NBT_STICK_SINCE", since, 1);
+    if (g_stick_since)   /* 0: for the own module, no stick */
+        g_stick_since = -1;
     rename("wifi.log", "wifi.log.1");
     return spawn(args, 0, "wifi.log");
 }
