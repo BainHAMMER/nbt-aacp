@@ -24,6 +24,10 @@ switched on.
   own `nbt_btlink`: car. A coded car works as before: host.
 - Unticking the phone for wireless during CarPlay: the phone's channel is closed before our Bluetooth services are
   removed (car 2026-12-22: the head unit restarted shortly after; that this was the cause is not shown yet): host.
+- A phone's Bluetooth channel is asked for only right after its service was registered anew and the car confirmed it
+  (car 2026-12-22: the head unit restarted while an iPhone connected after the start; the car's Bluetooth program
+  crashes on a connect whose service it does not have). Each change of the car's answer to a registration is logged:
+  host.
 - Wireless Android Auto: a phone that is connected over Bluetooth but does not ask, or that did not get on the Wi-Fi, is
   invited again every 30 s (our Bluetooth service registered anew); before, the screen stayed at "waiting for a phone
   over Bluetooth": host.
