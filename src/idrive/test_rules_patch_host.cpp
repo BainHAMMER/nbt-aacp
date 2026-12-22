@@ -4,7 +4,7 @@
 // Host test of rules_patch.hpp:
 //   g++ -Wall -Wextra -Isrc/idrive src/idrive/test_rules_patch_host.cpp -o /tmp/trp && /tmp/trp [RULES.pbg [EXPECTED.pbg]]
 // A made-up rules file always; with RULES.pbg (a car's hmigen_generationrules.pbg, not in the repository) also that
-// one: the result is the file with three rules more, every other byte as it was, and EXPECTED.pbg's bytes when given.
+// one: the result is the file with four rules more, every other byte as it was, and EXPECTED.pbg's bytes when given.
 #include "rules_patch.hpp"
 #include <stdio.h>
 #include <string>
@@ -48,7 +48,9 @@ int main(int argc,char** argv) {
     const std::string plain=field(1,rule("list","","column7listrowdyn2d",true));
     const std::string base=field(1,rule("list","HeaderAndDetail","lista1_2_cur_2coltype2d",true));
     const std::string button=field(1,rule("button","HeaderAndDetail","imagetextbutton_detail2d",true));
-    const std::string in=file(plain+button+base+plain);
+    // BMW's rule with the see-through element: its page for a video source
+    const std::string video=field(1,field(2,field(7,field(1,"Layer")+field(8,field(5,field(1,kLayerWidget)))))+field(4,"terminalUI")+field(8,"")+num(9,0));
+    const std::string in=file(plain+button+base+plain+video);
     std::string out,again;
     check("a rules file with the base rule: patched",run(in,out)==kPatched);
     // ours: the plain list rule, its sizes without their properties, then the boxed row's
@@ -67,7 +69,18 @@ int main(int argc,char** argv) {
     const std::string choiceProps=field(10,num(1,3347)+field(2,"noCut"))+field(10,num(1,521)+field(2,"left-top"))+field(11,num(1,481)+num(2,32));
     const std::string choice=field(1,"")+field(3,field(2,"defaultList")+field(5,field(1,kChoiceWidget)+field(5,sizes)+choiceProps))
                              +field(4,"list")+field(5,"")+field(6,"")+field(7,"")+field(8,"Choice")+num(9,0);
-    check("the file plus our three rules after the base rule, the rest byte for byte",out==file(plain+button+base+field(1,ours)+field(1,tick)+field(1,choice)+plain));
+    // the see-through element: the whole display, LayerEnabled 2064 and LayerUnblocked 2072 on
+    const std::string layer=field(3,field(5,field(1,"layerrectangle2d")+field(5,field(1,"static")+field(2,field(1,"default")+num(3,0)+num(4,0)+num(5,1280)+num(6,480)))
+                            +field(11,num(1,2064)+num(2,1))+field(11,num(1,2072)+num(2,1))))+field(4,"image")+field(5,"")+field(6,"")+field(7,"")+field(8,"Layer")+num(9,0);
+    const std::string three=plain+button+base+field(1,ours)+field(1,tick)+field(1,choice);
+    check("the file plus our four rules after the base rule, the rest byte for byte",out==file(three+field(1,layer)+plain+video));
+    check("the see-through element is known",hasLayer((const unsigned char*)in.data(),in.size()));
+    {   // a rules file without BMW's see-through element: the lists' three rules alone
+        std::string o,o2;const std::string old=file(plain+button+base+plain);
+        check("no see-through element in the file: only the lists' three rules",run(old,o)==kPatched&&o==file(three+plain)&&!hasLayer((const unsigned char*)o.data(),o.size()));
+        check("and patched again: already there",run(o,o2)==kAlready);
+    }
+    check("the three rules of the version before in a file with the element: not understood",run(file(three+plain+video),again)==kNotUnderstood);
     check("patched again (read back through the link): already there",run(out,again)==kAlready);
     check("no base rule: not understood",run(file(plain+button),out)==kNotUnderstood);
     check("no plain list rule: not understood",run(file(button+base),out)==kNotUnderstood);
@@ -98,7 +111,7 @@ int main(int argc,char** argv) {
             while(same<body.size()&&out[headLen+same]==body[same])++same;
             check("the car's file: its rules before ours and after it unchanged",at!=std::string::npos&&same<at&&at<headLen+same+added&&
                   out.compare(headLen+same+added,std::string::npos,body,same,std::string::npos)==0);
-            check("the car's file: three rules of fewer than 2000 bytes added",added>0&&added<2000);
+            check("the car's file: four rules of fewer than 2000 bytes added",added>0&&added<2000);
         }else check("the car's file: grew",false);
         check("the car's file: patched again is already there",run(out,again)==kAlready);
         if(argc>2){

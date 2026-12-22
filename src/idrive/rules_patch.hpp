@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
-// rules_patch.hpp - three more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
+// rules_patch.hpp - four more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
 // iDrive picks a plugin component's widget by the rules in /opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg
 // (protobuf: one message, field 1, of rules, field 1 each; a rule: 3 = the component with its widget (5: 1 name,
 // 5 sizes, then widget properties: 10 a text, 11 an int, 16 a float), 4 = the XML tag, 8 = the model's modelType).
-// Ours, for a <list> whose raListModel has that modelType:
+// Ours, three for a <list> whose raListModel has that modelType, one for an <image>:
 //   "Language": a name and at the right its value in a box, as Settings > Time/date draws "Time zone". There it is the
 //     widget lista1_language2d, whose columns are fixed (the box 398 right of the name, made for Settings' 678 wide
 //     pages: on a plugin's 928 wide page it stood in the middle; nothing moves it). So the row is made of the plain
@@ -26,6 +26,10 @@
 //     the widget's name changed, the sizes' column properties left out and the Time zone list's properties added
 //     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 32 as there
 //     (about 58 letters in a line).
+//   "Layer" (<image>, raImageModel): BMW's see-through element, layerrectangle2d, over the whole display. It paints alpha
+//     0, so a window behind iDrive's shows there and iDrive draws its popups over it: how BMW shows its own video on a
+//     TerminalUI page (rule "terminalUI", container layerProjection). LayerEnabled 2064 and LayerUnblocked 2072 = 1:
+//     without them the element is black. The model stays empty: a value in it would be the number of one of BMW's layers.
 // All go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
 // rows drew that way; without the rules the same lists draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
@@ -45,6 +49,9 @@ const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-end
 const char* const kChoiceHint="Choice";
 const char* const kChoiceWidget="listc2type2d";
 const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=32;
+const char* const kLayerHint="Layer";
+const char* const kLayerWidget="layerrectangle2d";
+const unsigned kLayerProps[2]={2064,2072};          // LayerEnabled, LayerUnblocked
 const unsigned kBoxedCut[2]={853,901};              // Column1TextCuttingStyle, Column5TextCuttingStyle
 const unsigned kBoxedWrap=881;                      // Column3TextureWrapU
 const struct { unsigned id; int value; } kBoxedNumbers[]={{857,612},{870,54},{884,186},{895,50},{905,10},   // Column1Width ..
@@ -198,15 +205,38 @@ inline bool component(const unsigned char* p,size_t n,Buf& out,Kind kind) {
     }
     return widgets==1;
 }
-// a rule's tag is "list" and its modelType is hint
-inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) {
-    const unsigned char* end=p+n;Field f;bool list=false,hinted=false;
+// a rule's tag and modelType are these
+inline bool ruleFor(const char* tag,const unsigned char* p,size_t n,const char* hint,bool* understood) {
+    const unsigned char* end=p+n;Field f;bool tagged=false,hinted=false;
     while(p<end){
         if(!next(p,end,f)){*understood=false;return false;}
-        if(is(f,4,"list"))list=true;
+        if(is(f,4,tag))tagged=true;
         if(is(f,8,hint))hinted=true;
     }
-    return list&&hinted;
+    return tagged&&hinted;
+}
+inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) { return ruleFor("list",p,n,hint,understood); }
+// the rules file knows the see-through element (the terminalUI rule has it); without it the file gets no "Layer" rule
+inline bool hasLayer(const unsigned char* p,size_t n) {
+    const size_t k=strlen(kLayerWidget);
+    for(size_t i=0;i+k<=n;++i)if(!memcmp(p+i,kLayerWidget,k))return true;
+    return false;
+}
+inline void layerRule(Buf& entry) {
+    Buf box,size,widget,component,rule;
+    bufInit(box);bufInit(size);bufInit(widget);bufInit(component);bufInit(rule);
+    putBytes(box,1,"default",7);putNum(box,3,0);putNum(box,4,0);putNum(box,5,1280);putNum(box,6,480);
+    putBytes(size,1,"static",6);putBytes(size,2,box.d,box.n);
+    putBytes(widget,1,kLayerWidget,strlen(kLayerWidget));putBytes(widget,5,size.d,size.n);
+    for(int i=0;i<2;++i)propNum(widget,kLayerProps[i],1);
+    putBytes(component,5,widget.d,widget.n);
+    putBytes(rule,3,component.d,component.n);
+    putBytes(rule,4,"image",5);
+    for(unsigned f=5;f<8;++f)putBytes(rule,f,"",0);
+    putBytes(rule,8,kLayerHint,strlen(kLayerHint));putNum(rule,9,0);
+    putBytes(entry,1,rule.d,rule.n);
+    if(box.bad||size.bad||widget.bad||component.bad||rule.bad)entry.bad=true;
+    bufFree(box);bufFree(size);bufFree(widget);bufFree(component);bufFree(rule);
 }
 
 // one of ours out of the car's rule: its component's widget changed, hint as its modelType; as an entry of the rules
@@ -232,27 +262,31 @@ inline bool derive(const Field& from,const char* hint,Kind kind,Buf& entry) {
 }
 
 enum Result { kPatched, kAlready, kNotUnderstood };
-// in: the rules file. kPatched: out = the file with our three rules after the HeaderAndDetail one. kAlready: it has
+// in: the rules file. kPatched: out = the file with our four rules after the HeaderAndDetail one (three where hasLayer is false). kAlready: it has
 // them (ours, read back through the link). kNotUnderstood: not the file this was written for, out is not to be used.
 inline Result patch(const unsigned char* in,size_t n,Buf& out) {
     const unsigned char* p=in;const unsigned char* const end=in+n;
     Field top;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,choice=false,understood=true;
+    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,choice=false,layer=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kBoxedHint,&understood))boxed=true;
         if(listRule(rule.data,rule.len,kTickHint,&understood))ticked=true;
         if(listRule(rule.data,rule.len,kChoiceHint,&understood))choice=true;
+        if(ruleFor("image",rule.data,rule.len,kLayerHint,&understood))layer=true;
         if(!haveBase&&listRule(rule.data,rule.len,kBaseHint,&understood)){base=rule;haveBase=true;}
         if(!havePlain&&listRule(rule.data,rule.len,"",&understood)){plain=rule;havePlain=true;}
         if(!understood)return kNotUnderstood;
     }
-    if(boxed&&ticked&&choice)return kAlready;
-    if(boxed||ticked||choice||!haveBase||!havePlain)return kNotUnderstood;
+    const bool canLayer=hasLayer(in,n);
+    if(boxed&&ticked&&choice&&layer==canLayer)return kAlready;
+    if(boxed||ticked||choice||layer||!haveBase||!havePlain)return kNotUnderstood;
     Buf entries;bufInit(entries);
     bool ok=derive(plain,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
+    if(canLayer)layerRule(entries);
+    ok=ok&&!entries.bad;
     if(ok){
         const unsigned char* const after=base.raw+base.rawLen;
         putVarint(out,1u<<3|2);putVarint(out,top.len+entries.n);

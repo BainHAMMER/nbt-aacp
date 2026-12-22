@@ -136,6 +136,7 @@ namespace {
 using namespace settings;   // the menu's settings: shared with the web server
 const char* const kRequest="/fs/ram3/nbt-aa-request";
 const char* const kHidden="/fs/ram3/nbt-aa-hidden";
+const char* const kBehind="/fs/ram3/nbt-aa-behind";   // see behind()
 const char* const kHmiDown="/fs/ram3/nbt-aa-hmi-down";
 const char* const kState="/fs/ram3/nbt-aa-state";
 const char* const kLeave="/fs/ram3/nbt-aa-leave";
@@ -177,6 +178,7 @@ const unsigned kHoldStatusModel=761, kHoldPadFirst=70;
 // characters lost its start (iDrive shows the end of a label too long for it), 31 did not; 30 leaves room for wide
 // letters.
 const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30, kHoldPad=30;
+const unsigned kLayerImage=4480;   // page 13's see-through element (rules_patch.hpp, "Layer"): there with holdLines' lines off
 const char* const kStepFile="/fs/ram3/nbt-aa-step";
 const unsigned kHoldPadOf[]={2,3,4,5,6,7,8,9,46};
 unsigned holdText(unsigned text) {
@@ -274,6 +276,7 @@ const unsigned kMarkOn=58527, kMarkOff=62332;
 // lista1_language2d in the same file). On a firmware with other ids the box looks different or is not there.
 const unsigned kBoxPicture=58024;
 bool g_rulesOurs=false;   // rulesLink(): our rules are in use
+bool g_seeThrough=false;  // and the one of kLayerImage is among them
 const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
@@ -409,6 +412,7 @@ void* provenThread(void*) {
     return 0;
 }
 long now_s() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long)t.tv_sec; }
+bool decoderMode() { return access("/fs/ram3/nbt-aa-native/decoder.mode",F_OK)==0; }   // the picture is nbt_decoder's
 long long now_ms() { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (long long)t.tv_sec*1000+t.tv_nsec/1000000; }
 // small diagnostic log (car 2026-11-07: after a while MENU no longer left Android Auto); bounded to 64 KB
 void plog(const char* what,int a=0) {
@@ -481,8 +485,8 @@ const unsigned kHoldCount=1;
 //   else (MENU, MEDIA, ... left the page)                           -> hide
 class Checker : public bmw::Runnable {
 public:
-    Entry* e; bool pending,popup;   // popup: the picture stays over iDrive's drive-mode popup
-    Checker():e(0),pending(false),popup(false) {}
+    Entry* e; bool pending;
+    Checker():e(0),pending(false) {}
     void run();
 };
 // Safety net: 2.5 s after a re-hold attempt a hold state must have the focus; otherwise the picture is hidden, so turns
@@ -610,8 +614,7 @@ bool onVin(void*,const bmw::BasicString<unsigned short>& v){
 bool onHeadlights(void*,const bmw::BasicString<unsigned short>& v){cdsLog("controls.headlights","/fs/ram3/nbt-aa-headlights",v);return true;}
 // the drive mode (Comfort / Sport / Eco Pro): nbt_cluster draws everything again when it changes, as the KOMBI keeps the
 // colour each part had when it was drawn (owner 2026-12-21: orange and white mixed in Sport); not known to come on every NBT
-long long g_modeMs=-100000;   // its last change (drivePopup)
-bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){g_modeMs=now_ms();cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
+bool onDriveMode(void*,const bmw::BasicString<unsigned short>& v){cdsLog("driving.mode","/fs/ram3/nbt-aa-drivemode",v);return true;}
 // Parking assistant over Android Auto (car 2026-11-19, decoder mode):
 // - on: the Checker sometimes saw the hold page still visible under it and took the focus back, so the picture covered
 //   the parking assistant. Now the picture is hidden at once and nothing is held while it is on.
@@ -987,6 +990,7 @@ public:
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running, linesOff;   // linesOff: holdLines
+    long long behindOffMs;   // behind() ends then
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
                                                  // 512 dead reckoning, kPageBit << i: kPages[i])
     unsigned shownText, shownListenText, shownTitle; int shownBox[kBoxCount], shownListen, shownListenEnabled;
@@ -1000,7 +1004,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),behindOffMs(0),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1270,7 +1274,20 @@ public:
         static const unsigned lines[]={kStatusLabel,848,849,987,989};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
+        if(g_seeThrough)app->setProperty(kLayerImage,kPropVisible,linesOff&&decoderMode()?*yes:*no);
         plog(linesOff?"hold page: its lines off (the picture is up)":"hold page: its lines back (no picture)",0);
+    }
+    // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
+    // pages. As BMW has it with its own video, which is always behind iDrive's window: nbt_decoder puts the picture
+    // behind it for that time, seen through the page's kLayerImage, and iDrive draws its popup or its next page over it
+    // (car 2026-12-22, before: the picture off for the 8 s of a Comfort / Sport popup, an empty page under it).
+    void behind(bool on) {
+        behindOffMs=0;
+        if(on&&g_seeThrough&&linesOff&&decoderMode())touch(kBehind);
+        else if(access(kBehind,F_OK)==0){
+            if(!holdFocused())touch(kHidden);   // first: not in front for a moment
+            unlink(kBehind);
+        }
     }
     // HMI thread, every 500 ms while one of our pages has the focus: status text, the settings' models. Those only while
     // a menu page has the focus (its focus refreshes them all, menuFocusBit): none is on the hold state, and with the
@@ -1700,6 +1717,7 @@ public:
             }
             // the picture first: the rest of this took up to 0.23 s, the empty page on the screen (car 2026-12-22)
             if(!g_pdcActive)unlink(kHidden);
+            e->behind(false);
             unlink(kLeave);touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
@@ -1715,6 +1733,8 @@ public:
             }
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
+            // not where the picture comes straight back over iDrive's page: a show request, a call's screens
+            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs)e->behind(e->holdVisible());
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
         return true;
@@ -1743,6 +1763,9 @@ public:
         if(visible)e->visibleMask|=1u<<s->idx; else e->visibleMask&=~(1u<<s->idx);
         // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
+        if(e->holdFocused())return true;
+        if(visible){readStatus(&e->running);e->holdLines(e->running);}   // coming back: its focus follows up to 0.5 s later (car 2026-12-22)
+        e->behind(visible);
         return true;
     }
 };
@@ -1751,7 +1774,7 @@ public:
 // iDrive's own screen stayed. Every show request now waits until decoder.showdelay (default 40) s of uptime: the request
 // file stays and is taken by the first poll after that.
 bool showTooEarly() {
-    if(access("/fs/ram3/nbt-aa-native/decoder.mode",F_OK)!=0)return false;
+    if(!decoderMode())return false;
     static long minUp=-1;
     if(minUp<0){
         minUp=40;
@@ -1869,6 +1892,7 @@ void TargetPoll::run() {
     bool running=false;
     readStatus(&running);
     e->holdLines(running);
+    if(e->behindOffMs&&now_ms()>=e->behindOffMs)e->behind(false);   // the driver's own way out: iDrive's page is drawn by now
     oeSyncRowLabel(g_phoneKind);
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
@@ -2087,22 +2111,15 @@ void KeyWatch::run() {
 }
 
 void Checker::run() {
-    const bool wasPopup=popup;
-    pending=popup=false;
+    pending=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
-    if(unlink(kLeave)==0){plog("check: leave key");g_driverLeftMs=now_ms();touch(kHidden);e->showUntilMs=0;e->showRetryAtMs=0;return;}
+    if(unlink(kLeave)==0){plog("check: leave key");g_driverLeftMs=now_ms();touch(kHidden);e->behindOffMs=now_ms()+1000;e->showUntilMs=0;e->showRetryAtMs=0;return;}
     if(e->running&&now_ms()<e->showUntilMs){
         const long long wait=1000-(now_ms()-e->lastHoldMs);       // hold() sends at most one event per second
         if(wait>0){e->check((unsigned)wait+50);plog("check: focus taken after a show request, hold in ms",(int)wait);return;}
         e->showUntilMs=0;
         e->showHold("check: focus taken after a show request (NAV: iDrive navigation) -> hold");
-        return;
-    }
-    if(e->running&&!g_pdcActive&&drivePopup(e->holdVisible(),e->lastFocusMs,g_modeMs,now_ms())){
-        if(!wasPopup)plog("check: iDrive's drive-mode popup, the picture stays");
-        popup=true;
-        e->check(100);
         return;
     }
     plog("check: page left");
@@ -2118,7 +2135,7 @@ void RedirectCheck::run() {
 }
 void Verifier::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||e->holdFocused()||e->checker.popup)return;
+    if(!e||e->stopping||!e->app||e->holdFocused())return;
     plog("verify: no hold state focused -> hide");
     touch(kHidden);
 }
@@ -3968,8 +3985,9 @@ void rulesLink() {
     if(!in){plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,out);
+    const bool layer=rulespatch::hasLayer(in,n);
     free(in);
-    if(r==rulespatch::kAlready){g_rulesOurs=true;plog("rules: ours are there (linked before in this start)",(int)n);}
+    if(r==rulespatch::kAlready){g_rulesOurs=true;g_seeThrough=layer;plog("rules: ours are there (linked before in this start)",(int)n);}
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
     else{
         const int fd=open(kRulesOurs,O_WRONLY|O_CREAT|O_TRUNC,0644);
@@ -3982,7 +4000,7 @@ void rulesLink() {
         free(again);
         if(!same){unlink(kRulesOurs);plog("rules: ours could not be written to RAM, the lists stay plain; errno",errno);}
         else if(pathmgr_symlink(kRulesOurs,kRulesFile)!=0)plog("rules: no link over the car's file, the lists stay plain; errno",errno);
-        else{g_rulesOurs=true;plog("rules: the car's file with our three rules linked over it, bytes",(int)out.n);}
+        else{g_rulesOurs=true;g_seeThrough=layer;plog("rules: the car's file with our four rules linked over it, bytes",(int)out.n);}
     }
     rulespatch::bufFree(out);
 }
@@ -4104,6 +4122,7 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     app->addHandler(kUninstallState,kFocus,onUninstallAsk);
     created=true;
     touch(kHidden);   // nothing is shown before the page is opened
+    unlink(kBehind);
     unlink(kShowRequest);                       // a request left from before this HMI start
     plog("app start at create",app->start()?1:0);
     g_lastScreenClear.app=app;

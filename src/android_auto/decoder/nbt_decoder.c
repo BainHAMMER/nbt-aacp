@@ -90,6 +90,7 @@
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
+#define BEHIND_FILE "/fs/ram3/nbt-aa-behind"   /* the plugin's behind(): the picture behind iDrive's window */
 #define STATE_FILE "/fs/ram3/nbt-aa-state"
 #define LAYER_VIDEO 1052
 #define STREAM_ID (-28)   /* -> layer 1024, EARLYVIDEO */
@@ -241,7 +242,8 @@ static struct {
     long long away_at;   /* the last moment our page was not on the screen (nbt_picture_stale.h) */
     int running, stale_said;
     long long last_alive;   /* the phone's last keep-alive (CP_ALIVE): its last picture stands */
-} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0};
+    int behind;   /* shown behind iDrive's window */
+} g_win = {-1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0};
 
 /* the window and the subpicture are changed by the main thread (window_policy, a new or reconfigured stream, the end
  * of a session) and by the notice thread (notice_apply): one at a time. Taken before g_box.lock, never after it.
@@ -478,6 +480,11 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
 
 static int car_stream(int w, int h) { return car_stream_with(w, h, 0, SURFACES, 0, 0, h); }
 
+/* behind iDrive's window (its z is its id, 256; the lower one is in front) and before its map and camera windows (511 on,
+ * dumpWindowIds in the car's log 2026-12-22): where BMW has its own video, seen through the page (aa_entry_plugin.cpp,
+ * behind()) */
+enum { Z_BEHIND = 300 };
+
 static void window_set(int show)
 {
     if (!g_car.wal)
@@ -485,7 +492,7 @@ static void window_set(int show)
     if (show) {
         /* OrderTypeDef (libwal_nvidia setZOrder): window id, then the z value as 16 bits; sent to WalServer. z 64, not 0:
          * another NBT project (2026-11-26) found z 0 has side effects in WalServer and uses 64 */
-        const struct { uint32_t id; uint16_t z, pad; } order = {(uint32_t)g_car.window, 64, 0};
+        const struct { uint32_t id; uint16_t z, pad; } order = {(uint32_t)g_car.window, g_win.behind ? Z_BEHIND : 64, 0};
         g_car.place(g_car.wal, g_car.window, 0, 0, (unsigned long)g_opt.width, (unsigned long)g_opt.height);
         g_car.order(g_car.wal, &order, 1);
     }
@@ -3744,8 +3751,9 @@ static void window_policy_locked(void)
     const int camera = camera_coming(now);   /* 2: reverse just engaged, 1: parking assistant on */
     /* a picture of this session first: the stream still holds the previous session's last one */
     const int page = access(HIDDEN_FILE, F_OK) != 0;
-    int show = g_win.last_picture && page && session_running(now) && !debug_interaction(now) && camera != 2;
-    if (!page)
+    const int behind = !camera && access(BEHIND_FILE, F_OK) == 0, was_behind = g_win.behind;
+    int show = g_win.last_picture && (page || behind) && session_running(now) && !debug_interaction(now) && camera != 2;
+    if (!page && !behind)
         g_win.away_at = now;
     /* a still screen: the phone's keep-alive (CP_ALIVE, CarPlay) counts as its picture once one has come */
     const long long seen = g_win.last_alive > g_win.last_picture ? g_win.last_alive : g_win.last_picture;
@@ -3760,15 +3768,17 @@ static void window_policy_locked(void)
     else {
         if (!g_win.hide_from)
             g_win.hide_from = now + 400;
-        if (g_win.shown == 1 && now < g_win.hide_from && !camera)
+        if (g_win.shown == 1 && now < g_win.hide_from && !camera && !was_behind)   /* behind: iDrive's page is over it */
             show = 1;   /* not yet */
     }
-    if (!g_car.ready || (show == g_win.shown && now < g_win.refresh_at)) {
+    if (show)
+        g_win.behind = behind;
+    if (!g_car.ready || (show == g_win.shown && g_win.behind == was_behind && now < g_win.refresh_at)) {
         panel_policy();
         return;
     }
-    if (show != g_win.shown)
-        say("window: %s%s", show ? "shown" : "hidden",
+    if (show != g_win.shown || g_win.behind != was_behind)
+        say("window: %s%s", !show ? "hidden" : g_win.behind ? "behind iDrive's" : "shown",
             show || !camera ? "" : camera == 2 ? " at once (reverse)" : " at once (parking assistant)");
     if (!g_notice_started)
         window_set(show);
