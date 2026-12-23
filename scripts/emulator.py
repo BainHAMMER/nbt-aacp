@@ -140,6 +140,8 @@ PCI_SERVER = ("target/qnx6/x86/sbin/pci-bios", "/boot/aa/pci-bios")
 # the route the guest never answered it (only this PC's own, which QEMU sends from 10.0.2.2; emulator 2026-12-21)
 ROUTE = ("target/qnx6/x86/sbin/route", "/boot/aa/route")
 TFTP_DIR = "tftp"                         # in the emulator's build folder (local/emulator)
+SSH_PROGRAMS = ("dropbear", "sftp-server")
+PTY_DRIVER = "target/qnx6/x86/sbin/devc-pty"
 WEB = False                               # set by deploy when the driver, tftp_get and nbt_remote are there
 # the web page's picture: nbt_remote asks libwal_nvidia.so for a PNG of the screen; the emulator's never answers (its
 # frames are drawn on the PC), so ours (scripts/emulator/wal_emu.c) fetches the window's frame from the launcher (VIEWER)
@@ -407,6 +409,16 @@ def net_script(guest=()):
              "> /dev/ser1 2>&1 &" % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1]),
              "fi",
              "cd /fs/ram3/nbt-web-server",
+             # dropbear and sftp-server next to nbt_remote, as web-server.sh puts them ("Enable SSH and SFTP on port 8000")
+             "".join("%s 10.0.2.2 %s %s; " % (GUEST["tftp_get"][1], name, name) for name in SSH_PROGRAMS),
+             # Dropbear wants the car's /dev/urandom, which this image has not: a file of this PC's random bytes
+             "test -e /dev/urandom || { %s 10.0.2.2 urandom urandom; /boot/bin/ln -sP /fs/ram3/nbt-web-server/urandom "
+             "/dev/urandom; }" % GUEST["tftp_get"][1],
+             # and the car's root in /etc/passwd (sftp-server asks who it is) and its pseudo-terminals (devc-pty, the
+             # SDK's: a shell over SSH, the web page's terminal)
+             "test -e /etc/passwd || { echo 'root::0:0::/:/bin/sh' > passwd; /boot/bin/ln -sP "
+             "/fs/ram3/nbt-web-server/passwd /etc/passwd; }",
+             "test -e /dev/ptyp0 || { %s 10.0.2.2 devc-pty devc-pty && ./devc-pty; }" % GUEST["tftp_get"][1],
              "%s 10.0.2.2 nbt_remote nbt_remote && NBT_DSI_LIB=%s LD_PRELOAD=%s ./nbt_remote > /dev/ser1 2>&1 &"
              % (GUEST["tftp_get"][1], DSI_LIB, GUEST["libprio_floor.so"][1])]
     if FEED and "nav_feed" in guest:
@@ -974,7 +986,10 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
     if knob and all(n in guest for n in needed) and (payload / "slot/nbt_remote").is_file() and all(f.is_file() for f in sdk):
         served = folder / TFTP_DIR
         served.mkdir(parents=True, exist_ok=True)
-        for program in ("nbt_remote", "nbt_cluster"):
+        (served / "urandom").write_bytes(os.urandom(4096))   # net_script: the guest's /dev/urandom
+        if (build_qnx.find_sdp() / PTY_DRIVER).is_file():
+            shutil.copy2(build_qnx.find_sdp() / PTY_DRIVER, served / "devc-pty")
+        for program in ("nbt_remote", "nbt_cluster") + SSH_PROGRAMS:
             if (payload / "slot" / program).is_file():
                 shutil.copy2(payload / "slot" / program, served / program)
         for name in NET_PROGRAMS:

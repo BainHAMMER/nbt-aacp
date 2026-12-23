@@ -128,6 +128,7 @@
       <raAction id="4474"/>
       <hmiAction id="1089" target="56"/>
       <raAction id="3301"/>
+      <raAction id="3304"/>
       <raAction id="725"/>
       <raAction id="721"/>
       <raAction id="722"/>
@@ -277,6 +278,7 @@
       <textIdModel id="6070" textId="300" preinst="false"/>
       <textIdModel id="6071" textId="301" preinst="false"/>
       <raBoolModel id="3302"/>
+      <raBoolModel id="3305"/>
       <raBoolModel id="789"/>
       <raBoolModel id="796"/>
       <raBoolModel id="797"/>
@@ -517,7 +519,9 @@
           <label id="900" model="901" text="Options marked * apply after System &gt; Reboot"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <button id="1088" action="1089" model="1090" text="Logging"/>
           <!-- web-server: iDrive in the browser (nbt_remote), at once and at every boot -->
-          <checkbox id="3300" action="3301" model="3302" text="Enable web interface"/>
+          <checkbox id="3300" action="3301" model="3302" text="Enable web interface on port 8000"/>
+          <!-- ssh-server: Dropbear and its sftp-server on the same port, through nbt_remote (docs/REMOTE.md) -->
+          <checkbox id="3303" action="3304" model="3305" text="Enable SSH and SFTP on port 8000"/>
           <!-- decoder.debuginteraction: the picture stays hidden, to watch what iDrive does on our pages -->
           <checkbox id="835" action="725" model="789" text="Hide image"/>
           <checkbox id="831" action="721" model="796" text="Decode picture in software *"/>

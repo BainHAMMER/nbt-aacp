@@ -6,6 +6,11 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- Developer Options > "Enable SSH and SFTP on port 8000": SSH, `scp` and SFTP on the web interface's port, with its
+  user and password, as root. `nbt_remote` tells an SSH client from a browser by the connection's first bytes and gives
+  it to Dropbear 2026.95, started for that connection alone; files go through OpenSSH 10.6p2's `sftp-server`. Both are
+  built with the rest from a fixed commit, unchanged. "Enable web interface" is now "Enable web interface on port
+  8000"; each box works without the other ([docs/REMOTE.md](docs/REMOTE.md)): emulator.
 - 6WA: a roundabout Waze shows as a ring with its arrow (the way out, no exit number) is BMW's near view from 320 m,
   its arrow through the ring to that exit, instead of our ring with nothing in it. Far away and with an exit number
   as before; a 6WB as before: host.

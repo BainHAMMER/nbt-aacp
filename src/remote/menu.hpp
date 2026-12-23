@@ -105,7 +105,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
     using namespace settings;
     for (int i = 0; i < kBoxCount; ++i) if (kBoxes[i].action == action) {
         boxSet(i, value != 0);
-        return kBoxes[i].flag == kFlagWebServer ? kWebServer : kDone;
+        return kBoxes[i].flag == kFlagWebServer || kBoxes[i].flag == kFlagSshServer ? kWebServer : kDone;
     }
     // the lists: value = the row
     for (int c = 0; c < kChoiceCount; ++c) if (action == choiceListAction(kChoices[c])) {
@@ -133,7 +133,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
         return kDone;
     }
     if (action == kResetYes) {
-        const bool web = flagSet(kFlagWebServer);
+        const bool web = flagSet(kFlagWebServer) || flagSet(kFlagSshServer);
         devices::untickAll();
         if (resetAll() && androidSession()) ramFile(kReconnectFile, true);
         return web ? kWebServer : kDone;

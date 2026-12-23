@@ -47,6 +47,7 @@ import emulator
 import local_setup
 from aa_session_overlay import harden_session
 from carplay_deps import add_carplay_deps
+from ssh_deps import add_ssh_deps
 from wifi_deps import add_wifi_deps
 from ffmpeg_qnx import add_ffmpeg
 from mbedtls_legacy_time import patch_x509
@@ -70,7 +71,8 @@ PROGRAMS = {"oneplus_native": "slot", "native_service": "slot", "decode_runner":
             "nbt_remote": "slot",
             "nbt_a2i_beep": "test", "nbt_decoder": "slot", "nbt_carplay_probe": "test",
             "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot", "nbt_btlink": "slot",
-            "nbt_keygen": "slot", "libnbt_aa_hook.so": "slot", "libnbt_aa_guard.so": "srm"}
+            "nbt_keygen": "slot", "libnbt_aa_hook.so": "slot", "libnbt_aa_guard.so": "srm",
+            "dropbear": "slot", "sftp-server": "slot"}
 
 
 def git(*args, cwd=None):
@@ -173,7 +175,7 @@ def add_nbt_aad(archive, checkout):
 
 
 def add_repo_sources(archive):
-    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi", "src/remote", "src/srm"):
+    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi", "src/remote", "src/srm", "src/ssh"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.is_file() and path.suffix in (".c", ".cpp", ".h", ".hpp"):
                 archive.add(path.relative_to(ROOT).as_posix(), text(path))
@@ -318,6 +320,10 @@ def build(compare, jobs=None):
         add_wifi_deps(stage)   # FreeBSD's rtwn headers for nbt_wifi; without them it is skipped
     except (OSError, subprocess.CalledProcessError, SystemExit) as error:
         print("FreeBSD rtwn headers not available, nbt_wifi is skipped:", error)
+    try:
+        add_ssh_deps(stage)   # Dropbear and OpenSSH's sftp-server; without them SSH and SFTP are left out
+    except (OSError, subprocess.CalledProcessError, SystemExit) as error:
+        print("Dropbear / OpenSSH not available, dropbear and sftp-server are skipped:", error)
     if compare:
         add_expected(stage, compare.resolve())
 

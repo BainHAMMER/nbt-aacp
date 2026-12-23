@@ -787,6 +787,7 @@ static void testMenu() {
     check("Bluetooth: a row's click allows wireless", menu::act(4432, 0, false, 'a') == menu::kDone && Has::f(pkg + "/bt/0123456789ab.on") && menu::json('a').find("[1,\"Phone A\"]") != string::npos);
     menu::act(4422, 0, false, 'a');   // the Android phone, for the reset below
     check("web server", menu::act(3301, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/web-server"));
+    check("SSH and SFTP", menu::act(3304, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/ssh-server") && menu::act(3304, 0, false, 'a') == menu::kWebServer && !Has::f(pkg + "/ssh-server"));
     unlink((ram + "/nbt-aa-reconnect").c_str());
     update::put(pkg + "/remote.conf", "x", 0644);
     check("reset", menu::act(731, 1, false, 'a') == menu::kWebServer && Has::f(ram + "/nbt-aa-reconnect") && menu::act(731, 1, false, 'a') == menu::kDone);

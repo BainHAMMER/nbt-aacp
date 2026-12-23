@@ -150,6 +150,13 @@ def main():
         keygen = carplay.with_name('nbt_keygen')   # makes the pairing keys ahead; without it nbt_carplay does
         if keygen.is_file():
             files += [(keygen, 'slot/nbt_keygen', SLOT + '/nbt_keygen', '700')]
+    # SSH and SFTP on the web interface's port (scripts/ssh_deps.py, docs/REMOTE.md): the two only together
+    ssh = [args.built.resolve() / 'programs' / name for name in ('dropbear', 'sftp-server')] if args.built else []
+    if ssh and all(path.is_file() for path in ssh):
+        files = list(files) + [(path, 'slot/' + path.name, SLOT + '/' + path.name, '700') for path in ssh]
+        for name in ('dropbear.LICENSE', 'sftp-server.LICENCE'):   # their licences, with them
+            if (ssh[0].with_name(name)).is_file():
+                files += [(ssh[0].with_name(name), 'slot/' + name, SLOT + '/' + name, '644')]
     # CarPlay's car icon (2026-12-03): local/carplay.oem-icon.png, the driver's own picture (local/ is not committed),
     # goes to the package when it is there; nbt_carplay takes it before the car's own logo (cp_airplay.c, oem_icon).
     # Shared by both slots, as the settings: the driver's picture, not part of a version

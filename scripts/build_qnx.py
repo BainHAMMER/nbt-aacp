@@ -190,6 +190,40 @@ class Build:
         return [self.qcc, *CXX, *args]
 
 
+def ssh(b):
+    """dropbear (the server alone, with its libtomcrypt and libtommath) and OpenSSH's sftp-server, from the sources
+    and our config.h of each (scripts/ssh_deps.py, src/ssh)."""
+    w = b.work
+    flags = ["-O2", "-w", "-D_QNX_SOURCE", "-Wc,-std=gnu99"]
+    d, objects = w / "dropbear", w / "obj-dropbear"
+    objects.mkdir(exist_ok=True)
+    inc = ["-I" + (d / folder).as_posix() for folder in ("src", "libtomcrypt/src/headers", "libtommath")]
+    jobs, names = [], []
+    for source in (d / "sources.txt").read_text(encoding="ascii").split():
+        names.append(source[:-2].replace("/", "-") + ".o")
+        jobs.append((b.cc(*flags, "-DDROPBEAR_SERVER", "-DLOCALOPTIONS_H_EXISTS",
+                          *(["-DLTC_SOURCE"] if source.startswith("libtomcrypt/") else []), *inc, "-c",
+                          (d / source).as_posix(), "-o", (objects / names[-1]).as_posix()), w))
+    b.must_all(jobs, quiet=True)
+    b.must(b.cc(*names, "-lsocket", "-o", (b.out / "dropbear").as_posix()), objects)   # short names: 400 objects
+
+    s, objects = w / "openssh", w / "obj-sftp-server"
+    objects.mkdir(exist_ok=True)
+    inc = ["-I" + (s / folder).as_posix() for folder in ("openbsd-compat/include", ".", "openbsd-compat")]
+    jobs, names, compat = [], [], []
+    for source in sorted(s.glob("*.c")) + sorted((s / "openbsd-compat").glob("*.c")):
+        group, name = (compat, "compat-") if source.parent != s else (names, "")
+        group.append(name + source.stem + ".o")
+        jobs.append((b.cc(*flags, "-DHAVE_CONFIG_H", *inc, "-c", source.as_posix(), "-o",
+                          (objects / group[-1]).as_posix()), s))
+    b.must_all(jobs, quiet=True)
+    b.must([b.ar, "rcs", "libcompat.a", *compat], objects, quiet=True)   # only what sftp-server lacks is taken
+    b.must(b.cc(*names, "libcompat.a", "-lsocket", "-o", (b.out / "sftp-server").as_posix()), objects)
+    # their licences go where the programs go (NOTICE.md)
+    shutil.copy(d / "LICENSE", b.out / "dropbear.LICENSE")
+    shutil.copy(s / "LICENCE", b.out / "sftp-server.LICENCE")
+
+
 def duration(seconds):
     minutes, seconds = divmod(int(round(seconds)), 60)
     return "%d min %02d s" % (minutes, seconds) if minutes else "%d s" % seconds
@@ -627,6 +661,12 @@ def compile_all(b, work, out, hmi_libs):
         b.say("SKIPPED: no lwIP / Monocypher / libopus / FAAD2 sources (build_all.py could not get them)")
     else:
         carplay(b, tlsinc, tlslibs)
+
+    b.section("dropbear and sftp-server (SSH and SFTP on port 8000, docs/REMOTE.md)")
+    if not (w / "dropbear/sources.txt").is_file() or not (w / "openssh/sftp-server.c").is_file():
+        b.say("SKIPPED: no Dropbear / OpenSSH sources (build_all.py could not get them)")
+    else:
+        ssh(b)
 
     built = sorted(p.name for p in out.iterdir() if p.is_file())
     b.say_times()

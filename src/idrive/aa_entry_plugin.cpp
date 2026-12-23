@@ -1422,7 +1422,7 @@ public:
         plog("  ticked now",boxTicked(slot->i)?1:0);
         e->showModels(false);
         if(b.flag==kFlagSessionLogs&&e->app)e->loggingModels();   // the Logging page's grey lines follow the tick
-        if(b.flag==kFlagWebServer)webServerSync();
+        if(b.flag==kFlagWebServer||b.flag==kFlagSshServer)webServerSync();
         return true;
     }
     // a row of a selection page's list: that option (see kChoices). The page stays: BACK is the driver's (owner
@@ -1612,7 +1612,7 @@ public:
     static bool resetYes(void* self,const bmw::Parcel&) {
         Entry* e=static_cast<Entry*>(self);
         devices::untickAll();
-        const bool web=flagSet(kFlagWebServer), dpi=resetAll();
+        const bool web=flagSet(kFlagWebServer)||flagSet(kFlagSshServer), dpi=resetAll();
         if(web)webServerSync();
         plog("settings reset to their defaults",0);
         if(dpi)e->reconnectForDpi(kDpiMin+dpiChoice().def*kDpiStep);

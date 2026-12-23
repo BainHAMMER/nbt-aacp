@@ -42,6 +42,7 @@
 #include "wal_fast.hpp"
 #include "volume.hpp"
 #include "tls.hpp"
+#include "ssh.hpp"
 #include "mic_tap.h"
 #include "web.hpp"
 #include <sys/types.h>
@@ -135,6 +136,24 @@ void addFile(const Str& path, Str* out) {
     else say("web: %s is missing", path.c_str());
 }
 
+// ---- SSH and SFTP on the same port (ssh.hpp; owner 2026-12-23) ---------------------------------------------------------
+// The two boxes of Developer Options say what the port serves when web-server.sh runs this program (--service, and the
+// program it starts with --listening): "Enable web interface on port 8000" (web-server) the pages, "Enable SSH and SFTP on
+// port 8000" (ssh-server) Dropbear. Started by hand (the emulator): the pages always, SSH with its box.
+bool g_asService = false;
+Str g_program;                    // this program's path: dropbear is next to it
+bool webOn() { return !g_asService || settings::flagSet(settings::kFlagWebServer); }
+bool sshOn() { return settings::flagSet(settings::kFlagSshServer); }
+// an SSH client's connection to Dropbear, with the user and the password as they are now; the caller closes its fd
+void sshGive(int fd, const char* peer) {
+    conf::Conf now = g_conf;
+    Str text;
+    if (readFile(g_confPath, &text)) conf::parse(text, &now);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+    const Str err = sshOn() ? ssh::give(fd, g_program, now.user, now.password) : Str("SSH and SFTP are not enabled");
+    say("ssh: %s: %s", peer, err.empty() ? "a connection, given to dropbear" : err.c_str());
+}
+
 // ---- waiting (--service) ---------------------------------------------------------------------------------------------
 // How the plugin's settings run it ("Enable web server", scripts/nbt-web-server.sh): this process only listens, in poll()
 // without an end; it opens nothing of the car and uses no CPU. When somebody connects it starts the program itself, with the
@@ -156,17 +175,38 @@ int service(int ls, char** argv, int argc) {
         struct pollfd p = { ls, POLLIN, 0 };
         if (poll(&p, 1, -1) <= 0 || g_stop) continue;
         trimLog();
-        const Str fd = num(ls);
+        // with SSH enabled the connection is looked at here, so that an SSH client does not start the program (and what
+        // it opens of the car): Dropbear gets it, or the program does, as its first connection (--first)
+        int first = -1;
+        if (sshOn() || !webOn()) {
+            struct sockaddr_in from;
+            socklen_t len = sizeof(from);
+            if ((first = accept(ls, (struct sockaddr*)&from, &len)) < 0) continue;
+            char ip[32] = "";
+            inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
+            int what = ssh::kNothingYet;
+            for (const long long t0 = nowMs(); what == ssh::kNothingYet && !g_stop;) {
+                const long long left = ssh::kSilentMs - (nowMs() - t0);
+                struct pollfd q = { first, POLLIN, 0 };
+                if (left <= 0 || poll(&q, 1, (int)left) == 0) what = ssh::kSsh;   // it waits for the server's line
+                else if ((what = ssh::look(first)) == ssh::kNothingYet) usleep(20000);
+            }
+            if (what == ssh::kSsh) sshGive(first, ip);
+            if (what != ssh::kOther || !webOn()) { close(first); continue; }
+        }
+        const Str fd = num(ls), firstFd = num(first);
         std::vector<char*> a;
         a.push_back(argv[0]);
         a.push_back((char*)"--listening");
         a.push_back((char*)fd.c_str());
+        if (first >= 0) { a.push_back((char*)"--first"); a.push_back((char*)firstFd.c_str()); }
         if (++starts >= kMostStarts) a.push_back((char*)"--stay");
         for (int i = 1; i < argc; ++i) if (strcmp(argv[i], "--service")) a.push_back(argv[i]);
         a.push_back(0);
         const long long t0 = nowMs();
         const pid_t pid = fork();
         if (pid == 0) { execv(argv[0], &a[0]); _exit(127); }
+        if (first >= 0) close(first);
         g_child = pid > 0 ? pid : 0;
         if (g_stop && pid > 0) kill(pid, SIGTERM);
         int status = 0;
@@ -2107,6 +2147,10 @@ bool tlsFailed(Conn* c) {         // its handshake failed: said once
 // the first byte decides: TLS (0x16) or http; false: the connection is over
 bool sniff(Conn* c) {
     if (c->sniffed) return true;
+    const int what = ssh::look(c->fd);   // SSH on the same port: Dropbear's (ssh.hpp)
+    if (what == ssh::kNothingYet) return true;
+    if (what == ssh::kSsh) { sshGive(c->fd, c->peer.c_str()); return false; }
+    if (what == ssh::kOther && !webOn()) return false;
     unsigned char first;
     const ssize_t k = recv(c->fd, &first, 1, MSG_PEEK);
     if (k <= 0) return k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
@@ -2142,11 +2186,13 @@ bool flushOut(Conn* c) {   // false: the connection is over
         if (++pieces > 16) return true;                        // the others too
     }
 }
-void acceptOne(int ls) {
+// ls: the listening socket, a connection is accepted; or first: a connection service() accepted (--first)
+void acceptOne(int ls, int first = -1) {
     struct sockaddr_in from;
     socklen_t n = sizeof(from);
-    const int fd = accept(ls, (struct sockaddr*)&from, &n);
-    if (fd < 0) return;
+    memset(&from, 0, sizeof(from));
+    const int fd = first >= 0 ? first : accept(ls, (struct sockaddr*)&from, &n);
+    if (fd < 0 || (first >= 0 && getpeername(fd, (struct sockaddr*)&from, &n) != 0)) return;
     int one = 1;
     char ip[32] = "";
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -2283,11 +2329,11 @@ int main(int argc, char** argv) {
     void (*const hup)(int) = signal(SIGHUP, onSignal);
     if (hup == SIG_IGN) signal(SIGHUP, SIG_IGN);   // nohup: it goes on when the terminal closes
     if (argc == 2 && !strcmp(argv[1], "--shell")) return term::shell();   // from term.hpp
-    const Str exe = g_exe = argv[0];
+    const Str exe = g_exe = g_program = argv[0];
     g_root = (exe.rfind('/') == Str::npos ? Str(".") : exe.substr(0, exe.rfind('/'))) + "/nbt-remote";
     Str port, text, err;
     bool fast = false, gpu = true, waits = false, stay = false;
-    int given = -1;
+    int given = -1, first = -1;
     for (int i = 1; i < argc; ++i) {
         const Str a = argv[i];
         if (a == "--conf" && i + 1 < argc) g_confPath = argv[++i];
@@ -2297,6 +2343,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-gpu") gpu = false;
         else if (a == "--service") waits = true;
         else if (a == "--listening" && i + 1 < argc) given = atoi(argv[++i]);   // from service()
+        else if (a == "--first" && i + 1 < argc) first = atoi(argv[++i]);       // from service(): a connection it accepted
         else if (a == "--stay") stay = true;
         else if (a == "--cert" && i + 1 < argc) g_certPath = argv[++i];
         else if (a == "--make-cert" && i + 1 < argc) {   // web-server.sh, when the server is enabled
@@ -2318,6 +2365,7 @@ int main(int argc, char** argv) {
         const Str why = access(g_certPath.c_str(), R_OK) == 0 ? g_tls.load(g_certPath) : Str("no certificate");
         say("web: https %s", why.empty() ? "too" : ("not: " + why).c_str());
     }
+    g_asService = waits || given >= 0;
     if (waits) { say("service: waits on %s:%u", g_conf.bind.c_str(), g_conf.port); return service(ls, argv, argc); }
     unpack(exe);
     if (access((g_root + "/wwwroot/default.html").c_str(), R_OK) != 0) { say("web: no pages in %s/wwwroot", g_root.c_str()); return 1; }
@@ -2342,9 +2390,11 @@ int main(int argc, char** argv) {
     const bool terminal = fstat(0, &in) == 0 && (S_ISFIFO(in.st_mode) || S_ISSOCK(in.st_mode)) && !(hup == SIG_IGN);
     long long alone = nowMs();      // since when nobody is connected
     bool bus = false;
+    if (first >= 0) acceptOne(ls, first);
     while (!g_stop) {
         long long wait = housekeeping();
         const size_t had = g_conns.size();
+        for (size_t i = 0; i < had; ++i) if (!g_conns[i]->sniffed && (wait < 0 || wait > 250)) wait = 250;   // ssh.hpp: one that says nothing
         trimLog();
         if (g_listened && (wait < 0 || wait > kSoundMs)) wait = kSoundMs;
         if (had || updateRuns()) alone = nowMs();
@@ -2413,6 +2463,10 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < had; ++i) if (g_conns[i]->job && jobAnswer(g_conns[i])) received(g_conns[i]);
         for (size_t i = 0; i < had; ++i) {
             Conn* c = g_conns[i];
+            if (!c->sniffed && !over[i] && nowMs() - c->last > ssh::kSilentMs && sshOn()) {   // an SSH client that waits for the server's line
+                sshGive(c->fd, c->peer.c_str());
+                over[i] = true;
+            }
             if (nowMs() - c->last > kIdleMs && !c->waits && !c->job) {
                 if (!c->ws) over[i] = true;
                 else if (c->out.empty()) c->out += web::wsFrame(web::kWsPing, "");   // a page that is gone: the send fails
