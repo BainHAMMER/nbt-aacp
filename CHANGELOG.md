@@ -79,6 +79,9 @@ switched on.
 - MENU pressed just as the picture comes back is no longer lost, with an empty page left on the screen: emulator.
 - After reversing, the picture waits for BMW's camera stream to close; before it, it could restart the head unit: host.
 - CarPlay / Android Auto that connected while the parking display was open comes up when that closes: host.
+- MEDIA, TEL and NAV under "Forward buttons" go straight to CarPlay / Android Auto: iDrive no longer gets the key, so its
+  own page does not show first (0.26 to 1.85 s before, car 2026-12-22). On software where the place is not known they are
+  undone with BACK as before: emulator.
 - MENU right after a redirected MEDIA / NAV / TEL key is no longer taken back: host.
 - The music stays paused while the car's own voice dialog is open (short press of the steering wheel's voice button): host.
 - CarPlay: a call in an app (WhatsApp, FaceTime) keeps the car's telephone sound to its end: host.

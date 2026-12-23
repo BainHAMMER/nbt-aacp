@@ -1659,13 +1659,17 @@ const char* const kTelToCp = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/tel-to-carpl
 //   - CarPlay: TEL the Phone app (/fs/ram3/nbt-cp-ui, cp_tel.c), NAV and MEDIA by the same keys, which nbt_carplay
 //     turns into requestUI maps: / music: (cp_input.c; carplay.nav-url / carplay.media-url replace them).
 // iDrive gets its own copy of the key and jumps to its own screen (emulator 2026-12-06: 0.06 .. 0.21 s for all three;
-// NAV in the car ~1.3 s, 2026-11-18). That jump is undone with BACK, so it does not stay in iDrive's history:
+// NAV in the car ~1.3 s, 2026-11-18), unless the plugin keeps the key from it (kKeysHeld). That jump is undone with
+// BACK, so it does not stay in iDrive's history:
 //   - our page on screen: the plugin sends BACK as soon as our page loses the focus (kRedirect, at most 3 s old);
 //   - our page not on screen: redirectIfNeeded (main thread) waits up to 0.4 s for iDrive's screen to change (its
 //     HMIControl GraphicalContext, see g_scr), then BACK (back to where the driver was) and the show request; no change
 //     by then (a slow jump, or no screen information): the show request at once, and a later jump is the first case.
 // Replaces the 1.2 s wait (TEL with our page hidden) and the 4 s re-take of the focus (NAV). Not car-tested.
 const char* const kRedirect = "/fs/ram3/nbt-aa-redirect";   // "<key> front|hidden": for the plugin
+// the plugin's: it keeps a forwarded key from iDrive (aa_entry_plugin.cpp, keysEvent), so there is no jump
+const char* const kKeysHeld = "/fs/ram3/nbt-aa-keys-held";
+const char* const kTelIdrive = "/fs/ram3/nbt-aa-tel-idrive";   // for the plugin: a telephone in iDrive, TEL is iDrive's
 struct RedirectState { bool active; const char* key; long long t0, backAt; unsigned changes0, s0; bool backSent; };
 RedirectState g_rd = {false, "", 0, 0, 0, 0, false};   // under g_scrMx
 pthread_mutex_t g_scrMx = PTHREAD_MUTEX_INITIALIZER;
@@ -1735,6 +1739,12 @@ bool redirectKey(const char* key, unsigned aaKey) {
         wheelKeyLine(aaKey, 0, "REDIRECT");
     }
     if (FILE* f = fopen(kRedirect, "w")) { fprintf(f, "%s %s\n", key, hidden ? "hidden" : "front"); fclose(f); }
+    if (access(kKeysHeld, F_OK) == 0) {   // iDrive does not get the key: no jump to wait for
+        if (hidden) if (FILE* f = fopen("/fs/ram3/nbt-aa-show", "w")) { fputs("redirect", f); fclose(f); }
+        printf("[Redirect] %s: %s's own app, %s\n", key, cp ? "CarPlay" : "Android Auto",
+               hidden ? "to the front (show request)" : "our page on screen");
+        return true;
+    }
     pthread_mutex_lock(&g_scrMx);
     if (hidden) {
         g_rd.active = true; g_rd.key = key; g_rd.t0 = nowMs(); g_rd.backSent = false;
@@ -2433,6 +2443,10 @@ void onTelephone(const nbt::most::View& m, void*) {
     const int prevLive = g_telLive[m.inst];
     g_telConn[m.inst] = val;
     g_telLive[m.inst] = val;
+    if (val != prevLive) {
+        if (!idriveTelephoneConnected()) unlink(kTelIdrive);
+        else if (FILE* f = fopen(kTelIdrive, "w")) fclose(f);
+    }
     if (prevConn == -1 || val != prevLive)
         printf("[Tel] 50/%02X PhoneConnectionStatus: %s %02x\n", m.inst, m.op == 0xC ? "status" : "error",
                m.len >= 1 ? m.data[0] : 0);

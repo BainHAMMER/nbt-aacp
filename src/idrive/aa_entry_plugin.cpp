@@ -553,7 +553,10 @@ static StartMenu g_startMenu;
 // user 2026-12-06). "back" opens the page also without a session: it then shows its status (connect a phone); every
 // other request (start at boot, calls, NAV, the parking return) is still ignored without a session.
 const char* const kShowRequest="/fs/ram3/nbt-aa-show";
+const char* const kKeysHeld="/fs/ram3/nbt-aa-keys-held";    // for nbt_knob: iDrive does not get a forwarded key (keysEvent)
+const char* const kTelIdrive="/fs/ram3/nbt-aa-tel-idrive";  // nbt_knob: a telephone is connected in iDrive, TEL is iDrive's
 const char* const kRedirect="/fs/ram3/nbt-aa-redirect";   // nbt_knob: a redirected key, "<key> front|hidden" (redirectJump)
+static long long g_keyHeldMs=0;                           // when keysEvent last kept one from iDrive: no jump of its own then
 // Early start (2026-11-17): car log of 2026-11-17 - nothing post()ed ran before the page was first opened (the HMI calls
 // PluginApp::start() only then), so the show request did nothing at boot. create() now calls start() itself (a later
 // start() from the HMI finds state 1 and just returns true; init()/onInit still come from the HMI as before).
@@ -1750,7 +1753,7 @@ public:
         const long age=(long)time(0)-(long)st.st_mtime;
         // kLeave: the driver's own MENU ... meanwhile, not iDrive's jump (car 2026-12-22, 347.6: MENU 2.6 s after a
         // redirected MEDIA, which made no jump, was taken back)
-        if(age<0||age>3||access(kLeave,F_OK)==0){unlink(kRedirect);return false;}
+        if(age<0||age>3||access(kLeave,F_OK)==0||now_ms()-g_keyHeldMs<4000){unlink(kRedirect);return false;}
         unlink(kRedirect);
         const int fd=open("/fs/ram3/nbt-aa-hmi-key",O_WRONLY|O_CREAT|O_TRUNC,0644);
         if(fd>=0){if(write(fd,"02\n",3)!=3){}close(fd);}
@@ -1887,6 +1890,7 @@ void callScreenStep(Entry* e,long long now,bool running) {
 static void oeDeferredTick();
 static void oeSyncRowLabel(int kind);
 static void oeProcessLeaveBack(Entry* e);
+static void keysPoll(bool running);
 
 void TargetPoll::run() {
     if(!app||!e||e->stopping){active=false;return;}
@@ -1894,6 +1898,7 @@ void TargetPoll::run() {
     oeProcessLeaveBack(e);
     bool running=false;
     readStatus(&running);
+    keysPoll(running);
     e->holdLines(running);
     if(e->behindOffMs&&now_ms()>=e->behindOffMs)e->behind(false);   // the driver's own way out (Checker), or our page has the focus again
     oeSyncRowLabel(g_phoneKind);
@@ -3480,6 +3485,81 @@ static void lumHookSave(void* self,int a,unsigned key){
     ((void(*)(void*,int,unsigned))g_lumOrigSave)(self,a,key);
     *vp=(unsigned int)(unsigned long)&g_lumVtNew[2];
 }
+// --- forwarded keys (owner 2026-12-23: iDrive's own page flashed for 0.26 .. 1.85 s) -----------------------------------
+// While MEDIA, TEL or NAV is ticked under "Forward buttons", keysEvent stands in iDrive's event dispatcher where
+// CHmiHomeApplication::controllerEvent was: a key that is forwarded now ends here, everything else goes on to it.
+// iDrive then opens no page of its own (kKeysHeld). If one opens all the same, without a tick or on software where
+// lumprobe does not know the code: redirectJump, as before.
+static lumprobe::KeysInfo g_keys;
+static int g_keysSlot=-1;            // enable(bool) in g_lumVtNew
+static unsigned long g_keysEnable=0,g_keysApp=0;
+static void* g_keysUnit=0;           // the dispatcher of iDrive's own thread (ours have none)
+static bool g_keysOurs=false,g_keysRunning=false;
+static pthread_mutex_t g_keysMu=PTHREAD_MUTEX_INITIALIZER;
+// aligned: the dispatcher takes an odd address for a virtual function's number
+static void keysEvent(void* self,const unsigned char* event) __attribute__((aligned(16)));
+static void keysEvent(void* self,const unsigned char* event){
+    static unsigned held=0;          // its release and its long press end here too
+    const unsigned key=*(const unsigned*)(event+0x10);
+    if(event[0x14]&&!event[0x1c]){
+        const int row=key==4?0:key==6?1:key==7?2:-1;   // iDrive's MEDIA, TEL, NAV; the rows of kForwards
+        held=row>=0&&g_keysRunning&&forwardTicked(row)&&(row!=1||access(kTelIdrive,F_OK)!=0)?key:0;
+        if(held){g_keyHeldMs=now_ms();plog("forwarded key kept from iDrive: Forward buttons' row",row);}
+    }
+    if(key!=held)((void(*)(void*,const unsigned char*))(unsigned long)g_keys.handler)(self,event);
+}
+// under g_keysMu. The dispatcher locks its list and calls from a copy of it; ours in before BMW's goes, so that the
+// event type never has no handler
+static void keysSwap(bool ours){
+    if(!g_keysUnit||ours==g_keysOurs||!*((const unsigned char*)g_lumObj+g_keys.flag))return;
+    const unsigned long bmwFn=g_keys.handler,ourFn=(unsigned long)&keysEvent;
+    typedef void (*Change)(void*,unsigned long,unsigned long,int,unsigned,unsigned);
+    const unsigned type=*(const unsigned short*)(unsigned long)g_keys.type;
+    ((Change)(*(unsigned int**)g_keysUnit)[9])(g_keysUnit,g_lumObj,ours?ourFn:bmwFn,0,type,0xffff);
+    ((Change)(*(unsigned int**)g_keysUnit)[10])(g_keysUnit,g_lumObj,ours?bmwFn:ourFn,0,type,0xffff);
+    g_keysOurs=ours;
+    if(ours)touch(kKeysHeld);else unlink(kKeysHeld);
+    plog(ours?"forwarded keys: iDrive no longer gets them":"forwarded keys: all back to iDrive",0);
+}
+static void keysEnableHook(void* self,int on){   // iDrive adds or removes its own handler: that one, then
+    pthread_mutex_lock(&g_keysMu);
+    keysSwap(false);
+    g_keysUnit=((void*(*)())(unsigned long)g_keys.unit)();
+    ((void(*)(void*,int))g_keysEnable)(self,on);
+    pthread_mutex_unlock(&g_keysMu);
+}
+// iDrive's thread too, at every page change: it may have added its handler before we came
+static void* keysAppHook(void* self){
+    if(!g_keysUnit)g_keysUnit=((void*(*)())(unsigned long)g_keys.unit)();
+    return ((void*(*)(void*))g_keysApp)(self);
+}
+static void keysPoll(bool running){   // every 250 ms; the ticks every 2 s
+    static long long next=0;
+    g_keysRunning=running;
+    if(g_keysSlot<0||now_ms()<next)return;
+    next=now_ms()+2000;
+    pthread_mutex_lock(&g_keysMu);
+    keysSwap(forwardTicked(0)||forwardTicked(1)||forwardTicked(2));
+    pthread_mutex_unlock(&g_keysMu);
+}
+// g_lumVtNew: n slots, before it goes into the object
+static void keysFind(const OeMap* maps,int nmaps,int n){
+    for(int s=0;s<n;++s){
+        const unsigned long f=g_lumVtNew[2+s];
+        if(!oeInMaps(maps,nmaps,f+lumprobe::kKeysCode-1,1)||!lumprobe::decodeKeys((const unsigned char*)f,(unsigned int)f,&g_keys))continue;
+        if(!oeInMaps(maps,nmaps,g_keys.handler,1)||!oeInMaps(maps,nmaps,g_keys.handler+lumprobe::kHandlerCode-1,1)||
+           !oeInMaps(maps,nmaps,g_keys.unit,1)||!oeInMaps(maps,nmaps,g_keys.type,0)||
+           !lumprobe::keysHandler((const unsigned char*)(unsigned long)g_keys.handler))break;
+        g_keysSlot=s;
+        g_keysEnable=f;
+        g_lumVtNew[2+s]=(unsigned long)&keysEnableHook;
+        g_keysApp=g_lumVtNew[2+g_lumAppSlot];
+        g_lumVtNew[2+g_lumAppSlot]=(unsigned long)&keysAppHook;
+        break;
+    }
+    plog(g_keysSlot<0?"forwarded keys: not this software, undone with BACK":"forwarded keys: iDrive's handler found, slot",g_keysSlot);
+}
+
 // under g_oeMu and the SIGSEGV guard
 static void lumHookLocked(const OeMap* maps,int nmaps){
     if(g_lumDone)return;
@@ -3565,6 +3645,7 @@ static void lumHookLocked(const OeMap* maps,int nmaps){
         if(hits>1||n<=g_lumSaveSlot||g_lumAppSlot<0||n<=g_lumAppSlot)g_lumDone=true;   // ambiguous: leave iDrive alone
         return;
     }
+    keysFind(maps,nmaps,n);
     memcpy(g_lumVtForce,g_lumVtNew,sizeof g_lumVtNew);
     for(int i=0;i<64;++i)g_lumFakeAppVt[i]=(unsigned long)&lumFakeZero;
     g_lumFakeAppVt[g_lumAppTypeSlot]=(unsigned long)&lumFakeNonStorableAt;
@@ -4142,6 +4223,7 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
     touch(kHidden);   // nothing is shown before the page is opened
     unlink(kBehind);
     unlink(kShowRequest);                       // a request left from before this HMI start
+    unlink(kKeysHeld);
     plog("app start at create",app->start()?1:0);
     g_lastScreenClear.app=app;
     if(access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/lum-home",F_OK)==0){   // iDrive stored home at switch-off (lumHookSave)
@@ -4178,6 +4260,10 @@ void destroy(bmw::IPluginApp* p) {
     plog("destroy()",0);
     g_stopping=1;
     entry.stopping=true;
+    pthread_mutex_lock(&g_keysMu);
+    keysSwap(false);
+    g_keysSlot=-1;
+    pthread_mutex_unlock(&g_keysMu);
     oeRestoreVtables();
     touch(kHidden);
     touch(kHmiDown);
