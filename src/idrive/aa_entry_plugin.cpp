@@ -218,6 +218,8 @@ unsigned holdText(unsigned text) {
 // ("running=a", aa_loader.c). boot.sh, nbt_reset and the other programs of this version are in that slot's folder; the
 // settings stay in kPkgDir, shared by both slots. Not loaded from a slot (no such line): kPkgDir, as before.
 const char* const kSlotInfo="/fs/ram3/nbt-aa-slot-info";
+// kSlotSrm (settings.hpp): when it is there the slot checks were already done in the SRM part, so the loader's
+// slot-info is not needed.
 // Start-up after CarPlay / Android Auto was on screen at switch-off (local, user 2026-12-17, F31 NBT_B13185A): iDrive
 // reopens its last screen at start; ours does not exist yet then, so iDrive fell back to our application's menu
 // (Settings, Brightness focused). With the radio on screen at switch-off: no problem. This package file says our page
@@ -229,13 +231,25 @@ const unsigned kStartMenuDelayMs=10000;   // after create (car: create at ~12 s 
 const char* const kSlotProven="proven";
 char g_slot=0;
 char g_slotDir[128];
+bool g_viaSrm=false;
 void slotFind() {
     g_slot=0;
+    g_viaSrm=false;
     char b[64]={0};
-    const int fd=open(kSlotInfo,O_RDONLY);
-    if(fd>=0){if(read(fd,b,sizeof(b)-1)<0)b[0]=0;close(fd);}
-    const char* r=strstr(b,"running=");
-    if(r&&(r[8]=='a'||r[8]=='b'))g_slot=r[8];
+    int fd=open(kSlotSrm,O_RDONLY);
+    if(fd>=0){
+        if(read(fd,b,sizeof(b)-1)<0)b[0]=0;
+        close(fd);
+        const char* s=strstr(b,"slot=");
+        if(s&&(s[5]=='a'||s[5]=='b')){g_slot=s[5];g_viaSrm=true;}
+    }
+    if(!g_slot){
+        b[0]=0;
+        fd=open(kSlotInfo,O_RDONLY);
+        if(fd>=0){if(read(fd,b,sizeof(b)-1)<0)b[0]=0;close(fd);}
+        const char* r=strstr(b,"running=");
+        if(r&&(r[8]=='a'||r[8]=='b'))g_slot=r[8];
+    }
     if(g_slot)snprintf(g_slotDir,sizeof(g_slotDir),"%sslot-%c/",kPkgDir,g_slot);
     else snprintf(g_slotDir,sizeof(g_slotDir),"%s",kPkgDir);
 }
@@ -271,6 +285,7 @@ void webServerSync() { if(!runSlotProgram("web-server.sh","","/dev/null","/dev/n
 // slot not in use (its text model, greyed out when that slot is empty), page 53's question and its No
 const unsigned kAboutState=52, kSlotAskState=53;
 const unsigned kSlotNo=1055;
+const unsigned kUninstallState=45, kUninstallNo=4474;
 // --- "Logging" (Developer Options, page 56, user 2026-12-07) --------------------------------------------------------------------
 // [ ] Enable persistent logging * (session-logs in the package, off by default; boot.sh reads it at the next start of
 // the service: the session programs' logs go to the package's logs folder instead of RAM, native_service keeps that
@@ -294,6 +309,7 @@ const char* const kDrLive="/fs/ram3/nbt-aa-location-status";   // nbt_carplay, e
 enum { kTxtUseSlotA=150, kTxtUseSlotB=151, kTxtAskSlotA=152, kTxtAskSlotB=153 };   // make_aa_entry_resources.py
 char g_aboutSlot=0;     // the slot About's button offers: set at About's focus
 char g_pendingSlot=0;   // "Reboot and use slot B / A": set by page 53's focus, cleared by page 33's (plain Reboot)
+bool g_pendingUninstall=false;   // "Uninstall": set by page 45's focus, consumed by page 34's reboot focus
 // text ids in NbtAndroidAuto_ALL_Texts.zip (make_aa_entry_resources.py)
 enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplug=6, kTxtUnsupported=7,
        kTxtServiceDown=8, kTxtSeveral=9, kTxt169=11, kTxtWide=12, kTxt169On=16, kTxtWideOn=17,
@@ -1626,6 +1642,14 @@ public:
         e->backAbout.go(300);
         return true;
     }
+    // "Uninstall" (page 45): No = back to System (program 42)
+    static bool uninstallNo(void* self,const bmw::Parcel&) {
+        Entry* e=static_cast<Entry*>(self);
+        plog("uninstall: no",0);
+        g_pendingUninstall=false;
+        e->backAdvanced.go(300);
+        return true;
+    }
     long long showUntilMs;   // a show request was handled: until then, a lost focus is taken back once (Checker)
     // A show request's event is checked ~1.1 s later (TargetPoll) and, not taken, sent once more instead of hiding after
     // the Verifier's 5 s; the retry itself gets no retry (car 2026-11-18: retrying the retry sent an event every 1.26 s).
@@ -2119,7 +2143,7 @@ void BackTo::run() {
 // nbt_reset's output: /fs/ram3/nbt-reboot.log.
 const unsigned kSysAskState=33, kSysGoState=34, kSysModel=85;
 enum { kTxtSysRestarting=24, kTxtSysTooEarly=25, kTxtSysRunning=26, kTxtSysOpenAgain=27, kTxtSysNoGateway=28,
-       kTxtSysRefused=29, kTxtSysNoAnswer=30 };
+       kTxtSysRefused=29, kTxtSysNoAnswer=30, kTxtSysUninstallFailed=302 };
 const char* const kSysRc="/fs/ram3/nbt-reboot.rc";
 const char* const kSysLog="/fs/ram3/nbt-reboot.log";
 const long kSysBootGuard=30, kSysAskWindow=120, kSysRepeatGuard=30;
@@ -2158,6 +2182,24 @@ void keysStart() {
     plog("pairing keys missing: nbt_keygen started",runSlotProgram("nbt_keygen","","/fs/ram3/nbt-keygen.log","/dev/null")?1:0);
 }
 bool sysRunReset() { return runSlotProgram("nbt_reset","",kSysLog,kSysRc); }
+// Queue an uninstall for the boot service (src/srm/aa_service.h); written before nbt_reset, so the next start
+// removes the plugin, SRM support and this request before the plugin is loaded.
+bool queueUninstallRequest() {
+    const char* const dir="/var/opt/hmi/data/rw/NbtAndroidAutoUpdate";
+    const char* const path="/var/opt/hmi/data/rw/NbtAndroidAutoUpdate/request";
+    char tmp[160];
+    (void)mkdir("/var/opt/hmi/data/rw",0755);
+    (void)mkdir(dir,0755);
+    snprintf(tmp,sizeof(tmp),"%s.tmp",path);
+    const int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd<0)return false;
+    const bool written=write(fd,"uninstall\n",10)==10;
+    const bool synced=written&&fsync(fd)==0;
+    close(fd);
+    if(synced&&rename(tmp,path)==0)return true;
+    unlink(tmp);
+    return false;
+}
 
 // HMI thread: waits for nbt_reset's exit code and shows the result on page 34
 class SysPoll : public bmw::Runnable {
@@ -2188,12 +2230,17 @@ SysPoll g_sysPoll;
 int g_sysHandlerObject=0;   // a null delegate object makes the HMI skip the handler (car 2026-11-12)
 bool sysAskFocus(void*,const bmw::Parcel& p) {
     bool focused=false;p.readBool(focused);
-    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;plog("system restart page focus",1);}
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;g_pendingUninstall=false;plog("system restart page focus",1);}
     return true;
 }
 bool slotAskFocus(void*,const bmw::Parcel& p) {
     bool focused=false;p.readBool(focused);
-    if(focused){g_sysAsk=mono_s();g_pendingSlot=g_aboutSlot;plog("reboot and use a slot: page focus, slot",g_aboutSlot);}
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=g_aboutSlot;g_pendingUninstall=false;plog("reboot and use a slot: page focus, slot",g_aboutSlot);}
+    return true;
+}
+bool uninstallAskFocus(void*,const bmw::Parcel& p) {
+    bool focused=false;p.readBool(focused);
+    if(focused){g_sysAsk=mono_s();g_pendingSlot=0;g_pendingUninstall=true;plog("uninstall page focus",1);}
     return true;
 }
 bool sysGoFocus(void*,const bmw::Parcel& p) {
@@ -2204,6 +2251,16 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
     if(t-g_sysAsk>kSysAskWindow){plog("system restart ignored: page 33 not opened just before",0);sysShow(kTxtSysOpenAgain);return true;}
     if(t-g_sysLastRun<kSysRepeatGuard){plog("system restart ignored: already started",0);sysShow(kTxtSysRunning);return true;}
     g_sysLastRun=t;
+    if(g_pendingUninstall){
+        g_pendingUninstall=false;
+        if(!queueUninstallRequest()){
+            plog("uninstall: could not queue the request",0);
+            sysShow(kTxtSysUninstallFailed);
+            g_sysLastRun=-100000;
+            return true;
+        }
+        plog("uninstall queued for the next start",0);
+    }
     if(g_pendingSlot){   // "Reboot and use slot B / A": from this reboot on (2026-12-06)
         slotChoose(g_pendingSlot);
         plog("reboot: slot chosen, its mark cleared",g_pendingSlot);
@@ -2219,6 +2276,9 @@ bool sysGoFocus(void*,const bmw::Parcel& p) {
 
 Entry entry;
 bool created=false;
+static pthread_mutex_t g_createMu=PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_creating=0;
+static volatile int g_srmAttaching=0;
 
 // --- Online Entertainment (OE) service takeover -----------------------------------------------------------------------
 // Takes over BMW's Online Entertainment row in Multimedia (command id 4; audio sources f3 / OE_1 and f6 / OE_2) so it
@@ -3876,8 +3936,15 @@ void rulesLink() {
     rulespatch::bufFree(out);
 }
 
-bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c) {
-    if(created)return 0;
+static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c,bool fromSrm) {
+    pthread_mutex_lock(&g_createMu);
+    if(created||g_creating||(!fromSrm&&g_srmAttaching)){
+        pthread_mutex_unlock(&g_createMu);
+        return 0;
+    }
+    g_creating=1;
+    if(fromSrm)g_srmAttaching=0;
+    pthread_mutex_unlock(&g_createMu);
     rulesLink();   // first: before iDrive reads its rules
     g_stopping=0;
     g_startTime=time(0);
@@ -3961,6 +4028,8 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kAboutState,kFocus,onAbout);
     bmw::ActionDelegate onSlotNo={&entry,&Entry::slotNo};
     app->addHandler(kSlotNo,onSlotNo);
+    bmw::ActionDelegate onUninstallNo={&entry,&Entry::uninstallNo};
+    app->addHandler(kUninstallNo,onUninstallNo);
     bmw::ActionDelegate onLogging={&entry,&Entry::loggingFocus};
     app->addHandler(kLogState,kFocus,onLogging);
     bmw::ActionDelegate onDr={&entry,&Entry::drFocus},onDrYes={&entry,&Entry::drYes},onDrNo={&entry,&Entry::drNo};
@@ -3980,6 +4049,8 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
     app->addHandler(kSysGoState,kFocus,onSysGo);
     bmw::ActionDelegate onSlotAsk={&g_sysHandlerObject,&slotAskFocus};
     app->addHandler(kSlotAskState,kFocus,onSlotAsk);
+    bmw::ActionDelegate onUninstallAsk={&g_sysHandlerObject,&uninstallAskFocus};
+    app->addHandler(kUninstallState,kFocus,onUninstallAsk);
     created=true;
     touch(kHidden);   // nothing is shown before the page is opened
     unlink(kShowRequest);                       // a request left from before this HMI start
@@ -4004,12 +4075,15 @@ bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& 
         pthread_attr_t at; pthread_t th;
         pthread_attr_init(&at); pthread_attr_setdetachstate(&at,PTHREAD_CREATE_DETACHED);
         if(!serviceStarted)pthread_create(&th,&at,autostartThread,0);
-        plog("loaded from slot",g_slot);
+        plog(g_viaSrm?"loaded from slot via SRM (slot checks skipped)":"loaded from slot",g_slot);
         if(g_slot&&!g_slotProven)pthread_create(&th,&at,provenThread,0);
         else if(g_slot)plog("slot proven before, no mark",0);
         pthread_attr_destroy(&at);
     }
     return reinterpret_cast<bmw::IPluginApp*>(app);
+}
+bmw::IPluginApp* create(bmw::IDispatcher& d,const char* name,const bmw::Bundle& p,const bmw::Bundle& c) {
+    return createImpl(d,name,p,c,false);
 }
 void destroy(bmw::IPluginApp* p) {
     if(!created)return;
@@ -4029,7 +4103,11 @@ void destroy(bmw::IPluginApp* p) {
     app->stop();
     delete app;
     entry.app=0;
+    pthread_mutex_lock(&g_createMu);
     created=false;
+    g_creating=0;
+    g_srmAttaching=0;
+    pthread_mutex_unlock(&g_createMu);
 }
 }
 struct PluginAppInfo {
@@ -4039,3 +4117,4 @@ struct PluginAppInfo {
 };
 typedef char InfoSize[(sizeof(PluginAppInfo)==20)?1:-1];
 extern "C" { PluginAppInfo pluginAppInfo={1,0,"NbtAndroidAuto","NBT-Project",create,destroy}; }
+#include "srm_direct.hpp"

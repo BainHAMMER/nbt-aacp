@@ -27,6 +27,9 @@ static inline void ramFile(const char* path,bool there) {
 const char* const kPkgDir="/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kSlotMain="libNbtAndroidAutoMain.so";
 const char* const kSlotMark="unproven";
+// Written by the SRM guard (aa_guard.c) with the slot it chose and started the hook for ("slot=a"); there while the
+// plugin runs through it.
+const char* const kSlotSrm="/fs/ram3/nbt-aa-srm";
 static inline bool slotHas(char slot,const char* name) {
     char p[160];snprintf(p,sizeof(p),"%s%sslot-%c/%s",g_top,kPkgDir,slot,name);
     return access(p,F_OK)==0;
@@ -369,11 +372,14 @@ static inline bool resetAll() {
     pkgPath(kDpi.file,path,sizeof(path));unlink(path);
     return before!=dpi.def;
 }
-// About's line of slot 'a' / 'b'; running: the slot in use or 0
+// About's line of slot 'a' / 'b'; running: the slot in use or 0. "(in use, srm)": loaded through the SRM part
+// (user 2026-12-22)
 static inline void slotLine(char s,char running,char* line,size_t size) {
     char v[64];slotVersion(s,v,sizeof(v));
+    bool srm=false;
+    if(s==running){const int fd=openRam(kSlotSrm);if(fd>=0){srm=true;close(fd);}}
     if(!slotHas(s,kSlotMain))snprintf(line,size,"Slot %c: empty",s-'a'+'A');
-    else snprintf(line,size,"Slot %c: %s%s",s-'a'+'A',v[0]?v:"no version file",s==running?" (in use)":slotHas(s,kSlotMark)?" (broken)":"");
+    else snprintf(line,size,"Slot %c: %s%s",s-'a'+'A',v[0]?v:"no version file",s==running?srm?" (in use, srm)":" (in use)":slotHas(s,kSlotMark)?" (broken)":"");
 }
 static inline char slotOther(char running) { return running=='a'?'b':running=='b'?'a':slotSelected(); }   // About's button offers it
 // Logging's grey lines; false: they are hidden

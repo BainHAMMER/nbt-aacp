@@ -979,11 +979,12 @@ struct Upload {                  // a file on its way in: straight to the disk
     Str to, tmp, error;           // error: the rest is read all the same, then said so: closed before that, the browser would not see why
     int refused;                  // the same for 401 and 403: it sends a file without the login first, and again after the 401
     bool update, program, look;   // program: make it executable; look: when it begins like one
+    bool srm;                     // an update: install the global SRM support too
     Str start;                    // its first bytes
     char slot;                    // an update: into this one, 0: the one that does not run
     int fd;
     long long left;
-    Upload() : refused(0), update(false), program(false), look(false), slot(0), fd(-1), left(0) {}
+    Upload() : refused(0), update(false), program(false), look(false), srm(false), slot(0), fd(-1), left(0) {}
     ~Upload() { if (fd >= 0) { close(fd); unlink(tmp.c_str()); } }
 };
 struct Conn {
@@ -1256,18 +1257,21 @@ void* updateThread(void* wanted) {
     update::Package* const p = new update::Package();
     log.line("Checking the file");
     char slot = 0;
+    const size_t flags = (size_t)wanted;
+    const char wantedSlot = (char)(flags & 0xff);
+    const bool srm = (flags & 0x100) != 0;
     Str err = update::readPackage(UPDATE_FILE, p);
     unlink(UPDATE_FILE);
     if (err.empty()) {
         const char* const root = getenv("NBT_UPDATE_ROOT");   // the tests
-        err = update::install(*p, root ? root : "", root ? Str(root) + SLOT_INFO : Str(SLOT_INFO), (char)(size_t)wanted, &log, &slot);
+        err = update::install(*p, root ? root : "", root ? Str(root) + SLOT_INFO : Str(SLOT_INFO), wantedSlot, srm, &log, &slot);
     }
     const Str version = p->version;
     delete p;
     say("update: %s", err.empty() ? "installed, from the next start of the head unit on" : err.c_str());
     pthread_mutex_lock(&g_updateMx);
     g_update.state = err.empty() ? Update::kDone : Update::kFailed;
-    g_update.message = err.empty() ? version + " (slot " + (char)(slot - 'a' + 'A') + ")" : err;
+    g_update.message = err.empty() ? version + (slot ? Str(" (slot ") + (char)(slot - 'a' + 'A') + ")" : Str(" (slot not in use)")) : err;
     g_update.changed = true;
     pthread_mutex_unlock(&g_updateMx);
     if (write(g_wake[1], "u", 1) != 1) {}
@@ -1405,7 +1409,7 @@ void uploadEnd(Conn* c) {
         g_update.state = Update::kRuns;
         pthread_mutex_unlock(&g_updateMx);
         pthread_t t;
-        if (pthread_create(&t, NULL, updateThread, (void*)(size_t)u->slot) == 0) pthread_detach(t);
+        if (pthread_create(&t, NULL, updateThread, (void*)((size_t)u->slot | (u->srm ? 0x100 : 0))) == 0) pthread_detach(t);
         else { u->error = strerror(errno); pthread_mutex_lock(&g_updateMx); g_update.state = Update::kNone; pthread_mutex_unlock(&g_updateMx); }
     }
     const bool ok = u->error.empty();
@@ -1448,6 +1452,7 @@ bool uploadBegins(Conn* c) {      // false: something else
     u->update = r.path == "/update";
     u->program = f["program"] == "1";
     u->look = f["program"] == "auto";
+    u->srm = u->update && f["srm"] == "1";
     u->slot = u->update && (f["slot"] == "a" || f["slot"] == "b") ? f["slot"][0] : (char)0;
     u->to = u->update ? Str(UPDATE_FILE) : f["path"];
     if (u->refused) { if (size > update::kMaxPacked) u->left = 0; }
@@ -1583,6 +1588,15 @@ void post(Conn* c, const web::Request& r) {
         g_conf.language = f["language"];
         loadLanguage();
         redirect(c, back("language", ""));
+    } else if (r.path == "/uninstall") {
+        const char* const root = getenv("NBT_UPDATE_ROOT");
+        const Str err = updateRuns() ? Str("An update is being installed already.")
+                                     : update::queueUninstall(root ? root : "");
+        if (!err.empty()) say("web: %s uninstall request failed: %s", c->peer.c_str(), err.c_str());
+        else say("web: %s queued an uninstall", c->peer.c_str());
+        respond(c, err.empty() ? 200 : 500, err.empty() ? "OK" : "Internal Server Error", "application/json",
+                Str("{\"ok\":") + (err.empty() ? "true" : "false") + ",\"message\":" + web::Json::quote(err) + "}",
+                "Cache-Control: no-store\r\n");
     } else if (r.path == "/reboot") {
         say("web: %s reboots the head unit", c->peer.c_str());
         jobStart(c, Job::kReboot, "");
@@ -1591,7 +1605,20 @@ void post(Conn* c, const web::Request& r) {
         if (f["live"] != "1") say("web: %s: menu, action %s, value %s%s", c->peer.c_str(), f["action"].c_str(), f["value"].c_str(), did == menu::kUnknown ? ": unknown" : "");
         if (did == menu::kUnknown) respondError(c, 404, "Not Found");
         else if (did == menu::kReboot) jobStart(c, Job::kReboot, "");
-        else respond(c, 200, "OK", "application/json", "{\"ok\":true}", "Cache-Control: no-store\r\n");
+        else if (did == menu::kUninstall) {
+            const char* const root = getenv("NBT_UPDATE_ROOT");
+            const Str err = updateRuns() ? Str("An update is being installed already.")
+                                         : update::queueUninstall(root ? root : "");
+            if (!err.empty()) {
+                say("web: %s menu uninstall request failed: %s", c->peer.c_str(), err.c_str());
+                respond(c, 500, "Internal Server Error", "application/json",
+                        Str("{\"ok\":false,\"message\":") + web::Json::quote(err) + "}",
+                        "Cache-Control: no-store\r\n");
+            } else {
+                say("web: %s queued an uninstall and reboots the head unit", c->peer.c_str());
+                jobStart(c, Job::kReboot, "");
+            }
+        } else respond(c, 200, "OK", "application/json", "{\"ok\":true}", "Cache-Control: no-store\r\n");
         if (did == menu::kWebServer) {           // it may end this program: after the answer is out
             const Str script = settings::g_top + Str(RT_DIR "/slot-") + slotInUse() + "/web-server.sh";
             if (system(("(sleep 1; " + script + ") </dev/null >/dev/null 2>&1 &").c_str()) != 0) say("web: %s could not be started", script.c_str());

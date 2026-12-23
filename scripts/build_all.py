@@ -70,7 +70,7 @@ PROGRAMS = {"oneplus_native": "slot", "native_service": "slot", "decode_runner":
             "nbt_remote": "slot",
             "nbt_a2i_beep": "test", "nbt_decoder": "slot", "nbt_carplay_probe": "test",
             "nbt_carplay": "slot", "libnbt_a2i_shim.so": "slot", "nbt_wifi": "slot", "nbt_iapgate": "slot", "nbt_btlink": "slot",
-            "nbt_keygen": "slot"}
+            "nbt_keygen": "slot", "libnbt_aa_hook.so": "slot", "libnbt_aa_guard.so": "srm"}
 
 
 def git(*args, cwd=None):
@@ -173,7 +173,7 @@ def add_nbt_aad(archive, checkout):
 
 
 def add_repo_sources(archive):
-    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi", "src/remote"):
+    for folder in ("src/android_auto", "src/idrive", "src/carplay", "src/wifi", "src/remote", "src/srm"):
         for path in sorted((ROOT / folder).rglob("*")):
             if path.is_file() and path.suffix in (".c", ".cpp", ".h", ".hpp"):
                 archive.add(path.relative_to(ROOT).as_posix(), text(path))
@@ -214,6 +214,9 @@ def main():
     parser.add_argument("--headless", action="store_true",
                         help="--emulator: no window; the web page (port 8000) shows and drives it; "
                              "python scripts/emulator.py --stop ends it")
+    parser.add_argument("--hook", action="store_true",
+                        help="--emulator: libnbt_aa_guard.so (src/srm) preloaded into HmiMain3D, as the car's srm does "
+                             "it: the plugin without REMOTE_HMI (with --coding REMOTE_HMI=nicht_aktiv ...)")
     parser.add_argument("--phone", choices=emulator.PHONES,
                         help="--emulator: the phone session it plays (default carplay; none = no phone connected)")
     args = parser.parse_args()
@@ -223,8 +226,8 @@ def main():
         raise SystemExit("the private files folder is called local now (it was .local): ren .local local")
     if not local_setup.checklist():
         raise SystemExit("missing files in local (above): nothing built")
-    if (args.coding or args.chairplay or args.headless) and not args.emulator:
-        raise SystemExit("--coding, --chairplay, --headless: only with --emulator")
+    if (args.coding or args.chairplay or args.headless or args.hook) and not args.emulator:
+        raise SystemExit("--coding, --chairplay, --headless, --hook: only with --emulator")
     if args.emulator:
         local_setup.use_mingit()
         if args.emulator.resolve() == emulator.EMULATOR.resolve():
@@ -246,7 +249,8 @@ def main():
         install_on_car(*car, force=args.force, dry_run=args.dry_run, slot=args.slot)
     if args.emulator:
         emulator.deploy(args.emulator, ROOT / "installer/payload", local_setup.LOCAL / "emulator",
-                        phone=args.phone, coding=args.coding, chairplay_at=args.chairplay, headless=args.headless)
+                        phone=args.phone, coding=args.coding, chairplay_at=args.chairplay, headless=args.headless,
+                        hook=out / "programs/libnbt_aa_hook.so" if args.hook else None)
     print("done in", build_qnx.duration(time.monotonic() - started))
     return 0
 

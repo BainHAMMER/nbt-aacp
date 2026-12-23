@@ -177,6 +177,14 @@ def emulated_steps():
         return EMULATED_STEPS["carplay"] + EMULATED_STEPS["wireless"] + EMULATED_STEPS["android"]
     return EMULATED_STEPS.get(which, [])
 HMI_TRACE = (b"/boot/lib/libnbt_otf_quiet.so", b"/boot/lib/libnbt_otf_platform_debug.so")   # preload swapped
+# deploy(hook=...): libnbt_aa_guard.so (src/srm) first in HmiMain3D's preload list, libnbt_aa_hook.so where the guard
+# loads it from. The car's srm does the preload with its EnvSpec; the emulator runs no srm, so this tests the guard, the
+# hook and the plugin's start through them, not srm or the update.
+HMI_PRELOAD = b"LD_PRELOAD=/boot/lib/libnbt_offline_syset.so:"
+GUARD_LIB = "boot/aa/libnbt_aa_guard.so"
+HOOK_LIB = "boot/aa/libnbt_aa_hook.so"
+HOOK_DIR = RT_DIR + "/slot-a"   # aa_guard.c loads libnbt_aa_hook.so from the chosen slot folder
+HOOK = False
 DSI_LIB = "/boot/lib/libsys_dsi_colibry.so.3"   # the emulator's DSI library (the car's is in /opt/sys/lib)
 # the C++ runtime nbt_knob's MOST client needs: the car has it, the emulator's image only libcpp-ne.so.4 (emulator
 # 2026-12-06: "ldd:FATAL: Could not load library libcpp.so.4"), so the QNX 6.5 SDK's copy goes in
@@ -508,7 +516,12 @@ def patch_startup(data, services=False, guest=(), version="emulator build", over
         if ANCHOR in record:
             if record.count(ANCHOR) != 1 or b"NBT_AA_PLUGIN_INSTALL" in record:
                 raise SystemExit("emulator: unexpected HMI start record (image already has the plugin?)")
-            record = record.replace(ANCHOR, install_commands(services, guest, version, overlay) + ANCHOR)
+            copy = ("/boot/bin/mkdir -p %s; /boot/bin/cp /%s %s/; " % (HOOK_DIR, HOOK_LIB, HOOK_DIR)).encode() if HOOK else b""
+            record = record.replace(ANCHOR, copy + install_commands(services, guest, version, overlay) + ANCHOR)
+            if HOOK:
+                if record.count(HMI_PRELOAD) != 1:
+                    raise SystemExit("emulator: HmiMain3D's preload list not as expected (%s)" % HMI_PRELOAD.decode())
+                record = record.replace(HMI_PRELOAD, HMI_PRELOAD[:11] + b"/" + GUARD_LIB.encode() + b":" + HMI_PRELOAD[11:])
             if services:
                 if record.count(HMI_TRACE[0]) != 1:
                     raise SystemExit("emulator: HmiMain3D's preload list not as expected (%s)" % HMI_TRACE[0])
@@ -913,13 +926,20 @@ def stop():
     print("emulator: stopped (%s)" % run.name)
 
 
-def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None, headless=False):
+def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, chairplay_at=None, headless=False,
+           hook=None):
     """Build the image with the plugin from the payload (installer/payload) into folder/ and start the emulator on it;
     with nbt_knob and the emulated session when nbt_knob builds; phone: the session it plays (PHONES, default
     EMULATED_PHONE); overlay: the stability notice over iDrive's frame (the GL bridge's overlay, nbt_decoder); coding:
     ["NAME=VALUE", ...] changed in the emulator's coding for this run (write_coding); chairplay_at: ChairPlay on
-    another PC (chairplay()); headless: no window (the web page shows and drives it; stop() ends it)."""
-    global EMULATED_PHONE
+    another PC (chairplay()); headless: no window (the web page shows and drives it; stop() ends it); hook: this
+    libnbt_aa_hook.so, with the libnbt_aa_guard.so next to it preloaded into HmiMain3D (HMI_PRELOAD)."""
+    global EMULATED_PHONE, HOOK
+    guard = Path(hook).with_name("libnbt_aa_guard.so") if hook else None
+    for file in (hook, guard) if hook else ():
+        if not Path(file).is_file():
+            raise SystemExit("emulator: %s is not there" % file)
+    HOOK = bool(hook)
     if phone:
         EMULATED_PHONE = phone
     emulator = Path(emulator).resolve()
@@ -982,6 +1002,9 @@ def deploy(emulator, payload, folder, phone=None, overlay=True, coding=None, cha
         print("emulator: nbt_notice did not build: no stability notice on screen")
     if EMULATED_PHONE == "carplay":
         chairplay(folder / "chairplay", chairplay_at)
+    if hook:
+        extra[GUARD_LIB], extra[HOOK_LIB] = guard, Path(hook)
+        print("emulator: %s preloaded into HmiMain3D, %s in %s" % (guard, hook, HOOK_DIR))
     image = build_image(emulator, payload, folder, knob, extra, guest, lib)
     print("emulator image with the plugin: %s (%d s)" % (image, time.monotonic() - started))
     start(emulator, image, renderer, ncd)

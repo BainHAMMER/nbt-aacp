@@ -21,7 +21,7 @@ typedef std::string Str;
 struct Button { unsigned action; const char* does; };
 // by the XML's action: "back" is the page's own matter
 const Button kButtons[] = { { settings::kResetYes, "reset" }, { settings::kResetNo, "back" }, { settings::kRebootNo, "back" }, { 81, "reboot" }, { 1053, "slot" }, { 1055, "back" },
-                            { settings::kForgetOk, "forget" } };
+                            { 4473, "uninstall" }, { 4474, "back" }, { settings::kForgetOk, "forget" } };
 const unsigned kNotHere[] = { 3100 };   // components: Dead reckoning (live values and a reset of its own)
 
 inline Str item(const Str& all, unsigned key, const Str& value) { return (all.empty() ? "" : ",") + ("\"" + web::num((long long)key) + "\":" + value); }
@@ -99,7 +99,7 @@ inline bool androidSession() {
     return strstr(b, "state=running") && strstr(b, "kind=android");
 }
 
-enum Did { kUnknown, kDone, kWebServer, kReboot };   // kWebServer: its flag changed, what runs is to be made to fit it
+enum Did { kUnknown, kDone, kWebServer, kReboot, kUninstall };   // kWebServer: its flag changed, what runs is to be made to fit it
 // live: a gauge while it is moved
 inline Did act(unsigned action, int value, bool live, char running) {
     using namespace settings;
@@ -145,6 +145,7 @@ inline Did act(unsigned action, int value, bool live, char running) {
         slotChoose(other);
         return kReboot;
     }
+    if (action == 4473) return kUninstall;
     return kUnknown;
 }
 

@@ -121,6 +121,11 @@
       <hmiAction id="716" target="44"/>
       <hmiAction id="80" target="33"/>
       <hmiAction id="1026" target="52"/>
+      <!-- Uninstall (System): page 45 asks, Yes leads to page 34 as Reboot's does; the plugin queues the boot-service
+           uninstall request when page 34 gets the focus, No: BACK -->
+      <hmiAction id="4471" target="45"/>
+      <hmiAction id="4473" target="34"/>
+      <raAction id="4474"/>
       <hmiAction id="1089" target="56"/>
       <raAction id="3301"/>
       <raAction id="725"/>
@@ -269,6 +274,8 @@
       <raBoolModel id="4405"/>
       <raBoolModel id="3002"/>
       <textIdModel id="6069" textId="299" preinst="false"/>
+      <textIdModel id="6070" textId="300" preinst="false"/>
+      <textIdModel id="6071" textId="301" preinst="false"/>
       <raBoolModel id="3302"/>
       <raBoolModel id="789"/>
       <raBoolModel id="796"/>
@@ -501,6 +508,7 @@
           <button id="826" action="716" model="753" text="Reset"/>
           <button id="86" action="80" model="82" text="Reboot"/>
           <button id="1025" action="1026" model="1027" text="About"/>
+          <button id="4470" action="4471" model="6070" text="Uninstall"/>
         </components>
       </hmiState>
       <!-- Developer Options: what is rarely needed (owner 2026-12-21) -->
@@ -583,6 +591,15 @@
           <label id="3133" model="3134" text="Reset dead reckoning learning?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
           <button id="3135" action="3136" model="755" text="Yes"/>
           <button id="3137" action="3138" model="756" text="No"/>
+        </components>
+      </hmiState>
+      <!-- Uninstall (System > Uninstall): yes leads to page 34 as Reboot's does; the plugin queues the uninstall
+           request for the boot service before nbt_reset; No back to page 42 -->
+      <hmiState id="45" parentId="42" textModel="6070" text="Uninstall">
+        <components>
+          <label id="4472" model="6071" text="Uninstall CarPlay / Android Auto support?"><properties><property id="1" value="false"/><property id="2" value="false"/></properties></label>
+          <button id="4475" action="4473" model="755" text="Yes"/>
+          <button id="4476" action="4474" model="756" text="No"/>
         </components>
       </hmiState>
       <hmiState id="33" parentId="42" textModel="82" text="Reboot">

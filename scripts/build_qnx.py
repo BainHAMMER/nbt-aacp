@@ -74,8 +74,9 @@ def tool(name):
 
 
 # the only functions the plugin's loader may take from outside (all in libc.so.3, which iDrive itself runs on)
-LOADER_IMPORTS = {"access", "close", "dlopen", "dlsym", "open", "pathmgr_symlink", "pathmgr_unlink", "read", "rename",
-                  "unlink", "write"}
+LOADER_IMPORTS = {"access", "chmod", "close", "closedir", "dlopen", "dlsym", "fsync", "lstat", "memcpy", "mkdir",
+                  "open", "opendir", "pathmgr_symlink", "pathmgr_unlink", "read", "readdir", "rename", "rmdir",
+                  "snprintf", "stat", "strcmp", "strlen", "strncmp", "sync", "unlink", "write"}
 
 
 def loader_command(qcc, output):
@@ -589,6 +590,14 @@ def compile_all(b, work, out, hmi_libs):
     # iDrive runs on
     b.must(loader_command(b.qcc, o("libNbtAndroidAuto.so")), w / "src/idrive")
     check_loader(out / "libNbtAndroidAuto.so")
+
+    b.section("SRM update: libnbt_aa_guard.so (tiny LD_PRELOAD guard) and libnbt_aa_hook.so")
+    # SRM's EnvSpec preloads the tiny guard into HmiMain3D; the guard checks the slot, marks it unproven and
+    # dlopens the slot hook (src/srm)
+    b.must([b.qcc, "-V4.4.2,gcc_ntox86", "-O2", "-Wall", "-Wextra", "-shared", "-fPIC",
+            "aa_guard.c", "-o", o("libnbt_aa_guard.so")], w / "src/srm")
+    b.must([b.qcc, "-V4.4.2,gcc_ntox86", "-O2", "-Wall", "-Wextra", "-shared", "-fPIC",
+            "aa_hook.c", "-o", o("libnbt_aa_hook.so")], w / "src/srm")
 
     b.section("nbt_reset (Reboot: UDS 11 01 to the head unit's own diagnostic server)")
     b.must(b.cc("-O2", "-Wall", "-Wextra", "nbt_reset.c", "-lsocket", "-o", o("nbt_reset")), w / "src/idrive/reboot")
