@@ -88,6 +88,9 @@
 #ifndef AA_BT_RENEW_MS
 #define AA_BT_RENEW_MS 30000   /* the registrations again; after a link of Android Auto's, from its end */
 #endif
+#ifndef AA_BT_FIRST_RENEW_MS
+#define AA_BT_FIRST_RENEW_MS (AA_BT_RENEW_MS < 4000 ? AA_BT_RENEW_MS : 4000)
+#endif
 
 #define AA_BT_SECURITY_WPA2_PERSONAL 8
 #define AA_BT_AP_TYPE_STATIC         0
@@ -128,7 +131,7 @@ static struct prep {
     char address[64];
 } g_prep;
 static char g_said_iap[48] = "-", g_said_aa[48] = "-";   /* the last answer to a renewal that was logged */
-static long long g_iap_call_at, g_aa_call_at;
+static long long g_iap_call_at, g_aa_call_at, g_aa_ok_at;
 static char g_iap_address[64];            /* the phone g_iap_call is for */
 static char g_request[64];                /* a phone's request while the programs change over: its address, */
 static long long g_request_at;            /* and since when */
@@ -517,8 +520,14 @@ static void* rfcomm_worker(void* arg)
                     printf("AA_BT_START_RESPONSE status=%d\n", (int)st);
             } else if (mid == AA_BT_MSG_WIFI_CONNECT_STATUS) {
                 unsigned long long st;
-                if (pb_get_varint(rx + 4, plen, 1, &st) == 0)
+                if (pb_get_varint(rx + 4, plen, 1, &st) == 0) {
                     printf("AA_BT_CONNECT_STATUS status=%d\n", (int)st);
+                    if ((int)st == 0) {
+                        pthread_mutex_lock(&g_m);
+                        g_aa_ok_at = now_ms();
+                        pthread_mutex_unlock(&g_m);
+                    }
+                }
                 /* Handshake finished (either phone joined Wi-Fi or failed and will retry):
                  * close /dev/AA1 from this same thread and wake bt_thread to disconnect the handle. */
                 g_need_disconnect = 1;
@@ -779,6 +788,18 @@ static void service_request(const char* buf)
     if (allowed < 0)
         printf("AA_BT_ADDRESS_NOT_UNDERSTOOD shape=%s: served without its tick\n", shape);
     if (carplay_waits() || aa_on_its_way()) {
+        const long long now = now_ms();
+        const int coming = aa_on_its_way();
+        int ignore;
+        pthread_mutex_lock(&g_m);
+        ignore = g_uspp_handle >= 0 || g_worker_running ||
+                 (g_aa_call >= 0 && now - g_aa_call_at < 10000) ||
+                 (coming && g_aa_ok_at && now - g_aa_ok_at < 15000);
+        pthread_mutex_unlock(&g_m);
+        if (ignore) {
+            puts("AA_BT_SERVICE_REQUEST_IGNORED reason=connect-in-progress");
+            return;
+        }
         aa_accept(addr);
         return;
     }
@@ -1125,7 +1146,8 @@ static void connect_answer(const char* buf)
         pthread_mutex_lock(&g_m);
         g_uspp_handle = h;
         pthread_mutex_unlock(&g_m);
-        phone_file();   /* native_service: Android Auto now */
+        if (carplay_waits())
+            phone_file();   /* native_service: Android Auto now */
         if (!g_worker_running) {
             g_worker_running = 1;
             if (pthread_create(&tid, NULL, rfcomm_worker, NULL) == 0)
@@ -1186,7 +1208,8 @@ static int bt_run(int say)
            iap == 1 ? "ours" : iap ? "there already (BTAS_IAP coded: the car connects it)" : "NO");
     pthread_mutex_lock(&g_m);
     g_iap_ours = iap == 1 ? 1 : iap ? 2 : 0;
-    g_reg_next = now_ms() + AA_BT_RENEW_MS;
+    g_reg_next = now_ms() + AA_BT_FIRST_RENEW_MS;
+    g_aa_ok_at = 0;
     g_renewed = 0;
     g_list_next = g_list_sent = 0;
     g_ready = 1;
