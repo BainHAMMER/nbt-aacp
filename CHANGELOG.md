@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- 6WA: a roundabout Waze shows as a ring with its arrow (the way out, no exit number) is BMW's near view from 320 m,
+  its arrow through the ring to that exit, instead of our ring with nothing in it. Far away and with an exit number
+  as before; a 6WB as before: host.
 - "Always resume playback when displaying the image" is off by default (its file is now `resume-back`, there when
   ticked; a ticked box of before has to be ticked again): host.
 - A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.

@@ -2282,7 +2282,10 @@ int main(int argc, char** argv) {
                             // without it, its ring with the exit number in the middle (owner 2026-12-19)
                             const gv::Display& d = g_gvNear[0][kind];
                             const gv::Items w = gvNearItems(d, btype, bout, d3);
-                            const bool ringOnly = isRoundabout(big) && g_plain6wa;
+                            // Not when the roundabout comes with its way out and no number (Waze's picture of a ring
+                            // with its arrow, cp_alt_card.h's R<angle>): BMW's near view whole, its arrow through
+                            // the ring to that exit (owner 2026-12-23)
+                            const bool ringOnly = isRoundabout(big) && g_plain6wa && !(n.hasAngle && n.exitNo <= 0);
                             for (size_t i = 0; i < w.size(); ++i) {
                                 const bool arrowPart = gv::guidingArrow(w[i], d.view);
                                 if (ringOnly && arrowPart) continue;

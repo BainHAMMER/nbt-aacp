@@ -60,7 +60,7 @@ lanes, a window of 8 round the ones to take when there are more); in a plain 6WA
 BMW's bar starts, and 7 or 8 lanes are made smaller to fit x 0..196 (owner 2026-12-19). A roundabout far away is BMW's far view, its arrow with the
 small roundabout on top, the exit number (Waze's ring, Android Auto's maneuver, the iPhone's route guidance: nav.state's
 `exitno=`) beside it; near (from 320 m), our own roundabout: the far view's small one drawn large, three grey arcs with
-arrowheads the way the traffic goes round (radius 42 at 86,64), the number in its middle; straight on near, BMW's near
+arrowheads the way the traffic goes round (radius 42 at 86,64), the number in its middle; a roundabout that comes with its way out and no number (Waze's picture of a ring with its arrow) is BMW's near view whole, its arrow through the ring to that exit (owner 2026-12-23); straight on near, BMW's near
 view's straight arrow alone (BMW keeps its far view there) (owner 2026-12-19). The destination is our own chequered flag, as Waze shows it (BMW's: an arrow to a dot). The speed
 sign goes last, over everything, in a 3.5 px black outline, the alert before it; sharp turns' near views at 95 % (owner
 2026-12-19).
