@@ -67,9 +67,16 @@ switched on.
   within 1 LSB of floating point (host).
 - Picture: a still screen no longer shows "Device connected" for a moment: host (the cause is the likely one, not
   seen in a log).
-- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22),
-  nor for the 7.5 s of iDrive's drive-mode popup (Comfort / Sport / Eco Pro): the picture stays over it. Warnings (Check
-  Control) still take the picture away: host.
+- The empty page no longer shows before the picture when CarPlay / Android Auto comes back (up to 0.25 s, car 2026-12-22).
+- iDrive's drive mode screen (Comfort / Sport / Eco Pro) opens straight over the live picture and goes straight back to
+  it, as with BMW's own video, with no empty page before or after it: emulator. Its other popups (Check Control) take the
+  same way: not tried.
+- MENU pressed just as the picture comes back is no longer lost, with an empty page left on the screen: emulator.
+- After reversing, the picture waits for BMW's camera stream to close; before it, it could restart the head unit: host.
+- CarPlay / Android Auto that connected while the parking display was open comes up when that closes: host.
+- MENU right after a redirected MEDIA / NAV / TEL key is no longer taken back: host.
+- The music stays paused while the car's own voice dialog is open (short press of the steering wheel's voice button): host.
+- CarPlay: a call in an app (WhatsApp, FaceTime) keeps the car's telephone sound to its end: host.
 - The iPhone is on the car's Bluetooth again after a wireless session with "Maintain Bluetooth" off: car.
 
 **The controller's touchpad** (Interaction > "Use controller touchpad in CarPlay / Android Auto", off by default)

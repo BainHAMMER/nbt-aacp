@@ -2262,7 +2262,8 @@ void telIfNeeded() {
 // A short press of the steering-wheel voice button starts the car's own voice dialog, which mutes the music; the phone
 // would keep playing into the mute. While Android Auto's source plays and the phone plays, the short press pauses the
 // phone (PLAY_PAUSE), and it plays again when the dialog is over: when Android Auto's source, muted by the dialog's
-// interrupting connection (state 04 in the 100E table), plays again (state 00). If the source is not muted within 4 s
+// interrupting connection (036; the source's state in the 100E table 01 in the car 2026-12-22, 04 before: iDrive takes
+// anything but 00 as muted, HmiMain3D 0x899d0b8), plays again (state 00). If the source is not muted within 4 s
 // of the press, the dialog did not take the sound and the phone plays again then. Leaving Android Auto's source in the
 // meantime drops the resume. A long press is the Google Assistant (CcsInput, NBT_PTT_ASSISTANT): nothing here.
 // Calls (user 2026-11-20: pause on a call made / answered in iDrive, play again after it). Car 2026-11-20: a call
@@ -2278,7 +2279,7 @@ bool g_voiceHeld = false;
 long long g_voiceDownMs = 0;
 bool g_voicePaused = false, g_voiceMuted = false;
 long long g_voicePausedMs = 0;
-int g_auxState = -1;            // Android Auto's source in the 100E table: 0 playing, 4 muted, -1 not in it
+int g_auxState = -1;            // Android Auto's source in the 100E table: 0 playing, above muted, -1 not in it
 pthread_mutex_t g_voiceMx = PTHREAD_MUTEX_INITIALIZER;   // the button and the table come on the MOST thread, the timer on main
 
 void voiceResume(const char* why) {
@@ -2310,7 +2311,7 @@ void onVoiceButton(const nbt::most::View& m) {
         wheelKeyLine(85, 1, "VOICE_PAUSE");
         wheelKeyLine(85, 0, "VOICE_PAUSE");
         g_voicePaused = true;
-        g_voiceMuted = g_auxState == 4;
+        g_voiceMuted = g_auxState > 0;
         g_voicePausedMs = t;
     }
     pthread_mutex_unlock(&g_voiceMx);
@@ -2594,14 +2595,14 @@ void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
     if (auxState == g_auxState) { pthread_mutex_unlock(&g_voiceMx); return; }
     printf("[Voice] Android Auto source %02X: %s", g_auxSource,
-           auxState == 0 ? "playing" : auxState == 4 ? "muted (interrupting connection)" : auxState < 0 ? "not in the table" : "other state");
+           auxState == 0 ? "playing" : auxState > 0 ? "muted (interrupting connection)" : "not in the table");
     if (other >= 0) printf(", other connection %03X", other);
     printf(" (table:");
     for (size_t i = 2; i < m.len && i < 26; ++i) printf(" %02x", m.data[i]);
     printf(")\n");
     g_auxState = auxState;
     if (g_voicePaused) {
-        if (auxState == 4) g_voiceMuted = true;
+        if (auxState > 0) g_voiceMuted = true;
         else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog over");
         else if (auxState < 0) { g_voicePaused = false; printf("[Voice] Android Auto source left: no resume\n"); }
     }
@@ -3510,7 +3511,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
     // screen: tell the HMI page (aa_entry_plugin) that the driver wants iDrive, so it does not pull the page back
     if (!ev.keycode && ev.kind == 1 && ev.down && !ev.cancel && access("/fs/ram3/nbt-aa-hidden", F_OK) != 0) {
         int fd = open("/fs/ram3/nbt-aa-leave", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
+        if (fd >= 0) { if (write(fd, ev.what, strlen(ev.what)) < 0) {} close(fd); }   // OPTIONS: its panel opens over our page
         // and hide the picture at once: the plugin only reacts to a focus CHANGE of its hold state, which does not come
         // when the state had already lost the focus (car 2026-11-07: MENU without effect after a while)
         fd = open("/fs/ram3/nbt-aa-hidden", O_WRONLY | O_CREAT | O_TRUNC, 0644);

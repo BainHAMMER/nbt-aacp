@@ -416,6 +416,13 @@ int main()
         c.poll(9250);
         check(before && during && back && !c.linesOff, "the lines: there without a session, off with one from the next poll on, back when it is over");
     }
+    // the parking display's close (car 2026-12-22, f10test41): opened at 58.271 over iDrive's page, the phone's picture ready
+    // and the show request at 58.965, closed at 79.473: iDrive's page, CarPlay opened by hand at 83.941
+    check(parkCloseToOurs(kParkOurs, false, true), "our page was under it: back to it, as before");
+    check(parkCloseToOurs(kParkAsked, true, false), "the phone connected while it was open: our page at its close");
+    check(!parkCloseToOurs(kParkAsked, true, true), "but not when the driver pressed an iDrive key meanwhile");
+    check(!parkCloseToOurs(kParkAsked, false, false), "nor when the session is over again");
+    check(!parkCloseToOurs(0, true, false), "iDrive's page under it and no request: iDrive's page");
     printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

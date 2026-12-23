@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
-// rules_patch.hpp - four more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
+// rules_patch.hpp - three more rules for iDrive's plugin pages, made at run time out of the car's own rules file.
 // iDrive picks a plugin component's widget by the rules in /opt/hmi/data/ro/app/hmigenengine/hmigen_generationrules.pbg
 // (protobuf: one message, field 1, of rules, field 1 each; a rule: 3 = the component with its widget (5: 1 name,
 // 5 sizes, then widget properties: 10 a text, 11 an int, 16 a float), 4 = the XML tag, 8 = the model's modelType).
-// Ours, three for a <list> whose raListModel has that modelType, one for an <image>:
+// Ours, for a <list> whose raListModel has that modelType:
 //   "Language": a name and at the right its value in a box, as Settings > Time/date draws "Time zone". There it is the
 //     widget lista1_language2d, whose columns are fixed (the box 398 right of the name, made for Settings' 678 wide
 //     pages: on a plugin's 928 wide page it stood in the middle; nothing moves it). So the row is made of the plain
@@ -26,11 +26,14 @@
 //     the widget's name changed, the sizes' column properties left out and the Time zone list's properties added
 //     (TopTextCuttingStyle 3347 = noCut, BottomTextAlignment 521 = left-top), with BottomFontSize 481 = 32 as there
 //     (about 58 letters in a line).
-//   "Layer" (<image>, raImageModel): BMW's see-through element, layerrectangle2d, over the whole display. It paints alpha
-//     0, so a window behind iDrive's shows there and iDrive draws its popups over it: how BMW shows its own video on a
-//     TerminalUI page (rule "terminalUI", container layerProjection). LayerEnabled 2064 and LayerUnblocked 2072 = 1:
-//     without them the element is black. The model stays empty: a value in it would be the number of one of BMW's layers.
-// All go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
+// And one change in the car's own rule for <terminalUI>, our page's type (seeThroughPage). It has BMW's see-through layer
+//   for a video source (container "Layer"): a texture over the whole page whose alpha replaces the page's, 0 in it, so a
+//   window behind iDrive's shows there and iDrive draws its popups over it. The state's property 49
+//   (TERMINALUI_VIDEMODEVISIBLE) switches it. BMW's video service also "unblocks" it (LayerUnblocked 2072, else it is
+//   black): on from the start here. The container "Mask" has two pictures over the page's sides ("press MENU to exit"):
+//   moved out of the display, they would lie over the phone's picture.
+//   BMW's own page of this type is its MirrorLink plugin's (TerminalUIApp): it loses the two pictures as well.
+// The three go right after the HeaderAndDetail rule, every other byte of the file as it was. Emulator 2026-12-21 / 22: the
 // rows drew that way; without the rules the same lists draw as plain columns.
 // No STL (the plugin is built without exceptions). Pure, host-tested (test_rules_patch_host.cpp).
 #ifndef NBT_RULES_PATCH_HPP
@@ -49,9 +52,8 @@ const unsigned char kTickYValue[4]={0x33,0x33,0x33,0x3f};   // 0.70f, little-end
 const char* const kChoiceHint="Choice";
 const char* const kChoiceWidget="listc2type2d";
 const unsigned kChoiceTopCut=3347, kChoiceBottomAlign=521, kChoiceBottomFont=481, kChoiceBottomFontValue=32;
-const char* const kLayerHint="Layer";
-const char* const kLayerWidget="layerrectangle2d";
-const unsigned kLayerProps[2]={2064,2072};          // LayerEnabled, LayerUnblocked
+const unsigned kLayerUnblocked=2072;
+const int kDisplayWidth=1280, kPageBoxes=6;         // the boxes of "Layer" (2) and "Mask" (4)
 const unsigned kBoxedCut[2]={853,901};              // Column1TextCuttingStyle, Column5TextCuttingStyle
 const unsigned kBoxedWrap=881;                      // Column3TextureWrapU
 const struct { unsigned id; int value; } kBoxedNumbers[]={{857,612},{870,54},{884,186},{895,50},{905,10},   // Column1Width ..
@@ -216,27 +218,38 @@ inline bool ruleFor(const char* tag,const unsigned char* p,size_t n,const char* 
     return tagged&&hinted;
 }
 inline bool listRule(const unsigned char* p,size_t n,const char* hint,bool* understood) { return ruleFor("list",p,n,hint,understood); }
-// the rules file knows the see-through element (the terminalUI rule has it); without it the file gets no "Layer" rule
-inline bool hasLayer(const unsigned char* p,size_t n) {
-    const size_t k=strlen(kLayerWidget);
-    for(size_t i=0;i+k<=n;++i)if(!memcmp(p+i,kLayerWidget,k))return true;
-    return false;
+// the <terminalUI> rule: "Layer" from the left edge (BMW leaves its toolbar free) and unblocked, "Mask" to the right of
+// the display. level: how deep in state 2, container 7, component 8, widget 5, sizes 5, box 2; x: where the boxes go
+inline bool seeThroughPage(const unsigned char* p,size_t n,Buf& out,int level,int x,int* boxes) {
+    static const unsigned kPath[]={2,7,8,5,5,2};
+    const unsigned char* end=p+n;Field f;
+    while(p<end){
+        if(!next(p,end,f))return false;
+        if(level==6&&f.field==3){putNum(out,3,x);++*boxes;continue;}
+        bool in=level<6&&f.field==kPath[level]&&f.wire==2;
+        if(in&&level==1){
+            Field name;const unsigned char* q=f.data;
+            if(!next(q,f.data+f.len,name))return false;
+            const bool layer=is(name,1,"Layer");
+            in=layer||is(name,1,"Mask");x=layer?0:kDisplayWidth;
+        }
+        if(!in){put(out,f.raw,f.rawLen);continue;}
+        Buf b;bufInit(b);
+        const bool ok=seeThroughPage(f.data,f.len,b,level+1,x,boxes);
+        if(level==3&&x==0)propNum(b,kLayerUnblocked,1);
+        putBytes(out,f.field,b.d,b.n);
+        const bool bad=b.bad;bufFree(b);
+        if(!ok||bad)return false;
+    }
+    return true;
 }
-inline void layerRule(Buf& entry) {
-    Buf box,size,widget,component,rule;
-    bufInit(box);bufInit(size);bufInit(widget);bufInit(component);bufInit(rule);
-    putBytes(box,1,"default",7);putNum(box,3,0);putNum(box,4,0);putNum(box,5,1280);putNum(box,6,480);
-    putBytes(size,1,"static",6);putBytes(size,2,box.d,box.n);
-    putBytes(widget,1,kLayerWidget,strlen(kLayerWidget));putBytes(widget,5,size.d,size.n);
-    for(int i=0;i<2;++i)propNum(widget,kLayerProps[i],1);
-    putBytes(component,5,widget.d,widget.n);
-    putBytes(rule,3,component.d,component.n);
-    putBytes(rule,4,"image",5);
-    for(unsigned f=5;f<8;++f)putBytes(rule,f,"",0);
-    putBytes(rule,8,kLayerHint,strlen(kLayerHint));putNum(rule,9,0);
-    putBytes(entry,1,rule.d,rule.n);
-    if(box.bad||size.bad||widget.bad||component.bad||rule.bad)entry.bad=true;
-    bufFree(box);bufFree(size);bufFree(widget);bufFree(component);bufFree(rule);
+// a rules file with that change (BMW's has the property nowhere)
+inline bool hasSeeThrough(const unsigned char* p,size_t n) {
+    Buf b;bufInit(b);propNum(b,kLayerUnblocked,1);
+    bool found=false;
+    for(size_t i=0;!found&&!b.bad&&i+b.n<=n;++i)found=!memcmp(p+i,b.d,b.n);
+    bufFree(b);
+    return found;
 }
 
 // one of ours out of the car's rule: its component's widget changed, hint as its modelType; as an entry of the rules
@@ -262,38 +275,40 @@ inline bool derive(const Field& from,const char* hint,Kind kind,Buf& entry) {
 }
 
 enum Result { kPatched, kAlready, kNotUnderstood };
-// in: the rules file. kPatched: out = the file with our four rules after the HeaderAndDetail one (three where hasLayer is false). kAlready: it has
-// them (ours, read back through the link). kNotUnderstood: not the file this was written for, out is not to be used.
+// in: the rules file. kPatched: out = the file with our three rules after the HeaderAndDetail one and the <terminalUI>
+// rule changed (as it was where it is not as expected: hasSeeThrough). kAlready: it has them (ours, read back through the
+// link). kNotUnderstood: not the file this was written for, out is not to be used.
 inline Result patch(const unsigned char* in,size_t n,Buf& out) {
     const unsigned char* p=in;const unsigned char* const end=in+n;
     Field top;
     if(!n||!next(p,end,top)||top.field!=1||top.wire!=2||p!=end)return kNotUnderstood;
     const unsigned char* q=top.data;const unsigned char* const qe=q+top.len;
-    Field rule,base,plain;bool haveBase=false,havePlain=false,boxed=false,ticked=false,choice=false,layer=false,understood=true;
+    Field rule=Field(),base,plain,page=Field();bool haveBase=false,havePlain=false,havePage=false,boxed=false,ticked=false,choice=false,understood=true;
     while(q<qe){
         if(!next(q,qe,rule)||rule.field!=1||rule.wire!=2)return kNotUnderstood;
         if(listRule(rule.data,rule.len,kBoxedHint,&understood))boxed=true;
         if(listRule(rule.data,rule.len,kTickHint,&understood))ticked=true;
         if(listRule(rule.data,rule.len,kChoiceHint,&understood))choice=true;
-        if(ruleFor("image",rule.data,rule.len,kLayerHint,&understood))layer=true;
         if(!haveBase&&listRule(rule.data,rule.len,kBaseHint,&understood)){base=rule;haveBase=true;}
         if(!havePlain&&listRule(rule.data,rule.len,"",&understood)){plain=rule;havePlain=true;}
+        if(!havePage&&ruleFor("terminalUI",rule.data,rule.len,"",&understood)){page=rule;havePage=true;}
         if(!understood)return kNotUnderstood;
     }
-    const bool canLayer=hasLayer(in,n);
-    if(boxed&&ticked&&choice&&layer==canLayer)return kAlready;
-    if(boxed||ticked||choice||layer||!haveBase||!havePlain)return kNotUnderstood;
-    Buf entries;bufInit(entries);
-    bool ok=derive(plain,kBoxedHint,kBoxed,entries)&&derive(plain,kTickHint,kTick,entries)&&derive(base,kChoiceHint,kChoice,entries);
-    if(canLayer)layerRule(entries);
-    ok=ok&&!entries.bad;
-    if(ok){
-        const unsigned char* const after=base.raw+base.rawLen;
-        putVarint(out,1u<<3|2);putVarint(out,top.len+entries.n);
-        put(out,top.data,(size_t)(after-top.data));put(out,entries.d,entries.n);put(out,after,(size_t)(qe-after));
-        ok=!out.bad;
+    if(boxed&&ticked&&choice)return kAlready;
+    if(boxed||ticked||choice||!haveBase||!havePlain)return kNotUnderstood;
+    Buf ours,rules;bufInit(ours);bufInit(rules);
+    int boxes=0;
+    const bool see=havePage&&seeThroughPage(page.data,page.len,ours,0,0,&boxes)&&boxes==kPageBoxes&&!ours.bad;
+    bool ok=true;
+    for(q=top.data;q<qe;){
+        next(q,qe,rule);
+        if(see&&rule.raw==page.raw)putBytes(rules,1,ours.d,ours.n);
+        else put(rules,rule.raw,rule.rawLen);
+        if(rule.raw==base.raw)ok=derive(plain,kBoxedHint,kBoxed,rules)&&derive(plain,kTickHint,kTick,rules)&&derive(base,kChoiceHint,kChoice,rules);
     }
-    bufFree(entries);
+    putBytes(out,1,rules.d,rules.n);
+    ok=ok&&!rules.bad&&!out.bad;
+    bufFree(ours);bufFree(rules);
     return ok?kPatched:kNotUnderstood;
 }
 

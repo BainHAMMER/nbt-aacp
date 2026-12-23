@@ -218,7 +218,6 @@
       <textIdModel id="6005" textId="235" preinst="false"/>
       <textIdModel id="6006" textId="236" preinst="false"/>
       <textIdModel id="6007" textId="237" preinst="false"/>
-      <raImageModel id="4481" modelType="Layer"/>
       <raListModel id="4001" modelType="Language"/>
       <raListModel id="4008" modelType="Choice"/>
       <raListModel id="4121" modelType="Language"/>
@@ -319,10 +318,6 @@
            textModel 759: the title of iDrive's option panel. -->
       <terminalUI action="726" id="13" textModel="759">
         <components>
-          <!-- BMW's see-through element over the whole page, there while a session shows its picture (plugin: holdLines,
-               behind): the picture is seen through it when it is behind iDrive's window. The plugin's fourth rule
-               (rules_patch.hpp, "Layer"); its model stays empty -->
-          <image id="4480" model="4481"><properties><property id="3" value="false"/></properties></image>
           <label id="41" model="761" text="                              Connect phone via USB"/>
           <!-- the session's stage (user 2026-12-07, English only, free text): in place of label 41 on two lines while a
                session is being set up (native_service, nbt_carplay, oneplus_native write /fs/ram3/nbt-aa-step); the
