@@ -3095,12 +3095,13 @@ void listenIfNeeded(nbt::most::Client& most) {
     wheelKeyLine(key, 0, "LISTEN_PLAY");
 }
 
-// "Resume playback when coming back" (Settings, below "Listen to", ticked unless resume-back-off; user 2026-12-08):
+// "Always resume playback when displaying the image" (ticked when resume-back is there, off by default: owner
+// 2026-12-23; user 2026-12-08: resume-back-off, on by default):
 // when leaving CarPlay / Android Auto (nbt-aa-hidden created), remember whether the phone was playing on our audio
 // source; when coming back (nbt-aa-hidden removed), if it was playing when we left and is no longer playing (for
 // example because the driver listened to FM Radio / HDD while in iDrive), switch the car's audio source back to ours
 // and resume playback. Not while a call is up, and never resumes a manual pause if the audio source never left ours.
-const char* const kResumeBackOff = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-back-off";
+const char* const kResumeBack = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/resume-back";
 bool g_wasVisible = false;
 bool g_playingWhenLeft = false;
 void resumeBackIfNeeded(nbt::most::Client& most) {
@@ -3121,7 +3122,7 @@ void resumeBackIfNeeded(nbt::most::Client& most) {
     }
     const bool wasPlaying = g_playingWhenLeft;
     g_playingWhenLeft = false;
-    if (!wasPlaying || access(kResumeBackOff, F_OK) == 0) return;
+    if (!wasPlaying || access(kResumeBack, F_OK) != 0) return;
     const int st = mediaState();
     const bool onAux = g_lastSource == (int)g_auxSource;
     if (onAux && st == 2) return;
