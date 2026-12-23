@@ -740,21 +740,23 @@ static int prep_step(const char* buf, int reg)
     return 1;
 }
 
-/* 0 = not now (prep_start()): the request is kept for aa_bt_tick() */
+/* 0 = not now (a registration is in flight): the request is kept for aa_bt_tick().
+ * AAW is already in WICOME's table when BSS_GAP_SERVICE_REQUEST arrives; deregistering it while a request is pending
+ * fails with ERROR_DEFAULT on real WICOME and leaves AAW stuck. */
 static int aa_accept(const char* address)
 {
-    if (!prep_start(2, address)) {
-        pthread_mutex_lock(&g_m);
+    const long long now = now_ms();
+    pthread_mutex_lock(&g_m);
+    if (g_prep.kind || ((g_aa_dereg_call >= 0 || g_aa_reg_call >= 0) && now - g_reg_sent < 3000)) {
         if (strcmp(g_request, address)) {
             snprintf(g_request, sizeof(g_request), "%s", address);
-            g_request_at = now_ms();
+            g_request_at = now;
         }
         pthread_mutex_unlock(&g_m);
         return 0;
     }
-    pthread_mutex_lock(&g_m);
-    g_aa_call = 0;   /* taken; prep_step() sends the connect */
-    g_aa_call_at = now_ms();
+    g_aa_call = gcf_call("BSS_USPP_Connect instance='" AA_BT_INSTANCE "' address='%s' uuid='" AA_BT_UUID "'", address);
+    g_aa_call_at = now;
     g_request[0] = '\0';
     pthread_mutex_unlock(&g_m);
     puts("AA_BT_SERVICE_REQUEST service=" AA_BT_SERVICE);

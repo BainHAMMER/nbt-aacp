@@ -2443,10 +2443,6 @@ void onTelephone(const nbt::most::View& m, void*) {
     const int prevLive = g_telLive[m.inst];
     g_telConn[m.inst] = val;
     g_telLive[m.inst] = val;
-    if (val != prevLive) {
-        if (!idriveTelephoneConnected()) unlink(kTelIdrive);
-        else if (FILE* f = fopen(kTelIdrive, "w")) fclose(f);
-    }
     if (prevConn == -1 || val != prevLive)
         printf("[Tel] 50/%02X PhoneConnectionStatus: %s %02x\n", m.inst, m.op == 0xC ? "status" : "error",
                m.len >= 1 ? m.data[0] : 0);
@@ -2460,9 +2456,20 @@ bool telToCpSet(long long now) {   // main thread
     if (now - at >= 1000) { at = now; set = access(kTelToCp, F_OK) == 0; }
     return set;
 }
+// For aa_entry_plugin (keysEvent): leave TEL to iDrive only during CarPlay when a telephone is connected in iDrive.
+// On Android Auto the phone stays on BMW's Bluetooth HFP, so Forward buttons -> TEL still opens Android Auto's dialer.
+void syncTelIdrive() {
+    static int last = -1;
+    const int want = (carPlaySession() && idriveTelephoneConnected()) ? 1 : 0;
+    if (want == last) return;
+    last = want;
+    if (!want) unlink(kTelIdrive);
+    else if (FILE* f = fopen(kTelIdrive, "w")) fclose(f);
+}
 // main thread: subscribe to 50/01..02 PhoneConnectionStatus on link up (and poll every 10 s while TEL forwarding is on
 // during a session as a fallback if 50/xx does not push notifications), keeping g_telLive fresh without touching g_telConn
 void telStatusIfNeeded(nbt::most::Client& most) {
+    syncTelIdrive();
     if (most.state() != nbt::most::kUp) { g_telNotifyAsk = true; return; }
     const unsigned unit = g_telUnit;
     const uint16_t me = (uint16_t)most.deviceId();
@@ -3297,6 +3304,7 @@ void sendHmiKey(nbt::most::Client& most, uint8_t bit, const char* what);
 uint8_t g_rekeyBit = 0;          // under g_backMx: the hard key's sensor bit (MENU 01, BACK 02)
 const char* g_rekeyName = "";
 long long g_rekeyAt = 0;
+long long g_rekeyReadyAt = 0;
 bool g_rekeyReady = false;       // under g_backMx: the plugin answered (normal view), the key can go
 // MENU (2026-11-28, second try): the full screen page keeps it from iDrive too, and iDrive acts on MENU on the press.
 // The first try sent MENU again while the driver still held it, and iDrive did nothing (guess: a second press while
@@ -3345,12 +3353,14 @@ void tuiKeysIfNeeded(nbt::most::Client& most) {
     if (flagHas("/fs/ram3/nbt-aa-rekey") && unlink("/fs/ram3/nbt-aa-rekey") == 0) {
         pthread_mutex_lock(&g_backMx);
         const bool fresh = g_rekeyBit && nowMs() - g_rekeyAt < 3000;
-        if (fresh) g_rekeyReady = true; else g_rekeyBit = 0;
+        if (fresh) { g_rekeyReady = true; g_rekeyReadyAt = nowMs(); } else g_rekeyBit = 0;
         pthread_mutex_unlock(&g_backMx);
         if (!fresh) printf("[Knob] rekey asked, but no key for iDrive in the last 3 s\n");
     }
     pthread_mutex_lock(&g_backMx);
-    if (!g_rekeyReady || (g_rekeyBit == 0x01 && g_menuHeld && nowMs() - g_rekeyAt < 3000)) {
+    const long long now = nowMs();
+    if (!g_rekeyReady || now - g_rekeyReadyAt < 150 ||
+        (g_rekeyBit == 0x01 && g_menuHeld && now - g_rekeyAt < 3000)) {
         pthread_mutex_unlock(&g_backMx);
         return;
     }
@@ -3511,7 +3521,7 @@ void onKnob(const nbt::car::CcsEvent& ev, void*) {
         if (!strcmp(ev.what, "MEDIA") && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/media-to-phone", F_OK) == 0 &&
             redirectKey("MEDIA", nbt::AAK_MEDIA)) return;
         if (!strcmp(ev.what, "MAP") && access(kTelToCp, F_OK) == 0) {
-            if (idriveTelephoneConnected()) {
+            if (carPlaySession() && idriveTelephoneConnected()) {
                 printf("[Forward] TEL: telephone connected in iDrive (%d/%d), leaving TEL to iDrive\n",
                        (int)g_telLive[1], (int)g_telLive[2]);
             } else if (redirectKey("TEL", nbt::AAK_TEL)) {
