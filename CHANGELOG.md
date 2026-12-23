@@ -21,6 +21,9 @@ Settings > About shows it for each slot.
   names and values: seen on the emulator.
 - The Bluetooth services are not renewed in the same second the paired phones are asked for: an iPhone was turned down
   then and asked again only 3 s later: host.
+- Bluetooth: an answer that comes faster than the call returns is still taken as ours. It was lost, and Android Auto's
+  service was then gone till the next renewal, up to 30 s (found by BainHAMMER, discussion 243): host.
+- Menu: a page sends iDrive the option lists of its own rows only, not all nine each time (also his): not tried.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 
