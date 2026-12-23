@@ -8,6 +8,7 @@ Settings > About shows it for each slot.
 
 - "Always resume playback when displaying the image" is off by default (its file is now `resume-back`, there when
   ticked; a ticked box of before has to be ticked again): host.
+- A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
 - Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
   names and values: seen on the emulator.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's

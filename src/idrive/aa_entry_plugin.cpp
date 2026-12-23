@@ -1425,8 +1425,8 @@ public:
         if(b.flag==kFlagWebServer)webServerSync();
         return true;
     }
-    // a row of a selection page's list: that option (see kChoices), then back to the row's page (not from a page
-    // with more on it)
+    // a row of a selection page's list: that option (see kChoices). The page stays: BACK is the driver's (owner
+    // 2026-12-23; before, back to the row's page by itself)
     static bool choiceListAction(void* self,const bmw::Parcel& p) {
         RowSlot* slot=static_cast<RowSlot*>(self);
         Entry* e=slot->e;
@@ -1438,7 +1438,6 @@ public:
         if(!listRow(p,ch.name,&row)||row<0||row>=ch.n)return true;
         choiceSet(ch,row);
         e->showModels(false);
-        if(!ch.stays)e->backAdvanced.go(300);
         return true;
     }
     // a row with a value pushed: its selection page, by its action event (a combined action, as kEvOpenApp's: iDrive

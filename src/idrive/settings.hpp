@@ -142,8 +142,8 @@ const int kGreyedCount=sizeof(kGreyed)/sizeof(kGreyed[0]);
 // The rows with a value (owner 2026-12-21): a row shows its name and, in a box at the right, what is chosen ("Layout
 // [Full screen]"); its push opens a page with a list of the options, each a row of two lines (its name, and under it
 // what it does) with a check mark at the chosen one, as iDrive's Settings >
-// Time/date > Time zone. A pick writes the package file (none for the default) and goes back, unless the page has
-// more on it (stays). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
+// Time/date > Time zone. A pick writes the package file (none for the default); the page stays until the driver's
+// BACK (owner 2026-12-23; stays: no longer read). Ids from base (NbtAndroidAuto.xml): the row's list base, its raListModel base + 1, its raAction
 // base + 2, the action event that opens the page base + 3 (its combined action's raAction base + 5); the page's list
 // base + 7, its raListModel base + 8, its raAction base + 9 (its value: the row). name and shown: the row's two
 // texts (the box has room for about 15 letters: emulator 2026-12-22, see rules_patch.hpp); titles and about: an option's two lines (a line of about has room for
