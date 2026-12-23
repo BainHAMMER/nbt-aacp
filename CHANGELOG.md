@@ -19,6 +19,8 @@ Settings > About shows it for each slot.
 - A selection page (the overlay's, the driver side's, ...) stays after a choice; BACK leaves it: not tried.
 - Settings: the box with a row's value is at the right edge of the page instead of the middle, with room for longer
   names and values: seen on the emulator.
+- The Bluetooth services are not renewed in the same second the paired phones are asked for: an iPhone was turned down
+  then and asked again only 3 s later: host.
 - A call on iDrive's telephone 2 is seen too (connections `163` / `160`): Android Auto / CarPlay comes back over iDrive's
   call screen, and the phone's music pauses for the call, as with telephone 1: not tried in the car.
 

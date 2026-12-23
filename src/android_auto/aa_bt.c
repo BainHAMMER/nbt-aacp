@@ -1015,7 +1015,8 @@ void aa_bt_tick(void)
     }
     idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !g_prep.kind;
     renew = up && (waits || coming);   /* on its way, but not there yet: it may have failed to join */
-    if (idle && (renew || !coming) && now >= g_reg_next) {
+    /* not along with the list: its answer comes before theirs, and prep_start() turns the iPhone down till they are in */
+    if (idle && !do_list && (renew || !coming) && now >= g_reg_next) {
         do_reg = 1;
         g_reg_next = now + AA_BT_RENEW_MS;
     }
