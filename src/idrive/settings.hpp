@@ -171,7 +171,7 @@ const char* const kAudioSourceShown[]={"Automatic","Legacy"};
 const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)"};
 const char* const kVolumeValues[]={"bmw","compact","off"};         // nbt_decoder: the volume popup
 const char* const kVolumeShown[]={"Regular","Compact","Disabled"};
-const char* const kVolumeAbout[]={"Displays a BMW-like overlay over the image","Displays a compact overlay at the top of the image",
+const char* const kVolumeAbout[]={"Displays a BMW-like overlay over the image","Displays a compact overlay in the phone's look",
                                   "Does not show any overlay on the image"};
 const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
 const char* const kLayoutShown[]={"Full screen","Split screen","MINI"};
@@ -216,7 +216,8 @@ static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
 //     until 2026-12-06: Legacy), for a car without sound on F3. native_service reads audio-source once at its start
 //     (so: after a reboot). With F6 this plugin still takes over Multimedia's Online Entertainment row.
 //   "Show volume changes" (kVolumeChoice): Regular (BMW's popup, no file), Compact (decoder.volpill: PR 148's top
-//     pill) or Disabled (decoder.novolume); nbt_decoder reads each file every second.
+//     pill with CarPlay, Android Auto's own look with Android Auto) or Disabled (decoder.novolume); nbt_decoder reads
+//     each file every second.
 //   "Layout" (kLayoutChoice): Full screen (no file), Split screen (split800: the 800x480 picture at the left, iDrive's
 //     own on the right) or MINI (mini-screen: 1200x480 in the middle), as boot.sh, nbt_carplay, native_service and
 //     nbt_decoder read them; MINI wins when both are there. From the next connection (native_service's

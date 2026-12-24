@@ -18,6 +18,7 @@
 #include "aa_session.hpp"
 #include "aa_media_out.hpp"
 #include "aa_mic.hpp"
+#include "day_night.h"
 #include "decoder/nbt_picture_stale.h"
 #include <sys/socket.h>
 #include <sys/select.h>
@@ -842,11 +843,12 @@ const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 // NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile (nightPoll) as
 // '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
 // headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
-const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-night";
-const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
+// The rule is day_night.h's (nbt_decoder.c takes the same for Android Auto's volume look).
+const char* const kHeadlightsFile = NBT_DAY_NIGHT_HEADLIGHTS;
+const char* const kColorSchemeFile = NBT_DAY_NIGHT_SCHEME;
 int car_night()
 {
-    char b[96];
+    char b[NBT_DAY_NIGHT_TEXT];
     {
         const int cfd = open(kColorSchemeFile, O_RDONLY);
         if (cfd >= 0) {
@@ -854,8 +856,8 @@ int car_night()
             close(cfd);
             if (cn > 0) {
                 b[cn] = 0;
-                if (!strncmp(b, "night", 5)) return 1;
-                if (!strncmp(b, "day", 3)) return 0;
+                const int forced = nbt_day_night(b, 0);
+                if (forced >= 0) return forced;
             }
         }
     }
@@ -867,13 +869,7 @@ int car_night()
     if (n <= 0)
         return -1;
     b[n] = 0;
-    const char* p = strstr(b, "\"headlights\":");
-    if (!p)
-        return -1;
-    p += 13;
-    if (*p < '0' || *p > '9')
-        return -1;
-    return atoi(p) != 0 ? 1 : 0;
+    return nbt_day_night(0, b);
 }
 
 // The car's position for Android Auto (Features "Use the car's GPS for Android Auto *": boot.sh sets NBT_CAR_GPS=1;

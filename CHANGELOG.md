@@ -87,6 +87,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+- **Android Auto shows the volume in its own look** when Sound > "Show volume changes" is on Compact: a bar after Material 3's
+  slider at the top, between the turn banner and the media card, white with a blue fill in the car's day, dark at night, as the
+  phone is told. With CarPlay the compact pill as before, Regular and Disabled unchanged, a saved choice keeps working
+  (zikson): car (F10, Android Auto, on 2026.12.24.150's code, by eye); this form on the present main: host.
 
 ### Australian and Hong Kong cars
 
