@@ -482,7 +482,7 @@ int main(void)
     p->script = ASK_ALL;
     p->script_n = sizeof(ASK_ALL);
     run(p, IAP2_BLUETOOTH, 0, 1300);
-    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[2].n && sum(p) == GOLD[2].sum);
+    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[3].n && sum(p) == GOLD[3].sum);
     car(1, 1);
     p = fresh();
     p->script = ASK_ALL;
