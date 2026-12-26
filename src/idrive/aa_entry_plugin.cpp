@@ -705,6 +705,7 @@ long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
 int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
+bool g_sideOnly=false;        // the camera display that is open is the side view or night vision (buttonEndsCamera)
 volatile int g_appOver=0;     // a camera display: 1 opened, 2 our page is in front after it (setActiveApp)
 long long g_appMs=0;          // when it opened, 0 once it has closed
 const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
@@ -716,6 +717,7 @@ void pdcOn(const char* why){
         plog(why,g_pdcFromAa?1:0);
     }
     g_pdcActive=true;
+    g_sideOnly=false;
     touch(kHidden);
 }
 // the value nbt_decoder sees, ahead of the car's (1 = on: the picture goes at once; 2 = off)
@@ -735,10 +737,10 @@ void sideOpening(){
     if(fd>=0)close(fd);
 }
 // still "on" although our page is in front (pdcOverOnOurFocus / pdcOverInFront): over
-void pdcTakenOff(){
+void pdcTakenOff(const char* why="parking assistant: our page has the focus, taken as off (the car sent no off), gear"){
     g_pdcActive=false;g_pdcFromAa=false;g_pdcBack=false;g_pdcReturnUntil=0;
     pdcFile(2);
-    plog("parking assistant: our page has the focus, taken as off (the car sent no off), gear",g_gear);
+    plog(why,g_gear);
 }
 bool onPdc(void*,const bmw::BasicString<unsigned short>& v){
     cdsLog("sensors.PDCStatus",kPdcFile,v);
@@ -2176,6 +2178,7 @@ void TargetPoll::run() {
         if(running)e->showUntilMs=g_cs.on||!strncmp(showWhy,"redirect",8)?0:now_ms()+4000;   // redirect: see redirectJump
         unlink(kLeave);                    // an iDrive key from before this request (written also while hidden)
         const bool backAsk=!strncmp(showWhy,"back",4);   // the driver's own way in
+        if(buttonEndsCamera(g_pdcActive,g_sideOnly,showWhy))pdcTakenOff("side view or night vision: a button asks for our page, taken as over, gear");
         if(!running&&!backAsk)plog("show request ignored: Android Auto not running",0);
         else if(g_pdcActive&&!strncmp(showWhy,"session",7)&&!e->holdFocused()){
             g_oeMacroSavedHold=kParkAsked;
@@ -3288,8 +3291,10 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         // reset"); PDCStatus 1 from the car follows and changes nothing more. The side view and night vision over our
         // page count the same (pdc_state.hpp); no PDCStatus ends those: the close below or our page's focus does
         if(cameraDisplayOpening(macroApp,open,g_oeMacroApps,g_oeMacroSavedHold!=0)){
+            const bool sideOnly=!isPark&&(!g_pdcActive||g_sideOnly);
             if(!g_pdcActive)pdcFile(1);
             pdcOn("parking assistant: iDrive opens its display, picture hidden at once, Android Auto was on screen");
+            g_sideOnly=sideOnly;
         }
         if(macroApp==g_oeMacroApps[1])sideOpening();   // after pdcOn: our page has to count as hidden
         const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
