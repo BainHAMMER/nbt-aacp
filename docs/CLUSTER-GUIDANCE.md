@@ -132,8 +132,8 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
   6WA-extended's own fields gets the 6WA-full's layout (102, 287): no 6WA-extended refused them in any log.
 - A 6WB in a car whose head unit is coded for a 6WA (a retrofit; HU_NBT 3000 `KOMBI_AUFLOESUNG` not active) shows only a 6WA's
   areas, in BMW's own navigation too (156, 301). The plug-in reads that value and the arrow goes into 0x05 / 0x06 at its full
-  size, as with `cluster-6wa`. Not yet by itself when the cluster answers for a head-up display, which some do without having
-  one (5yjd48s9v2-commits' F11, 156; Ayhan5818's car, 301): those need the file `cluster-6wa`, without `hud-6wa-05`.
+  size, as with `cluster-6wa`. Some of these clusters answer for a head-up display without having one, with the cluster's own
+  size for 0x17 (5yjd48s9v2-commits' F11, 156; Ayhan5818's car, 301): they count as without.
 - For BMW's 6WB layout and ours on such a retrofit, two codings are needed, in the head unit and in the cluster (Ayhan5818's
   car, 301). Back up both first:
   - Head unit: HU_NBT 3000 `KOMBI_AUFLOESUNG` to active.
