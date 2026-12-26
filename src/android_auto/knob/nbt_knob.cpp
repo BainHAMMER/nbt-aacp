@@ -3898,8 +3898,7 @@ void add(const kombi::Row& r, const std::string& act) { g_cur.rows.push_back(r);
 void addText(const std::string& t, const std::string& act) { add(kombi::textRow(t, !act.empty()), act); }
 void extend() {
     if (g_cur.until)
-        g_cur.until = nowMs() + (g_cur.kind == kEnded ? kEndedMs : g_cur.kind == kMedia || g_cur.kind == kSongs ? kMediaMs
-                                                         : kTimeoutMs);
+        g_cur.until = nowMs() + (g_cur.kind == kEnded ? kEndedMs : g_cur.kind == kSongs ? kMediaMs : kTimeoutMs);
 }
 
 // the phone's signal bars: the iPhone's signal strength (nbt_carplay, 0..5)
@@ -3996,11 +3995,11 @@ std::string shownTitle() {
 bool trackList() {
     return sessionRunning() && (carPlaySession() || access("/fs/ram3/nbt-aa-nowplaying", F_OK) == 0);
 }
-// the track list: the cluster draws symbol 01 (top) as next, 02 (bottom) as previous (car 2026-12-03, user); 10 s
-// (user: a track change can take a while over the network)
+// the track list: the cluster draws symbol 01 (top) as next, 02 (bottom) as previous (car 2026-12-03, user); it
+// closes by itself 5 s after the last action, and with iDrive's list while iDrive still opens its own
 void mediaList(unsigned focus) {
     g_title = shownTitle();
-    begin(kMedia, kombi::skipListInfo(), kMediaMs);
+    begin(kMedia, kombi::skipListInfo(), kTimeoutMs);
     add(kombi::symbolRow(1, 2), "next");
     add(kombi::textRow(g_title, true), "playpause");
     add(kombi::symbolRow(2, 1), "prev");

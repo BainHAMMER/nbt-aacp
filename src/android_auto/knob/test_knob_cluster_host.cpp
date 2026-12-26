@@ -136,6 +136,7 @@ void DsiClient::putString(vector<uint8_t>&, const char*) {}
 
 // ---- time, iDrive's own list, the wheel ----
 static long long g_idriveShowAt = 0, g_idriveCloseAt = 0;
+static bool g_idriveSilent = false;   // the one-list hook: iDrive opens no list and sends nothing at all
 static void pass(int ms) {
     const long long end = nowMs() + ms;
     while (nowMs() < end) {
@@ -154,7 +155,7 @@ static void pass(int ms) {
     }
 }
 static void wheel(uint16_t fkt, uint8_t v) { toUs(kCluster, kUs, 0x15, 0x02, fkt, &v, 1); }
-static void idriveToo() { g_idriveShowAt = nowMs() + 100; g_idriveCloseAt = nowMs() + 3500; }
+static void idriveToo() { if (g_idriveSilent) return; g_idriveShowAt = nowMs() + 100; g_idriveCloseAt = nowMs() + 3500; }
 static void step(bool down) { wheel(0xC30, down ? 0x7e : 0x80); idriveToo(); }
 static void push() { wheel(0xC31, 1); pass(60); wheel(0xC31, 0); idriveToo(); }
 
@@ -364,18 +365,43 @@ static void heardSongs() {
     unlink("/fs/ram3/nbt-cp-queue");
 }
 
+// the one-list hook: iDrive opens no list and sends nothing at all, so the lists close by their own time -- the track
+// list 5 s after the last action, the song list its 10 s. This is the closing the car gets once HmiMain3D is silent.
+static void silent() {
+    g_case = "silent";
+    g_idriveSilent = true;
+    step(true);                                  // the track list, no iDrive around
+    pass(700);
+    check("a step opens the track list", owner() == kOurs && text().find("Song 6") != string::npos);
+    pass(3000);                                  // 3.7 s: its 5 s are not up yet
+    check("the track list is still up at 3.7 s", owner() == kOurs);
+    pass(2000);                                  // 5.7 s
+    check("the track list closed by its own time", owner() == kNobody);
+    put("/var/opt/hmi/data/rw/NbtAndroidAutoRT/song-list", "");
+    queueFile(5);
+    step(true);                                  // the song list
+    pass(700);
+    check("a step opens the queue", owner() == kOurs && text().find("Song 8|") != string::npos);
+    pass(8000);                                  // 8.7 s: its 10 s are not up yet
+    check("the song list is still up at 8.7 s", owner() == kOurs);
+    pass(2500);                                  // 11.2 s after it opened
+    check("the song list closed by its own time", owner() == kNobody);
+}
+
 int main() {
     int bad = 0;
-    for (int mode = 0; mode < 4; ++mode) {
+    for (int mode = 0; mode < 5; ++mode) {
         fflush(stderr);
         const pid_t p = fork();
         if (!p) {
             start(mode == 1 || mode == 3);
             if (mode == 3) heardSongs();
+            else if (mode == 4) silent();
             else if (mode == 1) heard();
             else if (mode == 2) oneList();
             else unheard();
-            static const char* const names[] = { "iDrive not heard", "iDrive heard", "one list", "heard, song list" };
+            static const char* const names[] = { "iDrive not heard", "iDrive heard", "one list", "heard, song list",
+                                                 "silent, by time" };
             fprintf(stderr, "%s: %d checks, %d failed\n", names[mode], g_checks, g_fails);
             _exit(g_fails != 0);
         }
