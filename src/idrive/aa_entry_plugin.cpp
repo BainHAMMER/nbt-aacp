@@ -2783,7 +2783,6 @@ static int oeFindSlot(const unsigned long* vtSlots,int cnt,unsigned long target,
 }
 
 // Resolved build-independent symbols, RTTI offsets, live heap objects, and replacement vtables
-static bool g_securityMenu=false;   // the name taken at this start (speedlock-exempt)
 static unsigned long g_oeSelVt=0,g_oeSelTi=0;
 static unsigned long g_oeSvcVt=0,g_oeSvcTi=0;
 static unsigned long g_oeDescVt=0,g_oeDescTi=0;
@@ -3030,7 +3029,7 @@ static void oeResolvePluginIdsLocked(){
                 const unsigned long nameStr=((unsigned long(*)(unsigned long))(*(unsigned int*)(appDescVt+12)))(appDesc);
                 char appName[64];
                 if(!oeReadHmiString(maps,nmaps,nameStr,appName,sizeof appName))continue;
-                if(!strstr(appName,"NbtAndroidAuto")&&!(g_securityMenu&&!strcmp(appName,"SecurityMenu")))continue;
+                if(!strstr(appName,"NbtAndroidAuto"))continue;
 
                 // CRemoteApplicationIds is at *(appDesc + g_oeRemIdsOff) (+152 newer NBT, +136 B13322A);
                 // its +g_oeStateMapOff (+128) BST maps remoteId -> global HmiId
@@ -4080,9 +4079,68 @@ static void oeTakeoverAttempt(){
     pthread_mutex_unlock(&g_oeMu);
 }
 
+// --- BMW's speed lock (Australia, Hong Kong, Taiwan) -------------------------------------------------------------------
+// While iDrive takes an app in it asks CSpecialAppsHelper::getPreventSpeedLock whether to leave it out of the lock, and BMW's
+// answer is yes for its own SecurityMenu only; every other app goes black there while driving. Ours gets a yes as well. The
+// question comes once, so this is in place before our PluginApp exists; the helper is made earlier, by CHmiGenMain.
+static unsigned long g_lockVtNew[2+32],g_lockObj=0,g_lockVtOrig=0,g_lockOrig=0;
+static bool lockHook(unsigned long self,unsigned long app){
+    static const char kOurs[]="NbtAndroidAuto";
+    const unsigned long s=app?((unsigned long(*)(unsigned long))(unsigned long)(*(unsigned int*)(*(unsigned int*)app+12)))(app):0;
+    if(s&&*(unsigned int*)(s+20)==sizeof kOurs-1){   // a CHmiString (oeReadHmiString), its text elsewhere from 8 characters on
+        const unsigned short* t=(const unsigned short*)(unsigned long)*(unsigned int*)(s+4);
+        size_t i=0;
+        while(i<sizeof kOurs-1&&t[i]==kOurs[i])++i;
+        if(i==sizeof kOurs-1)return true;
+    }
+    return ((bool(*)(unsigned long,unsigned long))g_lockOrig)(self,app);
+}
+static bool speedLockTry(){   // false: a memory fault
+    const long long t0=now_ms();
+    OeMap* maps=(OeMap*)malloc(1024*sizeof *maps);
+    if(!maps)return true;
+    volatile bool done=false;
+    pthread_mutex_lock(&g_oeMu);
+    const int n=oeMaps(maps,1024);
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_oeJump,1)==0){
+        const unsigned long name=oeFindStr(maps,n,"18CSpecialAppsHelper"),vt=name?oeVtableByRtti(maps,n,name):0;
+        const int cnt=vt?oeCopyVtable(maps,n,vt,g_lockVtNew,32):0;
+        int slot=-1;
+        for(int i=0;i<cnt&&slot<0;++i)   // the function gives its own name to BMW's assert, 22 bytes from its start; not further:
+            for(int k=0;k<24&&slot<0;++k){   // that could be the next function's
+                const unsigned char* c=(const unsigned char*)g_lockVtNew[2+i]+k;
+                const unsigned long str=*(unsigned int*)(c+1);
+                if(*c==0x68&&oeInRodata(maps,n,str)&&!strcmp((const char*)str,"getPreventSpeedLock"))slot=i;
+            }
+        for(int m=0;m<n&&slot>=0&&!g_lockObj;++m){
+            if(!maps[m].w||maps[m].start<vt)continue;   // the heap is above the program, the threads' stacks below it
+            for(unsigned long p=(unsigned long)maps[m].start;p+8<=maps[m].end;p+=4)
+                if(*(volatile unsigned int*)p==vt&&oeInMaps(maps,n,*(volatile unsigned int*)(p+4),0)){g_lockObj=p;break;}
+        }
+        if(g_lockObj){
+            g_lockVtOrig=vt;
+            g_lockOrig=g_lockVtNew[2+slot];
+            g_lockVtNew[2+slot]=(unsigned long)&lockHook;
+            *(volatile unsigned int*)g_lockObj=(unsigned int)(unsigned long)&g_lockVtNew[2];
+        }
+        char msg[160];
+        snprintf(msg,sizeof msg,"speed lock: vtable 0x%lx, slot %d, object 0x%lx -> %s (%lld ms)",vt,slot,g_lockObj,
+                 g_lockObj?"our app is let through":"left alone",now_ms()-t0);
+        plog(msg,0);
+        done=true;
+    } else plog("speed lock: memory fault while looking",0);
+    sigaction(SIGSEGV,&old,0);
+    pthread_mutex_unlock(&g_oeMu);
+    free(maps);
+    return done;
+}
+// iDrive may give heap back while we look (seen in a car's log, in the display settings' search): up to three times
+static void speedLockHook(){ for(int i=0;i<3&&!speedLockTry();++i){} }
+
 static void oeRestoreVtables(){
     pthread_mutex_lock(&g_oeMu);
-    if(g_oeHooked||g_oeAppMgrHooked||g_lumObj){
+    if(g_oeHooked||g_oeAppMgrHooked||g_lumObj||g_lockObj){
         struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
         if(sigsetjmp(g_oeJump,1)==0){
             if(g_oeSvcObj&&g_oeSvcVtOrig&&*(volatile unsigned int*)g_oeSvcObj==(unsigned int)(unsigned long)&g_oeSvcVtNew[2])
@@ -4105,6 +4163,8 @@ static void oeRestoreVtables(){
                 *(volatile unsigned int*)g_oeAppMgrObj=(unsigned int)g_oeAppMgrVtOrig;
             if(g_lumObj&&g_lumVtOrig&&*(volatile unsigned int*)g_lumObj==(unsigned int)(unsigned long)&g_lumVtNew[2])
                 *(volatile unsigned int*)g_lumObj=(unsigned int)g_lumVtOrig;
+            if(g_lockObj&&*(volatile unsigned int*)g_lockObj==(unsigned int)(unsigned long)&g_lockVtNew[2])
+                *(volatile unsigned int*)g_lockObj=(unsigned int)g_lockVtOrig;
             for(int k=0;k<g_lumSubCount;++k){
                 const unsigned long subObj=g_lumObj+(unsigned long)g_lumSubOff[k];
                 if(g_lumObj&&g_lumSubVtOrig[k]&&*(volatile unsigned int*)subObj==(unsigned int)(unsigned long)&g_lumSubVtNew[k][2])
@@ -4117,6 +4177,7 @@ static void oeRestoreVtables(){
         sigaction(SIGSEGV,&old,NULL);
         g_oeHooked=false;
         g_oeAppMgrHooked=false;
+        g_lockObj=0;
         g_lumObj=0;
         g_lumVtOrig=0;
         g_lumSubCount=0;
@@ -4321,10 +4382,8 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         plog("unproven slot: holding splash 20 s for notice startup",20);
         sleep(20);
     }
-    g_securityMenu=flagSet(kFlagSpeedlockExempt);
-    const char* regName=g_securityMenu?"SecurityMenu":name;
-    if(g_securityMenu)plog("speedlock-exempt: registering PluginApp as SecurityMenu",1);
-    bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(regName),p,c);
+    speedLockHook();
+    bmw::PluginApp* app=new bmw::PluginApp(d,bmw::BasicString<char>(name),p,c);
     entry.app=app;entry.stopping=false;entry.polling=false;entry.checker.e=&entry;entry.checker.pending=false;entry.verifier.e=&entry;entry.verifier.pending=false;
     entry.focusMask=entry.visibleMask=0;
     entry.backAdvanced.app=app;entry.backAbout.app=app;entry.backDr.app=app;

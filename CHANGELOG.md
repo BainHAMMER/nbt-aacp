@@ -83,8 +83,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Australian and Hong Kong cars
 
-- **The picture can show outside Park.** Developer Options > "Bypass AU/HK app speed-lock", off by default, after a restart
-  (Metsavend, #321; tested by jacksonattwood, discussion 320): car (Android Auto, F15, about an hour).
+- **The picture shows outside Park, with nothing to set.** iDrive asks BMW's own code which apps to leave out of the speed lock,
+  and ours gets a yes there now. The checkbox "Bypass AU/HK app speed-lock" of the pre-releases is gone (valinet's idea; first
+  done by Metsavend, #321, and driven for about an hour by jacksonattwood, discussion 320): host.
 
 ### Installer and web page
 

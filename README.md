@@ -90,7 +90,7 @@ Turn arrows come from **Apple Maps, Google Maps, Waze and Yandex** on CarPlay, a
 **Seen working in:** F01, F02, F06, F07, F10, F11, F13, F15, F16, F18, F20, F22, F25, F26, F30, F31, F32, F33, F34, F35, F36,
 F45, F80, F82, F85, the i3 (I01) and the MINI F56. Yours isn't in the list? With the original NBT it most likely works too.
 
-**Australian and Hong Kong cars** show the picture only in Park, unless you tick System → Developer Options → **Bypass AU/HK app speed-lock** and restart ([discussion 320](../../discussions/320)).
+**Australian and Hong Kong cars** black out apps outside Park. The plug-in has itself left out of that, there is nothing to set ([discussion 320](../../discussions/320)).
 
 [![All 133 owner reports](https://img.shields.io/badge/All%20133%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
 [![Add yours](https://img.shields.io/badge/Add%20yours-2ea44f?style=for-the-badge)](../../discussions/new?category=compatibility-reports)
@@ -288,7 +288,6 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 ### Known limitations
 
 - **NBT software of 2012:** no music from the phone, and the controller needs a change by hand.
-- **Australian and Hong Kong cars:** the picture shows only in Park until **Bypass AU/HK app speed-lock** (Developer Options) is ticked.
 - **"Wireless CarPlay" boxes don't work:** they need a USB role switch the NBT can't do.
 - **Rear-seat entertainment:** leave Playback method on Automatic. On Legacy (F6) the rear gets no sound from the phone, and one F02
   had no music in front either.
