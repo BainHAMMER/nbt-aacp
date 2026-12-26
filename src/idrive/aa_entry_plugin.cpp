@@ -705,7 +705,8 @@ long long g_pdcOffMs=-100000; // when it last went off over Android Auto
 long long g_aaLeftMs=-100000; // our page last lost the focus with the picture shown
 long long g_pdcOnMs=0;        // when it last came on
 int g_oeMacroSavedHold=0;     // where the parking display's close goes (pdc_state.hpp, parkCloseToOurs)
-volatile int g_appOver=0;     // side view or night vision: 1 open over our page, 2 our page is back (setActiveApp)
+volatile int g_appOver=0;     // a camera display: 1 opened, 2 our page is in front after it (setActiveApp)
+long long g_appMs=0;          // when it opened, 0 once it has closed
 const char* const kPdcFile="/fs/ram3/nbt-aa-pdc";   // CDS sensors.PDCStatus as text; nbt_decoder reads it every 20 ms
 // the parking assistant on (CDS PDCStatus 1, or iDrive opening its display, which can come first: pdc_state.hpp)
 void pdcOn(const char* why){
@@ -1761,7 +1762,7 @@ public:
         if(focused){
             if(g_covering){g_covering=false;plog("call: our page back under the picture, ms after it lost the focus",(int)(now_ms()-g_lostSinceMs));}
             g_lostSinceMs=0;
-            if(g_appOver)g_appOver=2;
+            if(pdcOverOnOurFocus(g_appOver!=0,now_ms()-g_appMs))g_appOver=2;
             // back on CarPlay / Android Auto during a call (user 2026-12-01: the driver's own way back, the menu entry or a
             // long BACK, after an iDrive key had ended it for this call, or a call that began in iDrive): iDrive's call
             // screens are sent back again from now on, as for a call that began over CarPlay / Android Auto
@@ -1985,6 +1986,7 @@ void TargetPoll::run() {
     }
     {   // after the parking assistant (see g_pdcFromAa): iDrive comes back into our app by itself, on the hold state
         const long long now=now_ms();
+        if(pdcOverInFront(g_appOver!=0,e->holdFocused(),now-g_appMs))g_appOver=2;
         if(running&&pdcOverInFront(g_pdcActive,e->holdFocused(),now-g_pdcOnMs)){   // our page in front
             pdcTakenOff();
             if(unlink(kHidden)==0)plog("parking assistant over: picture shown",0);
@@ -3219,11 +3221,13 @@ static const char* const kPdcToggle="/fs/ram3/nbt-aa-pdc-toggle";
 // while it is the active application, and makes a page's application the active one only when the page before it is in the
 // same container. Ours is in one of its own, so the display stayed. Its application is set here as it opens, and the one
 // from before when it closes. After a BACK out of it: at iDrive's next question for the active application, for that
-// comes on iDrive's own thread and our focus does not.
+// comes on iDrive's own thread and our focus does not. The same when iDrive opens our page itself after a camera display
+// over its menu: the side view stayed the active application, and the car's second "side view off" closed it again with
+// the rear camera open by then, our page in front of it for 6 s (harryberlin's F11, 230).
 static lumprobe::PageInfo g_page;
 static unsigned long g_pageEvent=0;       // the home application's function for event -5, 0: not found
 static unsigned long g_lumObj=0;          // iDrive's home application
-static int g_appBefore=-1;
+static int g_appBefore=0;                 // iDrive's own "none" (HmiMain3D 0x98c135c)
 static pthread_t g_appThread;
 
 static void setActiveApp(int app){
@@ -3290,7 +3294,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
         if(macroApp==g_oeMacroApps[1])sideOpening();   // after pdcOn: our page has to count as hidden
         const bool overOurs=!isPark&&g_oeMacroSavedHold&&g_pageEvent&&g_lumObj;
         if(!inMacro)g_appBefore=curApp;
-        if(overOurs){g_appThread=pthread_self();g_appOver=1;}
+        if(g_pageEvent&&g_lumObj){g_appThread=pthread_self();g_appMs=now_ms();g_appOver=1;}
         if(g_oeOrigActivateMacroApp)
             ((void(*)(void*,int,bool))g_oeOrigActivateMacroApp)(self,macroApp,open);
         if(overOurs)setActiveApp(macroApp);
@@ -3300,6 +3304,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
     readStatus(&running);
     const bool returnToHold=parkCloseToOurs(g_oeMacroSavedHold,running,access(kLeave,F_OK)==0);
     g_oeMacroSavedHold=0;
+    g_appMs=0;
     {
         char msg[160];
         snprintf(msg,sizeof msg,"oe hook: activateMacroApplication(app=%d, open=0) curApp=%d savedHold=%d web=%d",
@@ -3327,7 +3332,7 @@ static void oeHookActivateMacroApplication(void* self,int macroApp,bool open){
             if(sm){
                 const unsigned long smVt=*(unsigned int*)sm;
                 ((void(*)(void*,unsigned long))(*(unsigned int*)(smVt+52)))(sm,holdId);
-                if(g_appOver){g_appOver=0;setActiveApp(g_appBefore);}
+                if(g_appOver){g_appOver=0;if(inMacro)setActiveApp(g_appBefore);}
                 plog("oe hook: PDC close -> switched directly to hold HmiId",(int)holdId);
                 return;
             }
