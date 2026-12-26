@@ -124,5 +124,8 @@ inline bool hudSized(int w, int h) { return w > 0 && w <= 200 && h > 0 && h <= 1
 inline bool onHud(int state, int w, int h) {
     return state > 0 && (state & 0x4000) ? !(state & 0x0004) : hudSized(w, h);
 }
+// The HUD on, the guidance in the cluster: BMW's navigation draws its picture into the small pair 0x05 / 0x06 there, at its full
+// size (F34, factory trace, discussion 69). The cluster takes the wide pair 0x09 / 0x0A too, but shows nothing of it (F82, 268)
+inline bool besideHud(int state) { return state > 0 && (state & 0x4004) == 0x4004; }
 
 }  // namespace cdetect

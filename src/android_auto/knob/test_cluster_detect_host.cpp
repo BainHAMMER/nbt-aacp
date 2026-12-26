@@ -173,6 +173,8 @@ int main() {
     check("5C7C, no size yet: in the cluster", !cdetect::onHud(0x5C7C & 0x4004, 0, 0));
     check("5C7C and an old size of the HUD: in the cluster", !cdetect::onHud(0x5C7C & 0x4004, 184, 94));
     check("the HUD off: in the cluster", !cdetect::onHud(0x1C78 & 0x4004, 0, 0) && !cdetect::onHud(0x1000 & 0x4004, 226, 160));
+    check("the small pair at full size: 5C7C alone", cdetect::besideHud(0x5C7C & 0x4004) && !cdetect::besideHud(0x5C78 & 0x4004) &&
+          !cdetect::besideHud(0x1C78 & 0x4004) && !cdetect::besideHud(-1));
     check("no word: by the size", cdetect::onHud(-1, 184, 94) && !cdetect::onHud(-1, 226, 160) && !cdetect::onHud(-1, 0, 0));
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;

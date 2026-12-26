@@ -41,7 +41,7 @@ enum Kind { kUsual,
             kSilent,     // a plain 6WA that answers nothing until its third question (287)
             kRefuses,    // the colour layout's kind: no list, refuses area 0x15 and a plain 6WA's fields (102, 287)
             kIs6wb,      // answers as a 6WB, and the iDrive navigation builds a 6WA's areas (156, 42)
-            kMoves,      // a 6WA with a HUD: the guidance starts in the cluster, moves to the HUD and back (268)
+            kMoves,      // a 6WA with a HUD: switched on, the guidance moved to the cluster (M view), the HUD switched off (268)
             kNavSays,    // a 6WA without a HUD whose navigation (not the cluster) names the HUD's size
             kFound,      // a plain 6WA found by its answers, its list as a car's with a HUD (C01-C0A)
             kOnHud,      // a 6WA with its guidance on the HUD from the start: only the state word tells, when asked (mecombat, 268)
@@ -405,9 +405,10 @@ static void injected(long iter) {
     if (iter == 2 && !strcmp(host::g_setup->name, "6wb-forced6wa-hud")) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C79, 0);
     if (k == host::kOldSize && iter == 2) g_most.size(0x0101, 0x2, 226, 160);
     if (k != host::kMoves) return;
-    if (iter == 2) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C7C, 0);
+    if (iter == 2) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x1C78, 0);
     if (iter == 100) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C78, 0); g_most.size(0x0101, 0x2, 184, 94); }
-    if (iter == 300) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C7C, 0); g_most.size(0x0101, 0x2, 226, 160); }
+    if (iter == 200) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C7C, 0); g_most.size(0x0101, 0x2, 226, 160); }
+    if (iter == 300) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x1C78, 0);
 }
 
 // one setup's stream into out; shapes: the navigation's bin folder, or "-" for a head unit without the files
@@ -451,7 +452,7 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
     if (!f) return;
     char* line = 0; size_t cap = 0;   // a road sign picture's line is some 10 KB
     std::string label;
-    long lines = 0, polys = 0, badPolys = 0, texts = 0, shows = 0, hides = 0, strayPolys = 0;
+    long lines = 0, polys = 0, badPolys = 0, texts = 0, shows = 0, hides = 0, strayPolys = 0, factoryArrows = 0;
     bool sawEnd = false;
     // a plain 6WA's near roundabout: BMW's own (its ring's red, fill colour 02) for Waze's picture with the way out,
     // ours (grey arcs, the number in the middle: no red) for one with its exit's number
@@ -468,6 +469,9 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
             ++polys;
             if (d.size() < 6 || d.size() != 6 + 4 * d[5] || (d[4] != 2 && d[4] != 3) || !d[5]) ++badPolys;
             if (label.find("sign") == std::string::npos && label.find("alert") == std::string::npos) ++strayPolys;
+            // the seven points of BMW's own arrow in the cluster of a 6WA with a HUD (F34, factory navigation, discussion 69)
+            if (d.size() > 1 && (d[1] == 0x05 || d[1] == 0x06) &&
+                strstr(line, "00 57 00 23 00 72 00 3E 00 63 00 3E 00 63 00 70 00 4B 00 70 00 4B 00 3E 00 3C 00 3E")) ++factoryArrows;
         }
         if (fkt == 0x21B && d.size() == 3 && d[2] == 0x02) {
             if (label.find("ring's picture") == 0) redPicture.insert(label);
@@ -486,6 +490,7 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
           shows >= 4 && hides >= 3);
     if (shapes) check(who + ": manoeuvres drawn", polys > 100);
     else check(who + ": without the shape files no manoeuvre is drawn", strayPolys == 0);
+    if (shapes && s.kind == host::kInCluster) check(who + ": BMW's arrow where its own navigation draws it", factoryArrows > 0);
     if (shapes && (!strcmp(s.name, "6wa") || !strcmp(s.name, "6wa-hud05"))) {
         check(who + ": near, a roundabout's picture with the way out is BMW's, for each of the three ways", redPicture.size() == 3);
         check(who + ": near, a roundabout with its exit's number stays our ring", redNumbered.empty());
@@ -609,7 +614,7 @@ int main(int argc, char** argv) {
         { "6wa", "w", true }, { "6wa-hud05", "s", true }, { "6wa-f15", "c", false }, { "6wa-f15-found", "c", false },
         { "6wa-f15-later", "wc", true }, { "6wa-silent", "w", true }, { "6wa-refuses", "wc", true },
         { "6wb-found", "B", false }, { "6wb-forced6wa", "s", true }, { "6wa-moves", "wsw", true }, { "6wa-navsays", "w", true },
-        { "6wa-onhud", "s", true }, { "6wa-incluster", "w", true }, { "6wa-hudoff", "w", true }, { "6wa-oldsize", "s", true },
+        { "6wa-onhud", "s", true }, { "6wa-incluster", "s", true }, { "6wa-hudoff", "w", true }, { "6wa-oldsize", "s", true },
         { "6wa-found", "w", true }, { "6wa-nohud", "w", true }, { "6wa-wide", "c", false }, { "6wa-wide-forced", "c", false },
         { "6wa-wide-off", "w", true }, { "6wa-wide-forced-off", "w", true }, { "6wa-f15-off", "w", true },
         { "6wa-refuses-off", "w", true }, { "6wa-moody", "w", true },
@@ -626,8 +631,8 @@ int main(int argc, char** argv) {
     check("at the HUD's size by the file: BMW's bar as often", went["6wa-hud05"].barSmall == went["6wa"].barWide && !went["6wa-hud05"].barWide);
     check("moved to the HUD and back: BMW's bar in both", went["6wa-moves"].barWide > 0 && went["6wa-moves"].barSmall > 0);
     check("on the HUD from the start: BMW's bar in the small pair alone", went["6wa-onhud"].barSmall > 0 && !went["6wa-onhud"].barWide);
-    check("the HUD on, the guidance in the cluster, or the HUD off: the same stream as a plain 6WA", !found["6wa-incluster"].tail.empty() &&
-          found["6wa-incluster"].tail == found["6wa"].tail && found["6wa-hudoff"].tail == found["6wa"].tail);
+    check("the HUD on, the guidance in the cluster: BMW's bar", went["6wa-incluster"].barSmall == went["6wa"].barWide);
+    check("the HUD off: the same stream as a plain 6WA", !found["6wa-hudoff"].tail.empty() && found["6wa-hudoff"].tail == found["6wa"].tail);
     check("a 6WB forced to 6WA with its HUD on: the same stream", !found["6wb-forced6wa"].tail.empty() &&
           found["6wb-forced6wa-hud"].tail == found["6wb-forced6wa"].tail);
     check("a 6WB forced to 6WA: no bar 0x16", !went["6wb-forced6wa"].barWide && !went["6wb-forced6wa"].barSmall);
