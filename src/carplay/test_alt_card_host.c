@@ -276,9 +276,9 @@ static void test_drawn(void)
     }
 
     /* icons recorded only one way round (the F10, 2026-12-22: a slight turn left without a symbol); a roundabout's mirror
-     * image, traffic going round the other way, is no way to show */
+     * image is left-hand traffic's (discussion 327) */
     static const struct { const char* label; int kind, type; } turned[] = {
-        {"T6", ACT_ICON, 5}, {"U11", ACT_ICON, 12}, {"T8", ACT_ICON, 7}, {"T0", ACT_ICON, 0}, {"R90", ACT_ICON, AC_UNKNOWN}, {"T6", ACT_NEXT, 5}};
+        {"T6", ACT_ICON, 5}, {"U11", ACT_ICON, 12}, {"T8", ACT_ICON, 7}, {"T0", ACT_ICON, 0}, {"R90", ACT_ICON, 32}, {"T6", ACT_NEXT, 5}};
     for (unsigned i = 0; i < sizeof(turned) / sizeof(turned[0]); ++i) {
         const int next = turned[i].kind == ACT_NEXT;
         blank(next);
@@ -289,8 +289,37 @@ static void test_drawn(void)
             draw(mirrored(find(ACT_NEXT, turned[i].label)), 1221, 147, 255);
         const int one = ac_read(g_y, AC_W, &r);
         snprintf(what, sizeof(what), "%s mirrored%s: type %d next %d", turned[i].label, next ? " on the bar" : "", r.type, r.type2);
-        check(what, one == 1 && !r.has_angle && (next ? r.type2 : r.type) == turned[i].type);
+        check(what, one == 1 && r.has_angle == (r.type == 32) && (next ? r.type2 : r.type) == turned[i].type);
     }
+
+    /* roundabouts both ways round on the cards seen (discussion 327): recorded dark grey, black (there the part not driven
+     * is ink, 60 of 255, and touches the arrow) and light grey (dark ink) */
+    static const struct { int bg, ink, rest; } cards[] = {{37, 255, 69}, {0, 255, 60}, {241, 0, 250}};
+    static const int ways[] = {90, 180, 270};
+    for (unsigned k = 0; k < sizeof(cards) / sizeof(cards[0]); ++k)
+        for (int i = 0; i < 6; ++i) {
+            char label[8];
+            snprintf(label, sizeof(label), "R%d", ways[i / 2]);
+            const struct act* t = i % 2 ? mirrored(find(ACT_ICON, label)) : find(ACT_ICON, label);
+            blank(0);
+            /* the ring as on those cards: 30 across, reaching over the arrow's box; its middle, in half pixels */
+            static const int mid[3][2] = {{63, 19}, {29, 44}, {29, 29}};   /* clockwise, from the arrow's top left */
+            const int x = 36, y = 40, cx = 2 * x + (i % 2 ? mid[i / 2][0] : 2 * (t->w - 1) - mid[i / 2][0]), cy = 2 * y + mid[i / 2][1];
+            draw(t, x, y, 255);
+            text(ACT_DIST, "130", 106, 76, 255);
+            text(ACT_DIST, "m", 178, 76, 255);
+            for (int yy = 0; yy < AC_H; ++yy)
+                for (int xx = 0; xx < AC_W; ++xx) {
+                    uint8_t* p = &g_y[yy * AC_W + xx];
+                    const int a = (*p - 37) * 255 / 218, dx = 2 * xx - cx, dy = 2 * yy - cy, d = dx * dx + dy * dy;
+                    const int under = d <= 30 * 30 && d >= 19 * 19 ? cards[k].rest : cards[k].bg;
+                    *p = (uint8_t)(under + (cards[k].ink - under) * (a < 0 ? 0 : a) / 255);
+                }
+            const int one = ac_read(g_y, AC_W, &r);
+            snprintf(what, sizeof(what), "roundabout %s %s on %d: type %d angle %d", label, i % 2 ? "clockwise" : "as recorded",
+                     cards[k].bg, r.type, r.angle);
+            check(what, one == 1 && r.type == (i % 2 ? 32 : 34) && r.has_angle && r.angle == ways[i / 2]);
+        }
 
     blank(0);   /* a roundabout without a number, its street missing */
     draw(find(ACT_ICON, "R180"), 41, 38, 255);

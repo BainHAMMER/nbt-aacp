@@ -21,7 +21,8 @@
  * Latin alphabets' accents, š č ž ė ū ę ų, â ș, é, ö; not ß æ ø ł), a point by the baseline.
  *
  * Results as nav.state (cp_iap2.c): Android Auto's maneuver numbers (sn_icon's: 0 straight, 5 / 6 slight, 7 / 8 turn,
- * 11 U-turn, 34 roundabout), a roundabout's angle as Android Auto's (90 right, 180 straight on, 270 left) only where
+ * 11 U-turn, 34 roundabout, 32 one driven clockwise), a roundabout's angle as Android Auto's (90 right, 180 straight on,
+ * 270 left; clockwise 90 left, 270 right) only where
  * its icon shows the way (a ring with a number has none: its number in exit_no), unit 1 m, 3 km, 5 mi, 6 ft, 7 yd. Pure: no allocation, no I/O; host-tested (test_alt_card_host.c). */
 #ifndef CP_ALT_CARD_H
 #define CP_ALT_CARD_H
@@ -69,6 +70,7 @@ static struct {
     int q[AC_W * AC_H];
     uint8_t a[AC_ROW * AC_ROW];   /* a component's ink strength, its box at AC_EDGE, AC_EDGE, nothing around it */
     int flip;                 /* ac_crop: left for right */
+    int plain;                /* ac_match: without the faint ink (ac_faint) */
     int row[AC_ROW], sum;     /* the ink in each of its rows, and in all */
     int tsum[AC_NTPL];        /* the ink in each template, once counted */
     char words[48];           /* what a picture without a card says (ac_words), for the log */
@@ -145,6 +147,21 @@ static int ac_label(int top, int h, int bg)
 #define AC_CW(c) ((c)->x1 - (c)->x0 + 1)
 #define AC_CH(c) ((c)->y1 - (c)->y0 + 1)
 
+/* whether the pixel x, yy (the area's row) is faint and none beside it is strong: under 35 % of the peak. On a black card
+ * the part of a roundabout not driven (24 %) is ink and runs together with the arrow; on the recorded dark grey one and
+ * on a light one it is none (discussion 327) */
+static int ac_faint(int x, int yy, int peak)
+{
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int xx = x + dx, y2 = yy + dy;
+            if (xx >= 0 && y2 >= 0 && xx < AC_W && y2 < ac.h &&
+                abs(ac.y[(ac.top + y2) * ac.stride + xx] - ac.bg) * 100 >= peak * 35)
+                return 0;
+        }
+    return 1;
+}
+
 /* the ink strength of components ks (indices into ac.c; other ink in the box left out) in the box x0..x1, y0..y1 into
  * ac.a, 255 = their strongest pixel; 0 if the box is too big */
 static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
@@ -165,6 +182,8 @@ static int ac_crop(int x0, int y0, int x1, int y1, const int* ks, int nk)
             int in = 0;
             for (int i = 0; i < nk && !in; ++i)
                 in = l == ks[i] + 1;
+            if (in && ac.plain && ac_faint(x0 + x, y0 + yy - ac.top, peak))
+                in = 0;
             const int v = in ? abs(ac.y[(y0 + yy) * ac.stride + x0 + x] - ac.bg) * 255 / peak : 0;
             ac.row[yy + AC_EDGE] += AC_A(ac.flip ? w - 1 - x : x, yy) = (uint8_t)(v > 255 ? 255 : v);
         }
@@ -238,6 +257,27 @@ static int ac_match(int kind, const int* ks, int nk, int slack, int* diff)
         if (c->y0 < y0) y0 = c->y0;
         if (c->x1 > x1) x1 = c->x1;
         if (c->y1 > y1) y1 = c->y1;
+    }
+    if (ac.plain) {   /* the box of what is left */
+        const int bx0 = x0, by0 = y0, bx1 = x1, by1 = y1;
+        int peak = 1;
+        for (int i = 0; i < nk; ++i)
+            if (ac.c[ks[i]].peak > peak)
+                peak = ac.c[ks[i]].peak;
+        x0 = AC_W, y0 = AC_H, x1 = y1 = -1;
+        for (int yy = by0; yy <= by1; ++yy)
+            for (int x = bx0; x <= bx1; ++x) {
+                const uint16_t l = ac.lab[(yy - ac.top) * AC_W + x];
+                int in = 0;
+                for (int i = 0; i < nk && !in; ++i)
+                    in = l == ks[i] + 1;
+                if (!in || ac_faint(x, yy - ac.top, peak))
+                    continue;
+                if (x < x0) x0 = x;
+                if (yy < y0) y0 = yy;
+                if (x > x1) x1 = x;
+                if (yy > y1) y1 = yy;
+            }
     }
     *diff = 100;
     const int w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -552,21 +592,26 @@ static int ac_label_type(const char* l, struct ac_result* r)
 }
 
 /* the turn that components ks show, an icon of that kind or, being none, the mirror image of one (the recorded drive had
- * no slight turn to the left: the F10's card without a symbol, 2026-12-22); not of a roundabout's, whose traffic would go
- * round the other way */
+ * no slight turn to the left: the F10's card without a symbol, 2026-12-22). A roundabout's mirror image is left-hand
+ * traffic's: clockwise, 32, its angle as cp_iap2.c has it (90 left, 180 straight on, 270 right; discussion 327). What is
+ * neither is tried again without its faint ink, for a roundabout alone (a black card, ac_faint) */
 static int ac_turn(int kind, const int* ks, int nk, struct ac_result* r)
 {
-    int t = -1, diff;
-    for (ac.flip = 0; ac.flip < 2; ++ac.flip) {
+    int t = -1, diff, way;
+    for (way = 0; way < 4; ++way) {
+        ac.flip = way & 1;
+        ac.plain = way > 1;
         t = ac_match(kind, ks, nk, 3, &diff);
-        if (t >= 0 && diff <= AC_MATCH + 8 && (!ac.flip || ac_tpl[t].label[0] != 'R'))
+        if (t >= 0 && diff <= AC_MATCH + 8 && (!ac.plain || ac_tpl[t].label[0] == 'R'))
             break;
     }
-    const int flipped = ac.flip;   /* 2: neither */
-    ac.flip = 0;
-    if (flipped > 1 || !ac_label_type(ac_tpl[t].label, r))
+    const int flipped = ac.flip;
+    ac.flip = ac.plain = 0;
+    if (way > 3 || !ac_label_type(ac_tpl[t].label, r))
         return 0;
-    if (flipped && r->type)   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
+    if (flipped && r->type == 34)
+        r->type = 32;
+    else if (flipped && r->type)   /* 5 / 6, 7 / 8, 11 / 12: left odd, right even */
         r->type += r->type & 1 ? 1 : -1;
     return 1;
 }
