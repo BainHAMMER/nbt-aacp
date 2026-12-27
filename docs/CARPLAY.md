@@ -35,11 +35,11 @@ The amplifier's input on `f3` (`input_multich_0`) is 16-bit, 44.1 kHz, CD qualit
   at the level setting's 0 dB every sample reaches the amplifier as the iPhone sent it, bit for bit (below 0 dB each
   sample is only scaled; above it the loudness limiter works). Log: `airplay: /info media LPCM 44.1 kHz only`.
 - Everything at another rate (Android Auto's music, always 48 kHz; prompts, Siri and speech streams; wireless CarPlay;
-  the prompt output at 48 kHz) goes through one polyphase windowed-sinc filter (`src/carplay/hq_resample.h`): flat to
-  20 kHz within 0.0001 dB, images and aliases at least 100 dB down, linear phase, under 1 ms delay. Until 2026-12-13
-  it was a straight line between two samples: -5.3 dB at 20 kHz and, for a 10 kHz tone, everything else only 22 dB
-  below it. Measured by `src/carplay/test_hq_resample_host.c`; the whole way to the amplifier, sample by sample, by
-  `test_audio_rate_host.c` and `src/android_auto/test_aa_audio_host.cpp`.
+  the prompt output where it only takes 48 kHz) goes through one polyphase windowed-sinc filter
+  (`src/carplay/hq_resample.h`): flat to 20 kHz within 0.0001 dB, images and aliases at least 100 dB down, linear
+  phase, under 1 ms delay. Until 2026-12-13 it was a straight line between two samples: -5.3 dB at 20 kHz and, for a
+  10 kHz tone, everything else only 22 dB below it. Measured by `src/carplay/test_hq_resample_host.c`; the whole way
+  to the amplifier, sample by sample, by `test_audio_rate_host.c` and `src/android_auto/test_aa_audio_host.cpp`.
 - CPU: the filter's sums run in SSE (the NBT's Atom has it: nbt_decoder logs `SIMD SSE2 SSSE3`), and at 0 dB the mix
   and the level stage skip work they did before (the limiter's crossover, float to int of whole numbers), so at 0 dB
   the sound path costs less than before: on a PC, x87 build as for the NBT, wired CarPlay music about half, Android
