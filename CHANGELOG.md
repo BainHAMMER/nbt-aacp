@@ -20,6 +20,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   when the HUD is on but the guidance is not (mecombat, Deadlesszombie, ghreyy59 and logisk, discussion 268): car (F33, F82, and F30
   also after sleep).
 - **6WA-full: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
+- **6WA-full: no black box behind the arrow, whole roundabouts, and no bar before 320 m.** Close to a turn the arrow had a black
+  background, a roundabout was filled in to the middle, and the bar was there all the time. The exit number is in the ring
+  now (found by dontpannic88 and KontraCity, discussion 102): car (four cars with the 6WA-full, one of them with a head-up display).
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,

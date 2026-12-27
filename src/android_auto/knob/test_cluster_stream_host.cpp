@@ -576,6 +576,34 @@ static Pairs pairs(const std::string& path) {
     return r;
 }
 
+// a 6WA-full (the colour layout) at each new picture (20E on 0x04 / 0x05): the arrow's own pair 0x08 / 0x09, black behind,
+// shown; the lane pair 0x0A / 0x0B; BMW's bar 0x13 hidden and shown; lines, which it does not draw (219 with a width)
+// (discussion 102, 2026-12-26)
+struct Full { int pictures, ownPair, barOff, barOn, lines, fills; bool firstBar; };
+static Full full6wa(const std::string& path) {
+    Full r; r.pictures = r.ownPair = r.barOff = r.barOn = r.lines = r.fills = 0; r.firstBar = false;
+    bool on[0x40] = { false };
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return r;
+    char* line = 0; size_t cap = 0;
+    while (getline(&line, &cap, f) > 0) {
+        const char* p = strstr(line, "82/00: ");
+        unsigned hi = 0, inst = 0, v = 0;
+        if (!p || sscanf(p + 7, "%x %x %x", &hi, &inst, &v) != 3 || hi || inst >= 0x40) continue;
+        if (!strncmp(line, "204 ", 4)) on[inst] = v == 1;
+        if (!strncmp(line, "219 ", 4) && (inst == 4 || inst == 5) && v) ++r.lines;
+        if (!strncmp(line, "21D ", 4) && (inst == 4 || inst == 5)) ++r.fills;
+        if (!strncmp(line, "20E ", 4) && (inst == 4 || inst == 5)) {
+            if (!r.pictures++) r.firstBar = on[0x13];
+            r.ownPair += on[0x08] || on[0x09];
+            ++(on[0x13] ? r.barOn : r.barOff);
+        }
+    }
+    free(line);
+    fclose(f);
+    return r;
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 || argc == 5) {
         for (size_t i = 0; i < host::kSetupCount; ++i)
@@ -607,6 +635,14 @@ int main(int argc, char** argv) {
             waitpid(pid, &status, 0);
             check(std::string(host::kSetups[i].name) + ": the program ended by itself", WIFEXITED(status) && WEXITSTATUS(status) == 0);
             checkStream(host::kSetups[i], out, with != 0);
+            if (!strcmp(host::kSetups[i].name, "6wa-f15-found") || !strcmp(host::kSetups[i].name, "6wa-wide")) {
+                const Full r = full6wa(out);
+                const std::string n = std::string(host::kSetups[i].name) + (with ? " (with BMW's shapes)" : "");
+                check(n + ": the arrow's own pair with its black background never shown", r.pictures > 5 && !r.ownPair);
+                check(n + ": no bar at first, one near the turn", !r.firstBar && r.barOff > 0 && r.barOn > 0);
+                check(n + ": filled shapes only, no lines", r.fills > 0 && !r.lines);
+                if (r.ownPair || r.lines || r.firstBar) printf("     %d pictures, own pair %d, bar off %d on %d, lines %d, fills %d\n", r.pictures, r.ownPair, r.barOff, r.barOn, r.lines, r.fills);
+            }
             if (!with) { found[host::kSetups[i].name] = area15(out); went[host::kSetups[i].name] = pairs(out); }
             unlink(out);
         }
