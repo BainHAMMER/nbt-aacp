@@ -117,6 +117,7 @@ volatile bool g_has17 = false;                       // a 6WB's area 0x17 is the
 volatile unsigned g_refused = 0;                     // our commands to a plain 6WA's fields refused (cdetect::plainRefused)
 volatile int g_navW = 0, g_navH = 0;                 // the drawing area's size told to the navigation (cdetect::navSize)
 volatile int g_state6wa = -1;                        // a 6WA's state word C01, the bits that move the guidance (0x4004)
+volatile int g_sizeNewer = 0, g_askState = 0;        // the size changed after that word last did: it counts (placeWord); ask for the word
 // A 6WB's HUD without hud.on (owner 2026-12-21: used whenever it is there): its terminal 82/02 is asked for its guidance
 // area's size at the start; once it answers, the mirror is on as with an empty hud.on (cluster and HUD)
 volatile int g_hudProbe = 0, g_hudFound = 0;
@@ -580,11 +581,13 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         if (cdetect::navSize(m.data, m.len, w, h) && (w != g_navW || h != g_navH)) {
             printf("[cluster] the navigation's drawing area: %d x %d\n", w, h);
             g_navW = w; g_navH = h;
+            g_sizeNewer = 1; g_askState = 1;
         }
     }
     if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC01 && m.op == 0xC && m.len >= 2) {
         const int v = (m.data[0] << 8) | m.data[1];
         if (g_6wa && (v & 0x4004) != g_state6wa) printf("[cluster] 6WA state word C01 = %04X\n", (unsigned)v);
+        if ((v & 0x4004) != g_state6wa) g_sizeNewer = 0;
         g_state6wa = v & 0x4004;
     }
     if (m.fblock == kFb && m.src == g_kombi && m.fkt == 0xC04 && g_probeC04Op < 0)   // any answer's op, for the log: two
@@ -760,7 +763,8 @@ void clear6wa(const ClusterLayout& layout) {
 // HUD without hud-6wa-05, PR 304). Not on a 6WB forced to 6WA: which area BMW's bar has there is not known
 bool plain6waBar() { return g_plain6wa && !g_small6wa; }
 // a 6WB forced to 6WA draws into its cluster with the HUD on as well: its word does not count
-bool guidanceOnHud() { return cdetect::onHud(g_small6wa ? -1 : g_state6wa, g_navW, g_navH); }
+int place6wa() { return cdetect::placeWord(g_state6wa, g_sizeNewer != 0, g_navW, g_navH); }
+bool guidanceOnHud() { return cdetect::onHud(g_small6wa ? -1 : place6wa(), g_navW, g_navH); }
 // everything of ours in a 6WA layout but its area (the caller hides that last)
 void hide6wa(const ClusterLayout& layout) {
     if (layout.street) {
@@ -2298,7 +2302,11 @@ int main(int argc, char** argv) {
         // moment)
         if (g_6wa) {
             static int state = -1; static bool small = false; static long long at = 0;
-            const int now = g_state6wa; const bool hud = guidanceOnHud();
+            if (g_askState) {   // a car that does not send the word by itself (mecombat's F33): asked for after a move
+                g_askState = 0;
+                if (!colourHud && g_probeFktHasC01) mostGet(g_kombi, kFb, 0xC01);
+            }
+            const int now = place6wa(); const bool hud = guidanceOnHud();
             if (now != state || hud != small) {
                 if (state != -1 || hud != small) at = t + 300;
                 state = now; small = hud;
@@ -2391,12 +2399,12 @@ int main(int argc, char** argv) {
                     g_hud05 = !colourHud && guidanceOnHud();
                     g_hudScale = kHudFoundScale; g_hudCx = kHudFoundCx; g_hudCy = kHudFoundCy;
                     if (g_hud05 != was) printf("[cluster] 6WA picture at the %s size (word %04X, area %d x %d)\n", g_hud05 ? "HUD's" : "cluster's",
-                                                (unsigned)(g_state6wa & 0xFFFF), g_navW, g_navH);
+                                                (unsigned)(place6wa() & 0xFFFF), g_navW, g_navH);
                 }
                 g_refused = 0;
                 // a plain 6WA: BMW's pictures' whole field 0x09 / 0x0A (above), the small pair left empty
                 g_plain6wa = !colourHud;
-                g_wide6wa = g_plain6wa && !g_hud05 && !g_small6wa && !cdetect::besideHud(g_state6wa);
+                g_wide6wa = g_plain6wa && !g_hud05 && !g_small6wa && !cdetect::besideHud(place6wa());
                 // the small pair hidden too: it lies over the big one, and once swapped in it stayed on, its right edge
                 // (about x 190 of 0x09) shading our sign there (car 2026-12-18, also with the cluster's bar never used)
                 if (g_wide6wa) { clearInst(k6waWideA); clearInst(k6waWideB); visible(layout.drawA, false); visible(layout.drawB, false); }

@@ -175,6 +175,11 @@ int main() {
     check("the HUD off: in the cluster", !cdetect::onHud(0x1C78 & 0x4004, 0, 0) && !cdetect::onHud(0x1000 & 0x4004, 226, 160));
     check("the small pair at full size: 5C7C alone", cdetect::besideHud(0x5C7C & 0x4004) && !cdetect::besideHud(0x5C78 & 0x4004) &&
           !cdetect::besideHud(0x1C78 & 0x4004) && !cdetect::besideHud(-1));
+    check("5478, then the size of the cluster: moved there", cdetect::placeWord(0x5478 & 0x4004, true, 226, 160) == 0x4004);
+    check("... then the size of the HUD: back on it", cdetect::placeWord(0x5478 & 0x4004, true, 184, 94) == 0x4000);
+    check("5C7C, then the size of the HUD: moved there", cdetect::placeWord(0x5C7C & 0x4004, true, 184, 94) == 0x4000);
+    check("the word after the size: the word", cdetect::placeWord(0x4000, false, 226, 160) == 0x4000 && cdetect::placeWord(0x4004, false, 184, 94) == 0x4004);
+    check("the HUD off or no word: as it is", cdetect::placeWord(0x1C78 & 0x4004, true, 184, 94) == 0 && cdetect::placeWord(-1, true, 184, 94) == -1);
     check("no word: by the size", cdetect::onHud(-1, 184, 94) && !cdetect::onHud(-1, 226, 160) && !cdetect::onHud(-1, 0, 0));
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;

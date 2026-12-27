@@ -48,6 +48,10 @@ enum Kind { kUsual,
             kInCluster,  // ... with the HUD on and the guidance in the cluster (the F82's M view)
             kHudOff,     // ... with the HUD off
             kOldSize,    // ... on the HUD, but the last size it named was the cluster's
+            kSizeOnly,   // ... on the HUD, to the cluster and back: only the size says so, the word is not sent and stays
+                         // the old one when asked for (mecombat's F33, 268)
+            kSizeStays,  // ... the same, left in the cluster
+            kSizeAsked,  // ... the same, but the word is the new one when asked for
             kNoHud,      // ... as one without (C03-C0A): never asked where the guidance shows
             kWide,       // the colour layout's list (C00-C07), but area 0x15 refused every time (tofandao-stack, 102)
             kElsewhere,  // the colour layout's kind at 0102; 0101 has no such block (T3GGS' F26, GeorJon4's F25, 287)
@@ -77,6 +81,9 @@ const Setup kSetups[] = {
     { "6wa-incluster", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kInCluster },
     { "6wa-hudoff", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kHudOff },
     { "6wa-oldsize", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kOldSize },
+    { "6wa-sizeonly", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kSizeOnly },
+    { "6wa-sizestays", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kSizeStays },
+    { "6wa-sizeasked", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kSizeAsked },
     { "6wa-nohud", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kNoHud },
     { "6wa-wide", { "--seconds", "99999", 0 }, { 0 }, false, true, 1000000, kWide },
     { "6wa-wide-forced", { "--6wa", 0 }, { 0 }, false, true, 1000000, kWide },
@@ -316,8 +323,10 @@ public:
             return true;
         }
         if (m.fblock == 0x82 && m.inst == 0 && m.fkt == 0xC01 && m.opType == 1 &&
-            (kind == host::kOnHud || kind == host::kInCluster || kind == host::kHudOff || kind == host::kOldSize)) {
-            const uint8_t word[] = { (uint8_t)(kind == host::kHudOff ? 0x1C : 0x5C), (uint8_t)(kind == host::kInCluster ? 0x7C : 0x78) };
+            (kind == host::kOnHud || kind == host::kInCluster || kind == host::kHudOff || kind == host::kOldSize ||
+             kind == host::kSizeOnly || kind == host::kSizeStays || kind == host::kSizeAsked)) {
+            const bool inCluster = kind == host::kInCluster || (kind == host::kSizeAsked && host::g_iter >= 100);
+            const uint8_t word[] = { (uint8_t)(kind == host::kHudOff ? 0x1C : 0x5C), (uint8_t)(inCluster ? 0x7C : 0x78) };
             answer(m, 0xC, std::vector<uint8_t>(word, word + 2));
             return true;
         }
@@ -404,6 +413,8 @@ static void injected(long iter) {
     if (k == host::kNavSays && (iter == 2 || iter == 100)) g_most.size(0x202A, 0xC, 184, 94);
     if (iter == 2 && !strcmp(host::g_setup->name, "6wb-forced6wa-hud")) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C79, 0);
     if (k == host::kOldSize && iter == 2) g_most.size(0x0101, 0x2, 226, 160);
+    if ((k == host::kSizeOnly || k == host::kSizeStays || k == host::kSizeAsked) && iter == 100) g_most.size(0x0101, 0x2, 226, 160);
+    if (k == host::kSizeOnly && iter == 200) g_most.size(0x0101, 0x2, 184, 94);
     if (k != host::kMoves) return;
     if (iter == 2) g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x1C78, 0);
     if (iter == 100) { g_most.says(0x0101, 0x82, 0xC01, 0xC, 0x5C78, 0); g_most.size(0x0101, 0x2, 184, 94); }
@@ -490,7 +501,7 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
           shows >= 4 && hides >= 3);
     if (shapes) check(who + ": manoeuvres drawn", polys > 100);
     else check(who + ": without the shape files no manoeuvre is drawn", strayPolys == 0);
-    if (shapes && s.kind == host::kInCluster) check(who + ": BMW's arrow where its own navigation draws it", factoryArrows > 0);
+    if (shapes && (s.kind == host::kInCluster || s.kind == host::kSizeOnly || s.kind == host::kSizeStays || s.kind == host::kSizeAsked)) check(who + ": BMW's arrow where its own navigation draws it", factoryArrows > 0);
     if (shapes && (!strcmp(s.name, "6wa") || !strcmp(s.name, "6wa-hud05"))) {
         check(who + ": near, a roundabout's picture with the way out is BMW's, for each of the three ways", redPicture.size() == 3);
         check(who + ": near, a roundabout with its exit's number stays our ring", redNumbered.empty());
@@ -536,9 +547,10 @@ static Area15 area15(const std::string& path) {
 // which pairs of a 6WA the arrows went into, in their order: w the wide 0x09 / 0x0A, s the small 0x05 / 0x06, c the colour
 // layout's 0x04 / 0x05; B a 6WB's area shown; how often "guidance active" (52/00 fkt 276) went out; and BMW's bar 0x16
 // sent while the arrows went into the wide pair, and into the small one
-struct Pairs { std::string order; int active, asked01, barWide, barSmall, over, overBmw; };
+// shown: how often the guidance area was shown (everything drawn again)
+struct Pairs { std::string order; int active, asked01, barWide, barSmall, over, overBmw, shown; };
 static Pairs pairs(const std::string& path) {
-    Pairs r; r.active = r.asked01 = r.barWide = r.barSmall = r.over = r.overBmw = 0;
+    Pairs r; r.active = r.asked01 = r.barWide = r.barSmall = r.over = r.overBmw = r.shown = 0;
     bool bmw = false;
     FILE* f = fopen(path.c_str(), "r");
     if (!f) return r;
@@ -549,6 +561,7 @@ static Pairs pairs(const std::string& path) {
         if (!strncmp(line, "276 ", 4) && strstr(line, "52/00: 01")) ++r.active;
         if (!strncmp(line, "276 ", 4) && strstr(line, "52/00: 00")) ++(bmw ? r.overBmw : r.over);
         if (!strncmp(line, "C01 op1", 7)) ++r.asked01;
+        if (!strncmp(line, "204 ", 4) && strstr(line, "82/00: 00 01 01")) ++r.shown;
         if (!strncmp(line, "227 ", 4) && strstr(line, "82/00: 00 16 ") && !r.order.empty())
             ++(r.order[r.order.size() - 1] == 's' ? r.barSmall : r.barWide);
         if (!strncmp(line, "204 ", 4) && strstr(line, "82/00: 00 17 01")) c = 'B';
@@ -615,6 +628,7 @@ int main(int argc, char** argv) {
         { "6wa-f15-later", "wc", true }, { "6wa-silent", "w", true }, { "6wa-refuses", "wc", true },
         { "6wb-found", "B", false }, { "6wb-forced6wa", "s", true }, { "6wa-moves", "wsw", true }, { "6wa-navsays", "w", true },
         { "6wa-onhud", "s", true }, { "6wa-incluster", "s", true }, { "6wa-hudoff", "w", true }, { "6wa-oldsize", "s", true },
+        { "6wa-sizeonly", "s", true }, { "6wa-sizestays", "s", true }, { "6wa-sizeasked", "s", true },
         { "6wa-found", "w", true }, { "6wa-nohud", "w", true }, { "6wa-wide", "c", false }, { "6wa-wide-forced", "c", false },
         { "6wa-wide-off", "w", true }, { "6wa-wide-forced-off", "w", true }, { "6wa-f15-off", "w", true },
         { "6wa-refuses-off", "w", true }, { "6wa-moody", "w", true },
@@ -632,6 +646,14 @@ int main(int argc, char** argv) {
     check("moved to the HUD and back: BMW's bar in both", went["6wa-moves"].barWide > 0 && went["6wa-moves"].barSmall > 0);
     check("on the HUD from the start: BMW's bar in the small pair alone", went["6wa-onhud"].barSmall > 0 && !went["6wa-onhud"].barWide);
     check("the HUD on, the guidance in the cluster: BMW's bar", went["6wa-incluster"].barSmall == went["6wa"].barWide);
+    check("moved by the size alone, there and back: drawn again each time", went["6wa-sizeonly"].shown == went["6wa-onhud"].shown + 2);
+    check("... then the same stream as on the HUD from the start", !found["6wa-sizeonly"].tail.empty() &&
+          found["6wa-sizeonly"].tail == found["6wa-onhud"].tail);
+    check("moved to the cluster by the size alone: drawn again once, the stream of one that says so", !found["6wa-sizestays"].tail.empty() &&
+          went["6wa-sizestays"].shown == went["6wa-onhud"].shown + 1 && found["6wa-sizestays"].tail == found["6wa-incluster"].tail);
+    check("... with the word right when asked for: the same, not drawn twice", went["6wa-sizeasked"].shown == went["6wa-sizestays"].shown &&
+          found["6wa-sizeasked"].tail == found["6wa-incluster"].tail);
+    check("... and the word asked for once more at each move", went["6wa-sizeonly"].asked01 == 3 && went["6wa-sizeasked"].asked01 == 2);
     check("the HUD off: the same stream as a plain 6WA", !found["6wa-hudoff"].tail.empty() && found["6wa-hudoff"].tail == found["6wa"].tail);
     check("a 6WB forced to 6WA with its HUD on: the same stream", !found["6wb-forced6wa"].tail.empty() &&
           found["6wb-forced6wa-hud"].tail == found["6wb-forced6wa"].tail);
