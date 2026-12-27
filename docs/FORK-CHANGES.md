@@ -87,7 +87,7 @@ screen.
 sounds come over the Android Auto connection (CarPlay's the same way, `cp_audio`) and are mixed at 48 kHz stereo (media
 turned down under prompts, acks once played). Since 2026-12-06 (user; OrpheeGT's finding) the mix goes into io-amp input
 `input_multich_0`, which plays as main source **`f3`**, iDrive's Online Entertainment 1: 8 channels, 16-bit, 44.1 kHz
-(left on channel 0, right on 1, zeros on 2..7; one linear 48 -> 44.1 kHz step at the output), 4096-byte buffers, 11 in
+(left and right on channels 0 / 1 and, since 2026-12-27, on 2 / 3 too; zeros on 4..7; one 48 -> 44.1 kHz step at the output), 4096-byte buffers, 11 in
 flight (about 64 ms, as before; 3 if the input refuses 11). Only the first program to open that input is heard, so it
 is opened at the session start and kept open, and `nbt_knob` asks for `f3` only once `/fs/ram3/nbt-aa-out-open` exists
 (at most 3 s). Why: cars with rear-seat screens refuse `f6` (it belongs to the rear there; GitHub issue #73: no music).

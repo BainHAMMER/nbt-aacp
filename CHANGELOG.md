@@ -34,6 +34,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Early NBT software (2012, early 2013)
 
+- **Music on the normal playback method with 2013 software (B13185A, B13322A).** It was silent there and only Legacy (F6) worked.
+  That sound input has 8 channels: BMW's 2014 software plays the first two, the 2013 one plays from the third on, and we only filled
+  the first two. Now both pairs are filled, the way BMW's own player does it (#348): host, not heard in a 2013 car yet.
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): host.
