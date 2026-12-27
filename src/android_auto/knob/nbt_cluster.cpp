@@ -1016,7 +1016,8 @@ gv::Items gvLaneItems(const gv::Display& d, const std::vector<Lane>& lanes) {   
     }
     return v;
 }
-void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLanes, gvLaneItems(d, lanes)); }
+// shown again after each draw, as gvSymbol: hidden by something else, the row stayed away for the whole drive (buzzer, discussion 369)
+void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLanes, gvLaneItems(d, lanes)); visible(kLanes, true); }
 // BMW's view kind for the frame (gv::viewOf; far while a loaded display lacks it). A reached destination (DRA) from the
 // frame its phase turns NOW, for gv::kArrivedMs: BMW's trigger ("final destination reached", 0x849e6fa) is not decoded,
 // this one is inferred. since: when the destination's NOW began (0: not in it)
