@@ -142,6 +142,12 @@ Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster
   - No `cluster-6wa` file then.
 - A 6WA-extended with a head-up display: the cluster tells the navigation the size of the drawing area (52/00 fkt CFF), 184 x
   94 on the HUD, 226 x 160 in the cluster. The picture follows it, and is drawn again when the guidance moves (268).
+  That size only comes with a move. At the start the cluster's state word tells instead (82/00 C01, asked for once):
+  `5C78` the guidance is on the HUD, `5C7C` the HUD is on but the guidance is in the cluster (F82).
+  With `5C7C` the picture goes into 0x05 / 0x06 at its full size, as BMW's own navigation sends it on an F34 (69): the cluster
+  shows nothing of 0x09 / 0x0A there (F82, 268): car (F82). With the HUD off it stays in 0x09 / 0x0A (F33).
+  An F33 names a new size at each move but never sends the word (268), so whichever changed last counts, and the word is
+  asked for again after a new size: car (F33).
   The HUD's size is then `0.66,58,45`, which fits on an F34, an F82 and two F32s (69, 70, 240, 45).
   `hud-6wa-05` still forces the HUD's size and place.
 - A 6WA-extended gets "route guidance active" without the file `guidance-active`; `guidance-active-off` keeps it away.

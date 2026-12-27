@@ -15,6 +15,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
   the 6WA-full, F32 with the 6WA-extended, no files set).
+- **6WA-extended with a head-up display: the arrow is whole from the start.** It came cut off in the HUD until you switched the HUD
+  off and on once. It also moves at once now when you switch the HUD on or off during a route, and it shows in the cluster
+  when the HUD is on but the guidance is not (mecombat, Deadlesszombie, ghreyy59 and logisk, discussion 268): car (F33, F82, and F30
+  also after sleep).
 - **6WA-full: the speed limit and the alert moved left of the arrow.** A right turn went through them (logisk, #304): host.
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).

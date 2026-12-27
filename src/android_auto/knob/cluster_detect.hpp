@@ -118,5 +118,22 @@ inline bool navSize(const uint8_t* d, size_t len, int& w, int& h) {
     return true;
 }
 inline bool hudSized(int w, int h) { return w > 0 && w <= 200 && h > 0 && h <= 120; }
+// Whether a 6WA's guidance shows on its head-up display. The size comes only when the guidance moves, so at the start it is
+// not known, or an old one: the arrow came cut off until the HUD was switched off and on (mecombat's F33, discussion 268).
+// The cluster's state word (82/00 C01) can be asked for at any time: 0x4000 the HUD is on, 0x0004 the guidance is in the
+// cluster all the same (the F82: 5C78 on the HUD, 5C7C in the cluster). state: the word, -1 not known. Without the HUD
+// bit the size decides, as before
+inline bool onHud(int state, int w, int h) {
+    return state > 0 && (state & 0x4000) ? !(state & 0x0004) : hudSized(w, h);
+}
+// The word as the last size corrects it. mecombat's F33 (268) named a new size at each move, but never sent the word: the old
+// one won, and the arrow stayed drawn for the other place. sizeNewer: the size changed after the word last did
+inline int placeWord(int state, bool sizeNewer, int w, int h) {
+    if (!sizeNewer || state <= 0 || !(state & 0x4000)) return state;
+    return hudSized(w, h) ? state & ~0x0004 : state | 0x0004;
+}
+// The HUD on, the guidance in the cluster: BMW's navigation draws its picture into the small pair 0x05 / 0x06 there, at its full
+// size (F34, factory trace, discussion 69). The cluster takes the wide pair 0x09 / 0x0A too, but shows nothing of it (F82, 268)
+inline bool besideHud(int state) { return state > 0 && (state & 0x4004) == 0x4004; }
 
 }  // namespace cdetect
