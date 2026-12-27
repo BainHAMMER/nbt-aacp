@@ -561,6 +561,33 @@ static void test_publish(void)
     alt_pub_reading(&p, &a, 600);
     check("publish: then a card", alt_pub_tick(&p, 900, 0));
     check("publish: the end clears ours", alt_pub_end(&p));
+
+    /* a roundabout with its exit's number says not which way round: as the last one shown that did (discussion 327) */
+    memset(&p, 0, sizeof(p));
+    struct ac_result num = card(34, "300", "Ring Rd"), left = card(32, "200", "First St"), right = card(34, "100", "Second St");
+    num.exit_no = 1;
+    left.has_angle = right.has_angle = 1;
+    left.angle = right.angle = 90;
+    alt_pub_reading(&p, &num, 0);
+    check("numbered ring: none seen before, as recorded", alt_pub_tick(&p, 300, 0) && p.shown.type == 34);
+    alt_pub_reading(&p, &left, 1000);
+    alt_pub_reading(&p, &num, 1033);
+    check("numbered ring: a clockwise one that did not stand tells nothing", alt_pub_tick(&p, 1333, 0) == 0 && p.shown.type == 34);
+    alt_pub_reading(&p, &left, 2000);
+    check("numbered ring: a clockwise one", alt_pub_tick(&p, 2300, 0) && alt_same(&p.shown, &left));
+    num.type2 = 34;
+    alt_pub_reading(&p, &num, 3000);
+    check("numbered ring: clockwise after it, the number kept, no angle, the next one too", alt_pub_tick(&p, 3300, 0) &&
+          p.shown.type == 32 && p.shown.exit_no == 1 && !p.shown.has_angle && p.shown.type2 == 32);
+    alt_pub_reading(&p, &num, 3400);
+    check("numbered ring: the same picture again is no new card", !alt_pub_tick(&p, 3800, 0));
+    alt_pub_end(&p);
+    alt_pub_reading(&p, &num, 5000);
+    check("numbered ring: still clockwise when the phone connects again", alt_pub_tick(&p, 5300, 0) && p.shown.type == 32);
+    alt_pub_reading(&p, &right, 6000);
+    check("numbered ring: one the other way round", alt_pub_tick(&p, 6300, 0) && alt_same(&p.shown, &right));
+    alt_pub_reading(&p, &num, 7000);
+    check("numbered ring: and as recorded after it", alt_pub_tick(&p, 7300, 0) && p.shown.type == 34 && p.shown.type2 == 34);
 }
 
 int main(int argc, char** argv)
