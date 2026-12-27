@@ -57,8 +57,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   read as 2 (found by AlexGrm203, discussion 327): car (F36, wireless).
 - **Waze's roundabouts in left-hand traffic had no arrow,** only the distance and the street: their picture goes round the
   other way. They are drawn clockwise now, as Apple Maps' already were. On Waze's black card a roundabout was not known in
-  right-hand traffic either, and nor was one left three quarters round (found by AlexGrm203, discussion 327): host, with the
-  pictures from that car.
+  right-hand traffic either, and nor was one left three quarters round (found by AlexGrm203, discussion 327): car (F36 with
+  HUD, on the left), right-hand traffic: host.
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
   new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
   seen in a car's log, F36, NBT_L15184A).
