@@ -1427,6 +1427,7 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
 {
     void* b = 0;
     size_t size = 0;
+    long long asked;
     int r;
     if (o->primed >= (o->buffers > 3 ? o->buffers - 1 : 2)) {
         const long long due = o->last_write + o->package_ms - 2, now = ms_now();
@@ -1444,6 +1445,7 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         sleep_ms(2);
         return 0;
     }
+    asked = ms_now();   /* the next package is due one package time after this one was asked for, not after it was filled */
     fill((short*)b, (unsigned)(size / o->frame_bytes));
     if (!g_calls)   /* the web page's copy, only while somebody listens there; never a call */
         nbt_sound_put(o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)b, (unsigned)(size / o->frame_bytes),
@@ -1455,7 +1457,7 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         return 0;
     }
     ++o->primed;
-    o->last_write = ms_now();
+    o->last_write = asked;
     return 1;
 }
 
