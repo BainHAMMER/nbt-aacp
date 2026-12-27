@@ -458,7 +458,7 @@
           <checkbox id="828" action="703" model="791" textModel="757" text="Listen to CarPlay / Android Auto"/>
           <!-- -24 .. +24 dB in 3 dB steps, heard while it is turned (changeAction 1111), text by the value -->
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
-          <!-- decoder.volpill (Compact) / decoder.novolume (Disabled), none: BMW's popup; nbt_decoder -->
+          <!-- decoder.volpill (Compact: by the phone's kind) / decoder.novolume (Disabled), none: BMW's popup; nbt_decoder -->
           <list id="4080" model="4081" action="4082"/>
           <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->
           <list id="4060" model="4061" action="4062"/>
