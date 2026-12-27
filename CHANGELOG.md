@@ -72,6 +72,14 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   off: host.
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
+- **Waze on CarPlay in miles, feet or yards.** "0.3 mi" was read as 3 metres, so the cluster and the head-up display showed 0 m,
+  and in feet or yards the whole card was dropped, arrow and street too. Kilometres with a point were wrong as well: "1.2 km" was
+  read as 2 (found by AlexGrm203, discussion 327): car (F36, wireless).
+- **Waze's roundabouts in left-hand traffic had no arrow,** only the distance and the street: their picture goes round the
+  other way. They are drawn clockwise now, as Apple Maps' already were, except the ones with an exit number in them: those
+  still go round the wrong way (ghreyy59, #397). On Waze's black card a roundabout was not known in right-hand traffic either,
+  and nor was one left three quarters round (found by AlexGrm203, discussion 327): car (F36 with HUD, on the left), right-hand
+  traffic: host.
 - **Android Auto on a still screen stays.** TEL's phone list went after 5 s and left iDrive's empty page: the phone sends no
   new picture while nothing moves, and we took that for a phone that is gone (EdoKrajcir, #318): host (the cause
   seen in a car's log, F36, NBT_L15184A).
