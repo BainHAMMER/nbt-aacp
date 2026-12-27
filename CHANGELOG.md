@@ -34,6 +34,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Roller on the steering wheel with the radio on: a long push no longer opens our overlay menu.** iDrive gets the roller too,
   so every turn in the menu changed the station. Choose the overlay in Settings then (found by harryberlin, discussion 319):
   car (F11, 6WB, Android Auto, a first test).
+- **The lane row comes back during a route.** It was switched on once, when the guidance started, and stayed away for the rest of
+  the drive if anything hid it. Now every new lane picture switches it on again (buzzer, discussion 369): host.
 - **A 6WB retrofitted into a car still coded for a 6WA gets its arrows by itself.** iDrive's own navigation goes by the coding
   (`KOMBI_AUFLOESUNG` in HU_NBT 3000) and never asks the cluster; ours follows it now, no `cluster-6wa` file needed (znaximus and
   5yjd48s9v2-commits, discussion 156): host. Also when the cluster answers for a head-up display without having one, as in
@@ -46,10 +48,13 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **Music on the normal playback method with 2013 software (B13185A, B13322A).** It was silent there and only Legacy (F6) worked.
   That sound input has 8 channels: BMW's 2014 software plays the first two, the 2013 one plays from the third on, and we only filled
-  the first two. Now both pairs are filled, the way BMW's own player does it (#348): host, not heard in a 2013 car yet.
+  the first two. Now both pairs are filled, the way BMW's own player does it (#348): car (F10 and F31 with
+  B13185A, F11 with B13322A).
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): host.
+- **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
+  full CPU each, just while CarPlay was starting (MrMobbss's logs, #348): host.
 - **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
   in f20bmw2013's logs, JayJay3071/nbt-android-auto #269): host.
 
@@ -71,6 +76,12 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Phone and Wi-Fi
 
+- **The navigation voice no longer stutters with "Mute audio when announcing navigation" ticked (CarPlay).** On F3 it was written 2
+  to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
+  OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were
+  done with it, as Android Auto has had it since 21 December: host.
+- **Unticking an iPhone in Settings > Connections > Wireless ends its CarPlay.** Only its Bluetooth link went, the CarPlay on Wi-Fi
+  went on till the end of the drive (allexxm2003-crypto, #249): host.
 - **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
   and with a phone ticked for wireless, the car's own Wi-Fi module is started 10 s after the cable phone is gone. When the
   phone came back within the 7 s that takes, we killed BMW's tool halfway, and the head unit's network program crashed
