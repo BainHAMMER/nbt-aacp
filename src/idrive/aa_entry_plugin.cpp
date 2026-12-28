@@ -1824,8 +1824,9 @@ public:
             }
             if(access(kHidden,F_OK)!=0)g_aaLeftMs=now_ms();   // lost the focus with the picture on screen
             if(redirectJump(e))return true;   // iDrive's jump after a redirected key: BACK at once (see kRedirect)
-            // not where the picture comes straight back over iDrive's page: a show request, a call's screens
-            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
+            // not where the picture comes straight back over iDrive's page: a show request, a call's screens, PHONE's jump (also
+            // when nbt_knob's word of the press, kPhoneBack, is there but not read yet: 2 of 8 presses in mecombat's log, 268)
+            if(now_ms()>=e->showUntilMs&&!g_callUp&&!g_cs.on&&!g_phoneJumpFromMs&&access(kPhoneBack,F_OK)!=0&&!callCover(e->running,e->holdFocused()))e->behind(e->holdVisible());
             e->check(150);             // decide after the HMI has finished its transition (see Checker)
         }
         return true;
@@ -1859,7 +1860,11 @@ public:
         if(e->holdFocused())return true;
         if(visible){readStatus(&e->running);e->arrive(6);e->keyWatch.start();}
         const bool was=access(kBehind,F_OK)==0;
-        if(!callCover(e->running,false))e->behind(visible);
+        // Our own BACK brings the page back (iDrive's jump at PHONE or a redirected key taken off): the picture is still in front
+        // (nbt_decoder hides it after 400 ms only) and stays there. Behind iDrive's window until the focus came, 1-6 ms later, it
+        // was a black flash at each press (mecombat's F33, discussion 268)
+        const bool ownBack=visible&&!g_pdcActive&&now_ms()-g_ownBackMs<1500;
+        if(!ownBack&&!callCover(e->running,false))e->behind(visible);
         if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
         return true;
     }
