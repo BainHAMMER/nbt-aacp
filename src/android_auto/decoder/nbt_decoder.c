@@ -4,13 +4,12 @@
  * SIMD assembly, scripts/ffmpeg_qnx.py) and handed to libnmsdk's INvVideo, which converts every picture into its own
  * NV24 surfaces and composites the stream into iDrive's EARLYVIDEO layer; libwal_nvidia places, raises and shows it.
  *
- *   nbt_decoder --input FIFO [--ready FILE] [--size WxH] [--fps 30|60]
+ *   nbt_decoder --input FIFO [--ready FILE] [--size WxH]
  *   nbt_decoder --bench FILE         decode only, as fast as possible, and print the rate (no display needed)
  *
  *   --input  Annex B stream; one writer per Android Auto session, the program stays for the next one
  *   --ready  created whenever the program waits for a writer (native_service starts the session after it)
  *   --size   window size on the display (default 1280x480; split screen 800x480)
- *   --fps    stream rate given to the car (default 30): picture timestamps and how long the car holds each picture
  *   --rows   show only the top N rows of the phone's picture (1280x720 canvas with the interface in its top 480 rows:
  *            --rows 480 shows them 1:1 on the 1280x480 display)
  *   --hw     decode with the car's own hardware H.264 decoder (test, 2026-11-22): FFmpeg only parses (hwaccel
@@ -184,12 +183,16 @@ static struct { void** methods; } g_callback = {g_callback_methods};
 static struct {
     const char* input;
     const char* ready;
-    int width, height, fps, bench;
+    int width, height, bench;
     long stale_ms, repeat_ms;
     int rows;   /* 0 = the whole picture */
     int hw;     /* --hw */
     int hwscale; /* --hw-scale: hardware decoding with --rows into stream buffers of the whole coded height (scaled twice) */
-} g_opt = {0, 0, 1280, 480, 30, 0, 5000, 50, 0, 0, 0};
+} g_opt = {0, 0, 1280, 480, 0, 5000, 50, 0, 0, 0};
+/* the car's stream, also when the phone is asked for 30 (decoder.30fps): below 32 the car holds every picture for two
+ * refreshes, and with that the picture stopped for good at the start, each call waiting its 3 s (VideoFrame 0x800f0053,
+ * VideoDecode 0x80110053; 3 cars, every log with 30: discussion 418, JayJay 173 and 281). Phones that send 30 run on 60. */
+enum { STREAM_FPS = 60 };
 
 /* rows of a decoded picture that are shown */
 static int shown_rows(int height) { return g_opt.rows && height > g_opt.rows ? g_opt.rows : height; }
@@ -471,7 +474,7 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
     if (g_handed_back)
         *(void**)((uint8_t*)g_car.stream + CVIDEO_CAPTURE_AT) = 0;
     g_turn = 0;
-    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, decoder, 0, 0, 0, 50000000u, 0,
+    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)STREAM_FPS, 0, decoder, 0, 0, 0, 50000000u, 0,
                                     surfaces, STREAM_ID};
     nvl = nv_lock();
     r = ((nv_configure_fn)nv_method(nv, NV_CONFIGURE))(nv, g_car.stream, &conf);
@@ -517,7 +520,7 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
             close(fd);
     }
     say("video: stream %dx%d (buffers %dx%d) at %d fps, id %d, %s (window %lu, %dx%d on the display)", w, h, w, out_h,
-        g_opt.fps, STREAM_ID, decoder ? "decoded by the car" : "pictures from the CPU", g_car.window, g_opt.width,
+        STREAM_FPS, STREAM_ID, decoder ? "decoded by the car" : "pictures from the CPU", g_car.window, g_opt.width,
         g_opt.height);
     panel_open();
     ui_unlock(ui);
@@ -664,7 +667,7 @@ static void car_present(const struct picture* p, int repeat)
     }
     const uint8_t* planes[3] = {p->y, p->uv, 0};
     const uint32_t pitches[3] = {(uint32_t)g_car.w, (uint32_t)g_car.w, 0};
-    const int64_t pts = (int64_t)++presented * 1000000 / g_opt.fps;   /* every hand-over, repeats too */
+    const int64_t pts = (int64_t)++presented * 1000000 / STREAM_FPS;   /* every hand-over, repeats too */
     const long long t0 = now_us();
     int nvl = nv_lock();
     int r = ((nv_frame_fn)nv_method(g_car.nv, NV_FRAME))(g_car.nv, g_car.stream, FORMAT_NV12, planes, pitches, pts,
@@ -3639,7 +3642,7 @@ static VdpStatus hw_render(VdpDecoder decoder, VdpVideoSurface target, VdpPictur
         g_hw.table[2 * i + 1] = 0;
     }
     void* surface = g_hw.surf[target] ? g_hw.surf[target] : (void*)-1;
-    g_hw.pts += 1000000 / g_opt.fps;
+    g_hw.pts += 1000000 / STREAM_FPS;
     const long long t0 = now_us();
     const int nvl = nv_lock();
     const int r = ((nv_decode_fn)nv_method(g_car.nv, NV_DECODE))(g_car.nv, g_car.stream, list, count, g_hw.pts, 0,
@@ -3720,7 +3723,7 @@ static int car_reconfigure_hw(int w, int h, int pic_w, int pic_h)
     const int rows = shown_rows(pic_h);
     const struct rect source = {0, 0, (uint32_t)pic_w, (uint32_t)rows};
     const struct rect destination = {0, 0, (uint32_t)g_car.buf_w, (uint32_t)g_car.out_h};
-    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)g_opt.fps, 0, DECODER_H264, 0, 0, 0,
+    const struct conf_video conf = {(uint32_t)w, (uint32_t)h, 1.0f, (float)STREAM_FPS, 0, DECODER_H264, 0, 0, 0,
                                     50000000u, 0, HW_HANDLES, STREAM_ID};
     void* nv = g_car.nv;
     uint32_t* const seq_slot = (uint32_t*)((uint8_t*)g_car.stream + CVIDEO_SEQ_AT);
@@ -4355,7 +4358,7 @@ static int kd_main(int argc, const char* const* argv)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: nbt_decoder --input FIFO [--ready FILE] [--size WxH] [--fps 30|60] [--rows N] [--hw] [--hw-scale]\n"
+    fprintf(stderr, "usage: nbt_decoder --input FIFO [--ready FILE] [--size WxH] [--rows N] [--hw] [--hw-scale]\n"
                     "       nbt_decoder --bench FILE\n");
     return 2;
 }
@@ -4382,10 +4385,6 @@ int main(int argc, char** argv)
         } else if (!strcmp(a, "--rows") && value) {
             g_opt.rows = atoi(argv[++i]);
             if (g_opt.rows < 2)
-                return usage();
-        } else if (!strcmp(a, "--fps") && value) {
-            g_opt.fps = atoi(argv[++i]);
-            if (g_opt.fps != 30 && g_opt.fps != 60)
                 return usage();
         } else
             return usage();
@@ -4417,8 +4416,8 @@ int main(int argc, char** argv)
     char timeout[16];
     snprintf(timeout, sizeof(timeout), "%ld", read_number(RT_DIR "/decoder.timeout", 3000));
     setenv("NV_NMSDK_TASK_TIMEOUT_MS", timeout, 0);
-    say("nbt_decoder: %s %s, window %dx%d, %d fps, stale %ld ms, repeat after %ld ms%s%s", g_opt.bench ? "bench" : "input",
-        g_opt.input, g_opt.width, g_opt.height, g_opt.fps, g_opt.stale_ms, g_opt.repeat_ms,
+    say("nbt_decoder: %s %s, window %dx%d, stale %ld ms, repeat after %ld ms%s%s", g_opt.bench ? "bench" : "input",
+        g_opt.input, g_opt.width, g_opt.height, g_opt.stale_ms, g_opt.repeat_ms,
         g_opt.rows ? ", top rows only" : "", g_opt.hw ? ", hardware decoding (test)" : "");
     if (g_opt.bench)
         _exit(run());

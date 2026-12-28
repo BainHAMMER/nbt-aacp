@@ -127,6 +127,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   of Mbed TLS that was switched off (measured after OrpheeGT's numbers, #408): host.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
+- **"Limit display rate to 30 FPS" no longer leaves a black screen.** The setting still asks the phone for 30 pictures a second, but
+  the car's own video stream stays at 60, as without it: at 30 it stopped for good in every log we have of it (445990772,
+  discussion 418): host.
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
 - **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
   there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file; a car

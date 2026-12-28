@@ -1614,7 +1614,7 @@ int main(int argc, char** argv)
      * Cinemo (decode_runner) + nbt_hwvideo for each session; the window hides itself while /fs/ram3/nbt-aa-hidden
      * exists. Whole 800x480 canvas: full width (anamorph, stretched to 1280x480) or, with split800, 1:1 in an 800x480
      * window (--size 800x480) so iDrive's split screen stays visible on the right. center800 is not offered here.
-     * decoder.60fps: ask the phone for 60 fps (NBT_VID_FPS) and configure the car's stream for 60 (--fps 60). decoder.args: extra
+     * decoder.60fps: ask the phone for 60 fps (NBT_VID_FPS); the car's stream is set for 60 with and without it. decoder.args: extra
      * arguments for nbt_decoder (one line, after ours). */
     dmode = hw && access("decoder.mode", F_OK) == 0 && access("nbt_decoder", X_OK) == 0;
     /* NBT_AA_BG_FOCUS=1 (decoder mode, user 2026-11-25): while the page is not on screen no video is decoded. Android
@@ -1672,10 +1672,6 @@ int main(int argc, char** argv)
                 printf("[native] decoder.hw: off until the next boot (decoder.hwfail)\n");
             else
                 ndargv[n++] = "--hw";
-        }
-        if (want60) {
-            ndargv[n++] = "--fps";
-            ndargv[n++] = "60";
         }
         ndargv[n] = 0;
         {

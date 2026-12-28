@@ -17,7 +17,7 @@ Used whenever `nbt_decoder` is installed, at 60 fps; no file is needed. Optional
 | File | Effect |
 |---|---|
 | `decoder.off` | Do not use the decoder mode: the old picture path (Cinemo). Without it the decoder mode is used whenever `nbt_decoder` is installed (the installer ships it when the build has it) |
-| `decoder.30fps` | Ask the phone for 30 pictures/s instead of 60. Default: 60 (`NBT_VID_FPS`, core patch `nbt-aad-sdr_builder-video-fps.patch`, and the car's stream set to 60, `--fps 60`) |
+| `decoder.30fps` | Ask the phone for 30 pictures/s instead of 60. Default: 60 (`NBT_VID_FPS`, core patch `nbt-aad-sdr_builder-video-fps.patch`). The car's stream is set to 60 either way |
 | `split800` | The 800x480 picture 1:1 at the left edge (`--size 800x480`), iDrive's split screen stays visible; otherwise stretched to 1280x480 |
 | `decoder.stale` | Milliseconds without a new picture before the window is hidden (default 5000, `0` = never) |
 | `decoder.800` | Full screen: the old 800x480 picture stretched to 1280x480. Default (without it): sharp, the phone draws 1280x720 with its interface in the top 480 rows, shown 1:1 (`--rows 480`); 2.4x the pixels to decode on the CPU |
@@ -42,7 +42,7 @@ Reboot after changing them.
 
 ## How it runs
 
-`native_service` starts `nbt_decoder --input annexb.fifo --ready http.ready [--size 800x480] [--fps 60]` once and
+`native_service` starts `nbt_decoder --input annexb.fifo --ready http.ready [--size 800x480]` once and
 keeps it for all following sessions: each session opens the FIFO as writer and closes it at the end. Starting and
 killing the program per session froze the whole iDrive display when the phone was plugged in again (car
 2026-11-18/19, once "NO SIGNAL" and an iDrive restart).
@@ -168,7 +168,8 @@ Every call is queued to the library's worker thread and waits for it, at most `N
   property `0x1789` of `kdCreateStreamNV`. The library allocates that many NV24 surfaces.
 - **Frame rate:** `OnVideoRenderFrame` holds each picture for two display refreshes when the configured rate is below
   32, for one otherwise. Configured with 30, the stream can show at most 30 pictures/s whatever the phone sends (car
-  2026-11-19 with 60 fps from the phone: every upload took ~31 ms and pictures were dropped); with 60 it shows them all.
+  2026-11-19 with 60 fps from the phone: every upload took ~31 ms and pictures were dropped); with 60 it shows them all. Since 2026-12-28 always 60: with 30 the
+  picture stopped for good at the start on three cars (discussion 418), and a phone that sends 30 runs on 60.
 - **`VideoFrame`:** `EVideoFormat` 1 = NV12 (2/3 = YV12 with U/V in either order, 4/5 = packed 4:2:2). The library
   takes a free surface and converts the picture into it on the CPU (`NVVAVideoSurfacePutBits`, NV12 to NV24): this is
   the ~13-15 ms "upload". It waits for a free surface, and surfaces come back only once the stream is composited on
