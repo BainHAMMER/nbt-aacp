@@ -31,6 +31,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
   way round (bartekbilin's log and logisk's hint, discussion 40): host.
+- **Roller on the steering wheel during a call on the car's own telephone: left to iDrive.** With Android Auto our track list went
+  over the call in the cluster, and ten seconds later it wiped the call too (found and fixed by kaiserdj, #415): car (MINI F56).
 - **Roller on the steering wheel with the radio on: a long push no longer opens our overlay menu.** iDrive gets the roller too,
   so every turn in the menu changed the station. Choose the overlay in Settings then (found by harryberlin, discussion 319):
   car (F11, 6WB, Android Auto, a first test).
