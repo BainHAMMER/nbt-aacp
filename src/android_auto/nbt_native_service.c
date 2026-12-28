@@ -1212,19 +1212,22 @@ static Child g_btlink;   /* nbt_btlink: keeps AAW SDP registered; active mode ac
 
 static void btlink_set_active(int on)
 {
-    if (on) {
+    if (!on)
+        unlink(NBT_BTLINK_ACTIVE);
+    else if (access(NBT_BTLINK_ACTIVE, F_OK)) {
         const int fd = open(NBT_BTLINK_ACTIVE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0)
             close(fd);
-    } else {
-        unlink(NBT_BTLINK_ACTIVE);
     }
 }
 
+/* only while a phone is ticked for wireless: else nothing of ours is in the car's Bluetooth */
 static void btlink_up(void)
 {
     static long long link_next;
-    if (!g_local_wifi || alive(&g_btlink) || ms() < link_next)
+    if (g_local_wifi && wireless_off())
+        end(&g_btlink);   /* before the gate: it closes the phone's channel */
+    if (!g_local_wifi || wireless_off() || alive(&g_btlink) || ms() < link_next)
         return;
     {
         char* args[] = {"./nbt_btlink", 0};
@@ -1343,7 +1346,7 @@ static void local_wifi_down(Child* wifi, Child* gate, const char* why)
     const int was_active = access(NBT_BTLINK_ACTIVE, F_OK) == 0;
     if (!alive(wifi) && !alive(gate) && !was_active)
         return;
-    printf("[native] local wireless: stopping nbt_wifi and nbt_iapgate (%s); nbt_btlink stays passive\n", why);
+    printf("[native] local wireless: stopping nbt_wifi and nbt_iapgate (%s)\n", why);
     btlink_release_iap(gate);   /* closes /dev/IAP1 first; the gate last, it keeps BMW's iPod driver out until then */
     end_within(wifi, WIFI_GRACE);
     end(gate);
@@ -1775,7 +1778,7 @@ int main(int argc, char** argv)
         setenv("LD_LIBRARY_PATH", CINEMO_LIBRARY_PATH, 1);
     }
     /* Start nbt_btlink early in passive mode so AAW UUID is registered in WICOME SDP as soon as BT boots
-     * (even before HMIReady, before any phone is ticked, or while on USB), preventing Samsung/One UI SDP cache misses. */
+     * (even before HMIReady, or while on USB), preventing Samsung/One UI SDP cache misses. */
     unlink(NBT_BTLINK_ACTIVE);
     if (g_local_wifi)
         btlink_up();
