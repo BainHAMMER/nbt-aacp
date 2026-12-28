@@ -1920,7 +1920,13 @@ void callScreenStep(Entry* e,long long now,bool running) {
     }
     if(focused&&!g_cs.driver)g_cs.cpShown=true;
     if(g_backKeyAtMs)return;   // a BACK of ours on its way: judge after it
-    const bool phoneRecent=g_cs.phoneMs&&now-g_cs.phoneMs<2500;
+    // PHONE's jump over CarPlay comes off at once, as without a call (g_phoneJumpFromMs), also when the press hung up: it waited
+    // until the call was over for 1 s, and iDrive's page was there for 0.9 s (mecombat's F33, discussion 268)
+    if(g_cs.phoneMs&&now-g_cs.phoneMs<2500&&!g_cs.driver&&(call?g_cs.cpShown:g_cs.originCp)&&running&&!focused&&!g_pdcActive){
+        g_cs.phoneMs=0;
+        csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");
+        return;
+    }
     if(call){
         g_cs.noCallMs=0;
         if(g_cs.driver||!g_cs.cpShown){   // CarPlay not the call's screen: only a PHONE jump taken off again
@@ -1932,10 +1938,7 @@ void callScreenStep(Entry* e,long long now,bool running) {
         }
         if(running&&!focused&&!g_pdcActive){
             if(!g_cs.lostMs)g_cs.lostMs=now;
-            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){
-                if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump over CarPlay: BACK to CarPlay");}
-                else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
-            }
+            if(now-g_cs.lostMs>=300&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen during the call: CarPlay back",0);}
         } else g_cs.lostMs=0;
         return;
     }
@@ -1956,11 +1959,8 @@ void callScreenStep(Entry* e,long long now,bool running) {
         if(age>=3000)g_cs.on=false;
         return;
     }
-    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended (or a PHONE jump) undone
-        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){
-            if(phoneRecent){g_cs.phoneMs=0;csBack(e,now,"call screen: PHONE jump at the hang-up: BACK to CarPlay");}
-            else{g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
-        }
+    if(g_cs.originCp){   // CarPlay stays: iDrive's return when our 090 ended undone
+        if(running&&!focused&&!g_pdcActive&&now-g_cs.actMs>=1500){g_cs.actMs=now;touch(kShowRequest);plog("call screen: iDrive took the screen at the call's end: CarPlay back",0);}
         if(age>=4000){g_cs.on=false;plog(focused?"call screen: done, CarPlay in front":"call screen: done",0);}
         return;
     }
