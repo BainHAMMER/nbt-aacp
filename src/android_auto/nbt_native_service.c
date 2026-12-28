@@ -191,7 +191,8 @@ static void log_limit(const char* dir, const char* prefix, off_t limit)
 /* where log goes (RAM, or the persistent folder for a session log) and the line it starts with */
 static const char* log_place(char* const args[], const char* log, char* path, size_t size, char* head, size_t hsize)
 {
-    const int kept = g_log_dir && strchr(log, '-');   /* a session's: carplay-1.log */
+    /* a session's: carplay-1.log, and the phones' Bluetooth: a crash of BMW's scp restarts the head unit */
+    const int kept = g_log_dir && (strchr(log, '-') || !strcmp(log, "btlink.log"));
     const char* version = getenv("NBT_AA_VERSION");
     const char* slot = getenv("NBT_AA_SLOT");
     time_t now = time(0);

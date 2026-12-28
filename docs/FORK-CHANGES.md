@@ -237,7 +237,7 @@ The head unit restarted on 2026-12-07 (a crash of the NVIDIA graphics driver, se
 - **Persistent logging** (Advanced > Logging, off by default, user 2026-12-07): boot.sh, at each start of the service,
   turns the package's `logs` over into `logs.prev` first (until then after native_service had started) and, with
   `session-logs`, has native_service (`NBT_AA_LOG_DIR`) write the session programs' logs (`carplay-N`, `nbt_decoder-N`,
-  `capture-N`, `decoder-N`, `hwvideo-N`) and native.log straight into `logs`, line by line, so they reach a crash
+  `capture-N`, `decoder-N`, `hwvideo-N`), btlink.log and native.log straight into `logs`, line by line, so they reach a crash
   (the file system holds back about the last 2 s). Their size: Limits below. A CarPlay session writes about 4 KB a minute (car 2026-12-03). `/fs/ram3/nbt-aa-logging` says it runs at
   this start. restart.sh's snapshot looks in both places; "Save diagnostic logs" takes `logs` and `logs.prev` as
   before. Tested on Linux (the placement, the line, the trimming) and in the emulator (the page); not car-tested.
