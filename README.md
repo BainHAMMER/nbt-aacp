@@ -109,7 +109,7 @@ play music like any other.
 | 5, 6 and 7 Series (F01, F02, F06, F07, F10, F11, F12, F13, F18) | **NBT_O16255A** |
 | 1 and 3 Series (F20, F21, F30, F31, F35) | **NBT_L15184A** |
 
-These are the newest BMW made for them. Music starts with `NBT_B13185A` from 2013, but if you update anyway, take the newest.
+These are the newest BMW lists for them. Music starts with `NBT_B13185A` from 2013, but if you update anyway, take the newest.
 
 - **Who does it:** a BMW dealer, or a coder who flashes head units with E-Sys. It takes about two hours.
 - **It's a real flash, not a USB update.** The car needs a strong power supply the whole time. If it breaks off halfway, the NBT can be dead. Don't
