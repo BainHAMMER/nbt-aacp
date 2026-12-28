@@ -76,6 +76,7 @@ const Setup kSetups[] = {
     { "6wb-found", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kIs6wb },   // stays a 6WB
     { "6wb-forced6wa", { "--6wa", 0 }, { 0 }, false, false, 0, kIs6wb },
     { "6wb-forced6wa-hud", { "--6wa", 0 }, { 0 }, false, false, 0, kIs6wb },   // ... with its HUD on
+    { "6wb-forced-later", { "--6wa", 0 }, { 0 }, false, false, 4, kIs6wb },   // 0x17 refused at first (383)
     { "6wa-found", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kFound },
     { "6wa-onhud", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kOnHud },
     { "6wa-incluster", { "--seconds", "99999", 0 }, { 0 }, false, false, 0, kInCluster },
@@ -107,6 +108,7 @@ FILE* g_out = 0;                    // the stream
 long long g_ms = 1000000;           // the clock
 long g_iter = 0;                    // the main loop's sleeps so far
 int g_asked15 = 0;                  // the questions for area 0x15 so far
+int g_asked17 = 0;                  // ... and for area 0x17
 std::map<std::string, long> g_mtime;   // files the script wrote: when, in the clock's seconds
 long nowS() { return (long)(1700000000 + g_ms / 1000); }
 
@@ -349,6 +351,11 @@ public:
                 return true;
             }
             else if (host::g_setup->f15 && (area == 0x15 || area == 0x16)) { w = 286; h = 150; }
+            else if (kind == host::kIs6wb && host::g_setup->later && (area != 0x17 || ++host::g_asked17 <= host::g_setup->later)) {
+                d.push_back(0x05);   // [00 17 05] as r56jar's F11 (383)
+                answer(m, 0x9, d);
+                return true;
+            }
             else if (!strcmp(host::g_setup->args[0], "--6wb") || kind == host::kIs6wb) { w = 309; h = 330; }
             if (!w) { answer(m, 0xF, std::vector<uint8_t>(1, 0x05)); return true; }
             d.push_back((uint8_t)(w >> 8)); d.push_back((uint8_t)w); d.push_back((uint8_t)(h >> 8)); d.push_back((uint8_t)h);
@@ -512,9 +519,9 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
 // again" on (a layout found late must draw what one found at the start draws)
 // badges: the sign's and the alert's points of the colour layout (without the shape files nothing else is drawn there),
 // left and right: how far they reach
-struct Area15 { int asked, plainDist, colourDist, plainAfterColour, wrongAt, badges, left, right; std::string tail; };
+struct Area15 { int asked, asked17, plainDist, colourDist, plainAfterColour, wrongAt, badges, left, right; std::string tail; };
 static Area15 area15(const std::string& path) {
-    Area15 r; r.asked = r.plainDist = r.colourDist = r.plainAfterColour = r.wrongAt = r.badges = r.right = 0; r.left = 999;
+    Area15 r; r.asked = r.asked17 = r.plainDist = r.colourDist = r.plainAfterColour = r.wrongAt = r.badges = r.right = 0; r.left = 999;
     FILE* f = fopen(path.c_str(), "r");
     if (!f) return r;
     char* line = 0; size_t cap = 0; bool tail = false;
@@ -522,6 +529,8 @@ static Area15 area15(const std::string& path) {
         if (!strncmp(line, "# guidance again", 16)) tail = true;
         const bool q15 = !strncmp(line, "C04 ", 4) && strstr(line, "82/00: 00 15 01");
         if (q15) ++r.asked;
+        const bool q17 = !strncmp(line, "C04 ", 4) && strstr(line, "82/00: 00 17 01");
+        if (q17) ++r.asked17;
         if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 03 ")) { ++r.plainDist; if (r.colourDist) ++r.plainAfterColour; }
         if (!strncmp(line, "210 ", 4) && strstr(line, "82/00: 00 10 ")) ++r.colourDist;
         const char* poly = !strncmp(line, "21D ", 4) ? strstr(line, "82/00: 00 0") : 0;
@@ -537,7 +546,7 @@ static Area15 area15(const std::string& path) {
         const bool qList = !strncmp(line, "000 op1", 7) && strstr(line, "82/00:");
         if (tail && strstr(line, " 0101 82/")) ++r.wrongAt;          // of interest for a cluster at 0102
         if (char* at = strstr(line, " 0102 82/")) at[4] = '1';       // the same stream, whatever its address
-        if (tail && !q15 && !qList) r.tail += line;
+        if (tail && !q15 && !q17 && !qList) r.tail += line;
     }
     free(line);
     fclose(f);
@@ -662,7 +671,7 @@ int main(int argc, char** argv) {
     static const struct { const char* name; const char* order; bool active; } kWent[] = {
         { "6wa", "w", true }, { "6wa-hud05", "s", true }, { "6wa-f15", "c", false }, { "6wa-f15-found", "c", false },
         { "6wa-f15-later", "wc", true }, { "6wa-silent", "w", true }, { "6wa-refuses", "wc", true },
-        { "6wb-found", "B", false }, { "6wb-forced6wa", "s", true }, { "6wa-moves", "wsw", true }, { "6wa-navsays", "w", true },
+        { "6wb-found", "B", false }, { "6wb-forced6wa", "s", true }, { "6wb-forced-later", "ws", true }, { "6wa-moves", "wsw", true }, { "6wa-navsays", "w", true },
         { "6wa-onhud", "s", true }, { "6wa-incluster", "s", true }, { "6wa-hudoff", "w", true }, { "6wa-oldsize", "s", true },
         { "6wa-sizeonly", "s", true }, { "6wa-sizestays", "s", true }, { "6wa-sizeasked", "s", true },
         { "6wa-found", "w", true }, { "6wa-nohud", "w", true }, { "6wa-wide", "c", false }, { "6wa-wide-forced", "c", false },
@@ -694,6 +703,12 @@ int main(int argc, char** argv) {
     check("a 6WB forced to 6WA with its HUD on: the same stream", !found["6wb-forced6wa"].tail.empty() &&
           found["6wb-forced6wa-hud"].tail == found["6wb-forced6wa"].tail);
     check("a 6WB forced to 6WA: no bar 0x16", !went["6wb-forced6wa"].barWide && !went["6wb-forced6wa"].barSmall);
+    check("area 0x17 refused at first: asked until the answer, not after it", found["6wb-forced-later"].asked17 == 5);
+    check("... then the same stream as answered at once", !found["6wb-forced-later"].tail.empty() &&
+          found["6wb-forced-later"].tail == found["6wb-forced6wa"].tail);
+    check("area 0x17 answered at the start: asked once", found["6wb-forced6wa"].asked17 == 1);
+    check("area 0x17: one question at a time with 0x15", found["6wa-f15-never"].asked17 > 10 && found["6wa-f15-never"].asked17 < 40);
+    check("area 0x17: not asked where the list names a 6WA", found["6wa-wide-forced"].asked17 <= 1 && found["6wa-nohud"].asked17 <= 1);
     check("awake later: then the same stream as a plain 6WA", !found["6wa-silent"].tail.empty() && found["6wa-silent"].tail == found["6wa"].tail);
     check("the HUD's size from the navigation alone: the same stream as a plain 6WA", !found["6wa-navsays"].tail.empty() &&
           found["6wa-navsays"].tail == found["6wa-found"].tail && found["6wa-found"].tail == found["6wa"].tail);

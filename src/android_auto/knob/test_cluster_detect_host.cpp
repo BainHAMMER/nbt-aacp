@@ -181,6 +181,10 @@ int main() {
     check("the word after the size: the word", cdetect::placeWord(0x4000, false, 226, 160) == 0x4000 && cdetect::placeWord(0x4004, false, 184, 94) == 0x4004);
     check("the HUD off or no word: as it is", cdetect::placeWord(0x1C78 & 0x4004, true, 184, 94) == 0 && cdetect::placeWord(-1, true, 184, 94) == -1);
     check("no word: by the size", cdetect::onHud(-1, 184, 94) && !cdetect::onHud(-1, 226, 160) && !cdetect::onHud(-1, 0, 0));
+    // a forced 6WA asked for 0x17 again (383): until found, not for the colour layout, not when the list names a 6WA
+    check("forced 6WA, list not known or a C01 one: asked for 0x17", cdetect::ask17(true, false, false, 0) && cdetect::ask17(true, false, false, 0xC01));
+    check("not when found, colour, or not forced", !cdetect::ask17(true, true, false, 0) && !cdetect::ask17(true, false, true, 0) && !cdetect::ask17(false, false, false, 0));
+    check("not when the list names a 6WA", !cdetect::ask17(true, false, false, 0xC00) && !cdetect::ask17(true, false, false, 0xC03));
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }

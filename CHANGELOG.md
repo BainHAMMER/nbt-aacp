@@ -41,6 +41,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   5yjd48s9v2-commits, discussion 156): host. Also when the cluster answers for a head-up display without having one, as in
   5yjd48s9v2-commits' F11 and Ayhan5818's car (discussion 301): host. The full 6WB layout needs that value active and the
   cluster's own `NAVI_NBT_ENABLE` (KOMBI 3000) on "NBT display" (Ayhan5818 and ghreyy59, discussion 301): car (Ayhan5818's).
+- **A 6WB with the file `cluster-6wa` that isn't awake yet at the start gets its arrows too.** It was asked only once whether it is a
+  6WB, and r56jar's refused right then, so the arrows went where it shows nothing. Now it's asked again while a phone is connected
+  (r56jar's log, idea by ghreyy59, discussion 383): host.
 - **One name for each cluster, everywhere: basic, 6WA-extended, 6WA-full and 6WB.** The README shows a photo of each, so you can
   see which one you have.
 
