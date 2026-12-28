@@ -277,6 +277,18 @@ static void oneList() {
     pass(700);
     check("a second push: play / pause, nothing chosen", owner() == kOurs && text().find("Song 8|") != string::npos &&
                                                              access("/fs/ram3/nbt-cp-song", F_OK) != 0 && shows() > n);
+    push();
+    pass(700);
+    check("a push some time later: play / pause again, not from the beginning", access("/fs/ram3/nbt-cp-song", F_OK) != 0);
+    pass(300);
+    push();
+    push();
+    pass(700);
+    string again;
+    if (FILE* f = fopen("/fs/ram3/nbt-cp-song", "r")) { char b[40] = ""; if (fgets(b, sizeof(b), f)) again = b; fclose(f); }
+    check("two quick pushes on the song playing: it is chosen again, and Play", again == "6 5\n" &&
+                                                             logged("song 7 of 25, from its beginning") && logged("CLUSTER_PLAY K 126 1"));
+    unlink("/fs/ram3/nbt-cp-song");
     step(true);
     pass(700);
     put("/fs/ram3/nbt-cp-queue-wait", "");   // the queue changes: the list stays, a choice goes nowhere

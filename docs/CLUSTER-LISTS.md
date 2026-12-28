@@ -85,7 +85,8 @@ Favourites are shown as "★ name", so the list in front is clear at a glance.
 
 A turn of the roller opens the songs around the one playing, that one marked and in focus; turns move, a push plays
 the song in focus (on the one playing: play / pause). A push with no list open opens it too, the song playing in
-focus, so the next push there plays / pauses. Without a queue the roller and the push show the track list (next /
+focus, so the next push there plays / pauses. Two pushes within 0.7 s on the song playing start it over (the first
+pauses it for that moment; not seen in a car yet). Without a queue the roller and the push show the track list (next /
 title / previous). On a car with the M view in the head-up display off the list shows in the HUD, with it on in the
 cluster (seen on an F32 with a 6WA).
 

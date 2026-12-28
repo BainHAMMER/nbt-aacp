@@ -3778,6 +3778,9 @@ songs::Queue g_songs;           // kSongs: the queue as read, ...
 unsigned g_songFirst = 0;       // ... the song in the list's first row
 int g_songPlaying = -1;         // ... and the one playing (0-based)
 int g_songsGone = 0;            // polls without the file
+enum { kPushTwiceMs = 700 };
+unsigned g_pushSong = 0;        // the song playing that was pushed last, and when (songPush)
+long long g_pushSongMs = -kPushTwiceMs - 1;
 
 bool readText(const char* path, std::string& out, size_t most = 16384) {
     out.clear();
@@ -4066,12 +4069,22 @@ void songPush() {
         return;
     }
     const unsigned song = songFocus();
-    if ((int)song == playingSong()) { mediaKey(g_wheelPush, "CLUSTER_PLAY_PAUSE"); return; }
+    // the song playing: a push plays / pauses; a second one right after it starts the song over (the first has paused
+    // it, or not: Play goes out with it, which leaves a song that plays alone)
+    const bool same = (int)song == playingSong();
+    if (same) {
+        const long long t = nowMs();
+        const bool twice = song == g_pushSong && t - g_pushSongMs <= kPushTwiceMs;
+        g_pushSong = song;
+        g_pushSongMs = twice ? -kPushTwiceMs - 1 : t;   // a third push is a first one again
+        if (!twice) { mediaKey(g_wheelPush, "CLUSTER_PLAY_PAUSE"); return; }
+    }
     char b[48];
     snprintf(b, sizeof(b), "%u %u\n", song, g_songs.list);
     touchFile("/fs/ram3/nbt-cp-song.new", b);
     rename("/fs/ram3/nbt-cp-song.new", "/fs/ram3/nbt-cp-song");
-    printf("[Cluster] to the iPhone: song %u of %u\n", song + 1, g_songs.total);
+    printf("[Cluster] to the iPhone: song %u of %u%s\n", song + 1, g_songs.total, same ? ", from its beginning" : "");
+    if (same) mediaKey(126, "CLUSTER_PLAY");
 }
 // every 300 ms while it is open: another song plays, another list or part of it. The file goes away for a moment at a
 // change of song or queue; the list closes when it stays away
