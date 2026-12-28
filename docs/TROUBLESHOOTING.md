@@ -33,17 +33,20 @@ device** in Connections > Wired. On one 2016 F10 it took both that and a USB hub
 
 **No music, but calls and navigation voice work.**
 
-Set Sound > **Playback method** to **Legacy (F6)** and restart the head
-unit. Software NBT\_B13185A and NBT\_B13322A needs it, and one X3 F25. If it stays silent, your car refuses both ways.
-That's every NBT with 2012 software so far and one X5 F15 of 2014, and it's [being worked on](https://github.com/valinet/nbt-aacp/discussions/238).
+- **NBT software of 2012** (`NBT_A12…`, `C12…`, `D12…`): no setting helps, the source for it came with BMW's software of 2013.
+  [Update the NBT's software](COMPATIBILITY.md#nbt-software-of-2012).
+- **NBT software of 2013:** set Sound > **Playback method** to **Legacy (F6)** and restart the head unit. NBT\_B13185A and NBT\_B13322A need it
+  on v2026.12.25.154 and older, and one X3 F25 did. Builds from v2026.12.27.174 on play on Automatic.
+- **Newer than that and still silent?** So far that's one X5 F15 of 2014. [Report it with the logs](../README.md#reporting-problems).
 
 ## The controller does nothing (NBT of 2012)
 
 **The iDrive controller does nothing in CarPlay, on NBT software of 2012.**
 
-These units speak an older version of the car's
-network. One line in the slot's `boot.sh` fixes it, again after every update:
-[how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203).
+These units speak an older version of the car's network. The
+[pre-releases](https://github.com/valinet/nbt-aacp/releases) after v2026.12.25.154 speak it too, there is nothing to set. On older builds it was one line in
+the slot's `boot.sh`: [how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203).
+Music needs [newer NBT software](COMPATIBILITY.md#nbt-software-of-2012) either way.
 
 ## It isn't there at all
 

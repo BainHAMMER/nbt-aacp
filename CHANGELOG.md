@@ -61,15 +61,18 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Early NBT software (2012, early 2013)
 
+- **With 2012 software there is still no music from the phone.** The source for it isn't in BMW's program there. The README says now
+  which newer NBT software to put in, and what that takes (#348).
 - **Music on the normal playback method with 2013 software (B13185A, B13322A).** It was silent there and only Legacy (F6) worked.
   That sound input has 8 channels: BMW's 2014 software plays the first two, the 2013 one plays from the third on, and we only filled
   the first two. Now both pairs are filled, the way BMW's own player does it (#348): car (F10 and F31 with
   B13185A, F11 with B13322A).
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
-  JayJay3071/nbt-android-auto #203): host.
+  JayJay3071/nbt-android-auto #203): car (the controller, F02 with D12473I).
 - **CarPlay comes back after parking with 2012 software.** iDrive showed our page again but left it without the focus, so the picture
-  stayed away until you pressed something. We ask for it ourselves after half a second now (found with MrMobbss's logs, #348): host.
+  stayed away until you pressed something. We ask for it ourselves after half a second now (found with MrMobbss's logs, #348): car
+  (F10 with A12201I).
 - **No crash when the car is slow to set up the picture.** With 2012 software that took longer than we waited, we took the picture
   buffers away while the car still used them, and the decoder crashed (MrMobbss's eight core dumps, #348): host.
 - **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
@@ -133,6 +136,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   read as 2 (found by AlexGrm203, discussion 327): car (F36, wireless).
 - **Waze on CarPlay: a card whose "m" or "km" we can't read is saved as a picture, in the log zip.** On an iPhone 18 Pro 200 m was
   read as 200 and nothing, so there was no arrow at all, and the log couldn't show why (found by lukkrudog, #443): host.
+- **CarPlay: Yandex's turns are no longer taken for Waze's at a new route.** The app's own guidance stops for a moment there, and
+  its card on the picture then took the arrow over, speed sign included (found by erogulkin, logisk, #445): host.
 - **Waze's roundabouts in left-hand traffic had no arrow,** only the distance and the street: their picture goes round the
   other way. They are drawn clockwise now, as Apple Maps' already were. On Waze's black card a roundabout was not known in
   right-hand traffic either, and nor was one left three quarters round (found by AlexGrm203, discussion 327): car (F36 with
