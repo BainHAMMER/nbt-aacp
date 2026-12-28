@@ -69,10 +69,10 @@ screen.
 | Input | Behaviour now |
 | --- | --- |
 | Tilts | Go to the phone only: the hold state is iDrive's TerminalUI page in full screen (2026-11-28), which keeps them from iDrive (the earlier tilt right / BACK tricks sent to iDrive are gone) |
-| BACK | Short press: the phone (sent on the release; without a session, on the main page in full screen, iDrive's as a long press). Held 700 ms (`NBT_BACK_LONG_MS`): iDrive's BACK; the picture hides, the page goes back to normal view and nbt_knob sends BACK to iDrive again |
+| BACK | Short press: the phone (sent on the release; without a session iDrive's: the main page is a normal page then). Held 700 ms (`NBT_BACK_LONG_MS`): iDrive's BACK; the picture hides, the page goes back to normal view and nbt_knob sends BACK to iDrive again |
 | BACK held elsewhere | 700 ms: brings Android Auto / CarPlay to the front from any screen ("Hold BACK to show"; iDrive acts on BACK only on the release) |
 | OPTION | Hides the picture; iDrive opens the hold page's option panel ("CarPlay" / "Android Auto") with "CarPlay Settings" / "Android Auto Settings" (plain "Settings" without a phone), which also has "Connect automatically" and "Listen to ..."; BACK there goes back to the picture |
-| MENU | Hides the picture; the full screen page keeps MENU from iDrive, so the page goes back to normal view and nbt_knob sends MENU to iDrive again once the driver's MENU is released |
+| MENU | Hides the picture; the full screen page (the picture's) keeps MENU from iDrive, so the page goes back to normal view and nbt_knob sends MENU to iDrive again once the driver's MENU is released |
 | COM, MEDIA, NAV | Hide the picture at once and stay with iDrive (NAV no longer brings Android Auto up, 2026-11-28: iDrive acts on the press, so a long NAV cannot be ours) |
 | Wheel roller | Up = NEXT, down = PREVIOUS (2026-12-03, as the cluster's track list; the other way round 2026-11-28 to 12-03), push = PLAY_PAUSE on the release, only while the source is AUX (`NBT_WHEEL_AUX_ONLY`). With CarPlay a push shows the track list in the cluster (turns select, a push acts); a long push opens the cluster's overlay menu; the double push is gone (2026-12-03, [CLUSTER-LISTS.md](CLUSTER-LISTS.md)) |
 | Roller at start | The first status after start (`ff`) is ignored; only `80` / `7e` count as steps (fixed a one-time song skip at boot) |

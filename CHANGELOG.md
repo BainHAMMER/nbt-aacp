@@ -129,8 +129,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
 - **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
-  there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file, so
-  2012 software, whose file is different, keeps the page as it was (valinet and ghreyy59, discussion 267): host.
+  there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file; a car
+  whose file is different (2012 software) keeps BMW's blue sides, with the same short hints (valinet and ghreyy59, discussion 267): emulator.
 - **One small volume bar at the top, in the phone's own style, white by day and dark at night.** With Android Auto it is after
   Material 3's slider, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
   With CarPlay it looks like the iPhone's own (ghreyy59): host. The big imitation of BMW's bar is gone, and so is Sound >

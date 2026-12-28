@@ -58,9 +58,9 @@
 extern char** environ;
 namespace bmw {
 class IDispatcher; class Bundle; class IPluginApp;
-// Parcel (libCoreFramework): 0x14 bytes {data, size, capacity, allocator, position} (Parcel() @0xbd46). Parcel(bool)
-// is only used for setProperty below; those parcels are created once and kept (no exported destructor).
-class Parcel { public: Parcel(bool); Parcel(const unsigned char*,unsigned); bool readBool(bool&) const;
+// Parcel (libCoreFramework): 0x14 bytes {data, size, capacity, allocator, position} (Parcel() @0xbd46). Parcel(bool), Parcel(int)
+// are only used for setProperty below; those parcels are created once and kept (no exported destructor).
+class Parcel { public: Parcel(bool); Parcel(int); bool readBool(bool&) const;
                // a gauge's action ("Audio gain"): its bytes (_ZNK3bmw6Parcel4sizeEv, _ZNK3bmw6Parcel10getRawDataEv;
                // a Parcel holds its values big-endian, without tags: readInt32 @0xc02e)
                unsigned size() const; const unsigned char* getRawData() const;
@@ -271,7 +271,7 @@ const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=k
 unsigned g_tickOn=0, g_tickOff=0;
 unsigned g_markOn=0, g_markOff=0;
 bool g_seeThrough=false;  // rulesLink(): our page has its own rule, kTuiSeeThrough shows a window behind iDrive's
-const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3, kPropX=20;
+const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3, kPropX=20, kPropY=21;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
 // was ignored, iDrive's OPTION took the focus.
@@ -1319,7 +1319,10 @@ public:
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
         static bmw::Parcel* off=new bmw::Parcel(false);
-        app->setProperty(kHoldState,kTuiFullscreenProperty,fullScreen()?*on:*off);
+        // off: on first, as iDrive makes the page the active one only for full screen (all its text stays grey without), then
+        // off twice, as its CTerminalUIState shows the status bar of the change before (no clock after one)
+        app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
+        for(int i=0;i<2&&!fullScreen();++i)app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         plog(why,running?1:0);
     }
     static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
@@ -1980,10 +1983,13 @@ void TargetPoll::run() {
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
         if(title!=e->shownTitle){
-            if(!e->shownTitle&&!g_seeThrough){   // BMW's page: the lines to the right of its left side
-                static const unsigned lines[]={kStatusLabel,kStepLabel,1085,848,987};
-                static bmw::Parcel* x=new bmw::Parcel((const unsigned char*)"\0\0\1\16",4);   // 270, big-endian
-                for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)app->setProperty(lines[i],kPropX,*x);
+            if(!e->shownTitle&&!g_seeThrough){   // BMW's page: the lines to the right of its left side, each in its row (with an
+                                                 // x of ours iDrive doesn't put them under each other any more)
+                static const int lines[][2]={{kStatusLabel,0},{kStepLabel,0},{1085,1},{848,2},{987,3}};
+                for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i){
+                    app->setProperty(lines[i][0],kPropX,*new bmw::Parcel(300));
+                    app->setProperty(lines[i][0],kPropY,*new bmw::Parcel(50*lines[i][1]));
+                }
             }
             bmw::TextID tt(title);app->updateModel(kTitleModel,tt);e->shownTitle=title;
         }
