@@ -23,6 +23,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **6WA-full: no black box behind the arrow, whole roundabouts, and no bar before 320 m.** Close to a turn the arrow had a black
   background, a roundabout was filled in to the middle, and the bar was there all the time. The exit number is in the ring
   now (found by dontpannic88 and KontraCity, discussion 102): car (four cars with the 6WA-full, one of them with a head-up display).
+- **Android Auto: no big turn arrow for a moment when the next turn is still far.** The phone sends a turn and its distance
+  one after the other, and the new turn was drawn with the old one's last metres. It now waits for its own distance, 1.5 s
+  at most (EdoKrajcir, #360): car (F36, 6WA-extended with a head-up display, and kaiserdj's MINI F56).
 - **Trip data, recent calls and favourites also show in cars whose cluster sits at MOST address 0102** instead of 0101 (found
   by T3GGS, discussion 287): host. T3GGS put 0102 in by hand and has both lists: car (X3 F25).
 - **Wireless CarPlay: the arrow no longer goes away 60 s after the start,** for up to 5 s, and iDrive's recent calls,
