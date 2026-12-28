@@ -440,7 +440,6 @@ static int car_open(void)
 static void panel_open(void);
 static void panel_reset_for_reconfigure(void);
 static void sub_mixer(int w, int h, int buf_w, int out_h);
-static void vol_base(int muted, int type);
 static void display_pause(void);
 static void display_resume(void);
 static void display_sync(void);
