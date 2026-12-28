@@ -2636,7 +2636,7 @@ void callIfNeeded() {
 void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
     // A traffic announcement: 038 (FM), 03b-03d (DAB), all of category 02 in BMW's table. It mutes ours without a button (state
-    // 04, 038 beside it: OrpheeGT's car, #348), so the phone is paused here; its end is the voice dialog's, below
+    // 03, 038 beside it 0.2 s later: OrpheeGT's car, #348), so the phone is paused here; its end is the voice dialog's, below
     bool news = false;
     for (size_t i = 2; i + 2 < (size_t)m.len; i += 3) {
         const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
@@ -2685,7 +2685,8 @@ int g_prevMain = -1;            // the last real main source (for "AUX chosen", 
 
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
-    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 04 muted by an interrupting connection
+    // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 01 muted, 03 paused by the car (a
+    // traffic announcement), 04 muted by an interrupting connection
     int s = -2, aux = -1, other = -1, call = -1;
     bool interrupting = false, micBusy = false, ring093 = false, call090 = false;
     unsigned foreign = 0;   // the CarPlay-only call mode's guard: a telephone connection not ours
