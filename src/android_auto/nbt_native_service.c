@@ -255,9 +255,10 @@ static Child spawn(char* const args[], const char* input, const char* log)
 
 /* The private status.txt plus a world-readable copy /fs/ram3/nbt-aa-state ("state=..", "phone=0|1") for the HMI plugin
  * (aa_entry_plugin). Rewritten at least every 2 s while the service runs, so a stale file means "service down".
- * States: waiting_for_phone, several_devices, waiting_for_hmi, connecting, unsupported_device, replug_required,
+ * States: waiting_for_phone, usb_not_enabled, several_devices, waiting_for_hmi, connecting, unsupported_device, replug_required,
  *         starting_decoder, running, draining, stopped. */
 static int g_phone_present;
+static int g_unticked_usb;
 static int g_phone_kind; /* the found phone: 0 none / several, 1 Android, 2 iPhone (or the CarPlay bridge board) */
 static int g_reboot; /* reboot.required: the picture comes back only after a reboot (decoder_ready) */
 static long long g_last_report;
@@ -640,6 +641,7 @@ again:
         goto again;
     }
     g_phone_present = 0;
+    g_unticked_usb = 0;
     g_stick_present = 0;
     g_scan_n = 0;
     g_car_iphone_n = 0;
@@ -689,6 +691,7 @@ again:
                 ++g_scan_n;
             }
             if (!ticked) {   /* the car's: not a phone of ours, also for the wireless mode */
+                ++g_unticked_usb;
                 if (u->v == USB_VENDOR_APPLE && g_car_iphone_n < 4)
                     snprintf(g_car_iphone[g_car_iphone_n++], sizeof(g_car_iphone[0]), "%s", id);
                 continue;
@@ -1983,7 +1986,7 @@ int main(int argc, char** argv)
                 if (gate && unlink(HMI_REQUEST_FILE) == 0)
                     printf("[native] phone gone: the HMI request is used up\n");
             }
-            report(g_phone_present ? "several_devices" : "waiting_for_phone", session);
+            report(g_phone_present ? "several_devices" : g_unticked_usb ? "usb_not_enabled" : "waiting_for_phone", session);
             sleep(1);
             continue;
         }
