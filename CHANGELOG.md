@@ -33,7 +33,7 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
   up over it and stayed (found by bartekbilin, discussion 40): host.
 - **No black blink at the steering wheel's phone button.** CarPlay's picture went behind iDrive for a moment when our page came back
-  (found in mecombat's log, discussion 268): host.
+  (found in mecombat's log, discussion 268): car (F33).
 - **Hanging up or answering with that button over CarPlay no longer shows iDrive's telephone page.** It stood there for almost
   a second after you hung up (mecombat's log, discussion 268): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
