@@ -32,6 +32,7 @@
 #define AA_BT_TICK_DIR "/tmp/nbt-tests/aa-bt"
 #define NBT_BT_WAIT "/tmp/nbt-tests/aa-bt-wait"
 #define AA_BT_PHONE_FILE "/tmp/nbt-tests/aa-bt-phone"
+#define AA_BT_ACTIVE_FILE "/tmp/nbt-tests/aa-bt-active"
 #define IAP_DEV_PATH "/tmp/nbt-tests/aa-bt-IAP1"
 #define AA_BT_RENEW_MS 1000
 static int fake_open(const char* path, int flags, ...);
@@ -250,6 +251,7 @@ static void begin(const struct wl_up* up, int coded, int bad_list)
     memset(g_asks, 0, sizeof(g_asks));
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
+    touch(AA_BT_ACTIVE_FILE);
     alarm(60);
     aa_bt_update(up);
     aa_bt_start(5277);
@@ -438,6 +440,52 @@ static int runs(const struct wl_up* up)
     g_2012 = 0;
     unlink(NBT_BT_WAIT);
     unlink(AA_BT_PHONE_FILE);
+
+    /* passive mode: AAW stays registered with zero renewals and zero iAP polling;
+     * a request from a ticked phone is held while passive and accepted once active. */
+    unlink(AA_BT_ACTIVE_FILE);
+    g_coded = 0;
+    g_bad_list = 0;
+    g_quiet_register = g_busy = 0;
+    g_name[0] = g_name[1] = g_tab[0] = g_tab[1] = g_fresh[0] = g_fresh[1] = 0;
+    g_out = g_renewals = g_iap_out = 0;
+    g_lists = g_iap_asked = g_aa_accepted = g_aa_let_go = 0;
+    g_phone_fd = -1;
+    g_list_bad = 0;
+    memset(g_asks, 0, sizeof(g_asks));
+    alarm(60);
+    aa_bt_update(up);
+    aa_bt_start(5277);
+    while (!g_ready)
+        usleep(1000);
+    touch(NBT_BT_WAIT);
+    until(&g_renewals, 1, 1500);
+    ok &= check(g_tab[1] && !g_lists && !g_iap_asked && !g_renewals,
+                "passive: AAW registered, no iAP polling and no deregister blink");
+    phone_asks("02:1A:2B:3C:4D:5F");
+    until(&g_aa_accepted, 1, 300);
+    ok &= check(!g_aa_accepted, "passive: incoming AAW request held, not accepted");
+    touch(AA_BT_ACTIVE_FILE);
+    ok &= check(until(&g_aa_accepted, 1, 1000), "passive -> active: held AAW request accepted");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+
+    /* active -> passive while iAP1 is open: disconnects handle 8 and keeps AAW registered */
+    g_iap_opens = 1;
+    g_closed = g_got_dereg = 0;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_iap_asked, 1, 8000);
+    until(&g_iap_handle, 8, 1000);
+    ok &= check(g_iap_handle == 8, "passive transition: iAP link open");
+    unlink(AA_BT_ACTIVE_FILE);
+    ok &= check(until(&g_closed, 1, 2000) && g_tab[1] && !g_out && !g_got_dereg,
+                "passive transition: iAP link disconnected, AAW stays registered");
+    finish();
+    g_iap_opens = 0;
+    unlink(NBT_BT_WAIT);
+    unlink(AA_BT_PHONE_FILE);
+    unlink(AA_BT_ACTIVE_FILE);
     return ok;
 }
 
