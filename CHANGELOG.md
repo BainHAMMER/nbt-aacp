@@ -134,6 +134,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
   there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file; a car
   whose file is different (2012 and early 2013 software) keeps BMW's blue sides, with the same short hints (valinet and ghreyy59, discussion 267): emulator.
+- **Pushing the controller to the left on that page no longer opens an empty page.** iDrive had filed our page under a main menu
+  that only car-sharing cars have. The Multimedia list is on its left now, with our page next to it on the right, and our
+  text stays there (ghreyy59's F10): host.
 - **One small volume bar at the top, in the phone's own style, white by day and dark at night.** With Android Auto it is after
   Material 3's slider, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
   With CarPlay it looks like the iPhone's own (ghreyy59): host. The big imitation of BMW's bar is gone, and so is Sound >

@@ -1353,9 +1353,10 @@ public:
         if(off&&holdFocused())holdView("hold state: full screen, session");
         return true;
     }
-    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame
-    bool arrive() {
-        arriving=!g_seeThrough?0:access(kBackHeld,F_OK)==0?2:1;
+    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame. Without the focus
+    // after that many looks it is the page on the right of another one (the controller pushed to the left): its lines back
+    bool arrive(int looks=1) {
+        arriving=!g_seeThrough?0:access(kBackHeld,F_OK)==0?looks+1:looks;
         return holdLines(running);
     }
     // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
@@ -1856,7 +1857,7 @@ public:
         // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         if(e->holdFocused())return true;
-        if(visible){readStatus(&e->running);e->arrive();}
+        if(visible){readStatus(&e->running);e->arrive(6);e->keyWatch.start();}
         const bool was=access(kBehind,F_OK)==0;
         if(!callCover(e->running,false))e->behind(visible);
         if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
@@ -2228,9 +2229,9 @@ void TargetPoll::run() {
 void KeyWatch::start() { if(!pending&&e&&e->app&&!e->stopping){pending=true;e->app->post(this,100);} }
 void KeyWatch::run() {
     pending=false;
-    if(!e||e->stopping||!e->app||!e->holdFocused())return;
+    if(!e||e->stopping||!e->app||(!e->holdFocused()&&!e->arriving))return;
     oeProcessLeaveBack(e);
-    if(unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
+    if(e->holdFocused()&&unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
         static bmw::Parcel* off=new bmw::Parcel(false);
         e->app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         touch(kRekey);
@@ -3140,6 +3141,35 @@ static void oeApplyRowLabelLocked(int kind){
     sigaction(SIGSEGV,&old,NULL);
 }
 
+// The page on the left of ours (its parent) is the Multimedia list, where our row is. iDrive had put it under the main menu
+// that only car-sharing cars have (our applicationType): an empty page in every other car (owner's F10, 2026-12-28).
+static void oeSetParentLocked(){
+    // the state manager's page of a StateId: the same code in the HmiMain3D of 2013 and 2014, at another slot (54, 56)
+    static const unsigned char kPageOf[17]={0x55,0x89,0xe5,0x56,0x53,0x8b,0x5d,0x0c,0x8b,0x45,0x08,0x8b,0x88,0xb4,0x01,0,0};
+    if(g_oeSelStateId<=0)return;
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=oeSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_oeJump,1)==0){
+        const unsigned long ctx=g_oeSvcObj+(unsigned long)g_oeSvcCtxOff;
+        const unsigned long sm=((unsigned long(*)(unsigned long,int))(*(unsigned int*)(*(unsigned int*)ctx+16)))(ctx,10);
+        const unsigned int* const smVt=(const unsigned int*)*(unsigned int*)sm;
+        int slot=54;
+        while(slot<=56&&memcmp((const void*)smVt[slot],kPageOf,sizeof kPageOf)!=0)++slot;
+        const unsigned long page=slot<=56?((unsigned long(*)(unsigned long,unsigned long))smVt[slot])(sm,g_oeHoldHmiId):0;
+        const unsigned int* const vt=page?(const unsigned int*)*(unsigned int*)page:NULL;
+        const bool ours=vt&&strcmp((const char*)*(unsigned int*)(vt[-1]+4),"13CRhmiActivity")==0;
+        if(ours){
+            // vt[45]: its list of {next, -, StateId, parent}; vt[46]: the parent when none of a longer list is open
+            for(unsigned int* p=*((unsigned int**(*)(unsigned long))vt[45])(page);p;p=(unsigned int*)p[0])
+                if(p[2]==g_oeHoldHmiId)p[3]=(unsigned int)g_oeSelStateId;
+            ((void(*)(unsigned long,unsigned long,int))vt[46])(page,g_oeHoldHmiId,g_oeSelStateId);
+        }
+        plog(ours?"oe register: on the left of our page the Multimedia list [StateId]":"oe register: our page not found",g_oeSelStateId);
+    } else {
+        plog("oe register: fault while setting the page on the left of ours",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+}
+
 // Deferred registration + row label update (runs once integration has assigned our hold state's global HmiId).
 static void oeEnsureDeferredLocked(){
     if(!g_oeHooked)return;
@@ -3152,6 +3182,7 @@ static void oeEnsureDeferredLocked(){
         char msg[160];
         snprintf(msg,sizeof msg,"oe register: addMainTableState(cmd=%d, HmiId=%lu) + row visible",g_oeCmdId,g_oeHoldHmiId);
         plog(msg,0);
+        oeSetParentLocked();
     }
     const int kind=(g_phoneKind==1||g_phoneKind==2)?g_phoneKind:0;
     const int useKind=g_oeTitleHandles[kind]?kind:0;
