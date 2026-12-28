@@ -2028,6 +2028,11 @@ void TargetPoll::run() {
                  "parking assistant off: iDrive did not bring our page back within 6 s",0);
             g_pdcReturnUntil=0;
         }
+        if(g_pdcReturnUntil&&parkReturnWithoutFocus(e->holdVisible(),e->holdFocused(),now-(g_pdcReturnUntil-6000))){
+            g_pdcReturnUntil=0;
+            touch(kShowRequest);
+            plog("parking assistant off: iDrive shows our page without the focus -> show request",0);
+        }
     }
     {   // iDrive's call screens (see kCall)
         const long long now=now_ms();

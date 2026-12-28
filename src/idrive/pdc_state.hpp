@@ -76,6 +76,14 @@ inline bool parkOpenCounts(bool inMacro, bool ourPageFocused)
     return !inMacro || ourPageFocused;
 }
 
+// after the parking display's off: iDrive shows our page but leaves it without the focus, so the picture does not come. 2012
+// software (MrMobbss's F10, NBT_A12201I, issue 348): visible 0.04 s before the off and no focus for 54 s, until a show request;
+// with one after 0.5 s it was there 0.16 s later. On the 2014 F10 the two come 2 to 4 ms apart.
+inline bool parkReturnWithoutFocus(bool ourPageVisible, bool ourPageFocused, long long msSinceOff)
+{
+    return ourPageVisible && !ourPageFocused && msSinceOff >= 500;
+}
+
 // a button asks for our page (nbt_knob's show request: a redirected MEDIA / TEL / NAV, a long BACK) while the side view or
 // night vision counts as on: over. Neither says so when the driver leaves it with MENU, and every press was dropped until our
 // page came up another way (harryberlin's F11, discussion 293: 355.231 to 374.913). Never the rear camera's display.
