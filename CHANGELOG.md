@@ -32,6 +32,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   favourites and song are no longer wiped with it (found in tofandao-stack's log, #304): host.
 - **Roller on the steering wheel while a CarPlay call rings, Bluetooth off:** Accept / Reject stays. iDrive's music list came
   up over it and stayed (found by bartekbilin, discussion 40): host.
+- **No black blink at the steering wheel's phone button.** CarPlay's picture went behind iDrive for a moment when our page came back
+  (found in mecombat's log, discussion 268): host.
 - **Reject in the cluster declines a CarPlay call.** It did nothing: our message to the iPhone had its two parameters the wrong
   way round (bartekbilin's log and logisk's hint, discussion 40): host.
 - **Roller on the steering wheel during a call on the car's own telephone: left to iDrive.** With Android Auto our track list went
