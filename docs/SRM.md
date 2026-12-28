@@ -1,5 +1,7 @@
 # SRM update: installing the plugin without REMOTE_HMI coding (experimental)
 
+SRM replaces the coding, not SSH: a USB stick installs the plugin with or without it.
+
 The plugin normally needs `REMOTE_HMI` and `TERMINAL_UI` in the head unit's coding (README). This fork supports
 both the normal coded loader path and an SRM path that runs the plugin without those coding bits, with one shared
 install/update/uninstall service:

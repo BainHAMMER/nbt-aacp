@@ -193,7 +193,8 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`) and start it.
 2. Set **Method** to **USB stick**, choose the stick, and leave **Slot** on *the one not running (default)*.
-   **Format the drive as FAT32 first** erases everything on the stick.
+   **Format the drive as FAT32 first** erases everything on the stick. Tick **Install with SRM** only if REMOTE_HMI isn't
+   coded: the stick works without it too.
 3. Click **Write USB update**. The stick now holds `UPD12345.BIN`.
 4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error, such as
    "Operation currently not available": that's expected, the files are already on the head unit by then.
