@@ -169,6 +169,7 @@ const unsigned kEvOpenApp=785, kOpenAppAction=728;
 // again) and answers with kRekey, on which nbt_knob sends that key to iDrive once more.
 const char* const kTuiKey="/fs/ram3/nbt-aa-tuikey";
 const char* const kRekey="/fs/ram3/nbt-aa-rekey";
+const char* const kBackHeld="/fs/ram3/nbt-aa-back-held";   // nbt_knob: the long BACK that opened our page is still down
 const unsigned kHoldState=13, kFocus=1, kVisible=11;
 // The page (rules_patch.hpp, kPageHint) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
 // line, and in grey what OPTION and a long BACK do (848, 987).
@@ -1050,6 +1051,7 @@ public:
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
     bool stopping, polling, running, linesOff;   // linesOff: holdLines
+    int backHeld;                                // kBackHeld at the focus, until KeyWatch's second look without it
     long long behindOffMs;   // behind() ends then
     bool behindArrival;      // behind() since our page came on the screen from another one, not since a popup over it
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
@@ -1065,7 +1067,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),backHeld(0),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1314,8 +1316,9 @@ public:
     }
     // the hold state's view at its focus: full screen under the phone's picture, one of iDrive's normal pages without it. Full
     // screen keeps MENU / BACK from iDrive (KeyWatch), a normal page doesn't. Without our rule it is BMW's page for a video
-    // source, where the left side covers the text: always full screen, as until 2026-12-28.
-    bool fullScreen() const { return linesOff||!g_seeThrough; }
+    // source, where the left side covers the text: always full screen, as until 2026-12-28. Full screen too until the BACK that
+    // opened it is up: iDrive goes back on the release alone, whoever had the press.
+    bool fullScreen() const { return linesOff||backHeld||!g_seeThrough; }
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
         static bmw::Parcel* off=new bmw::Parcel(false);
@@ -1800,6 +1803,7 @@ public:
             touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
+            e->backHeld=access(kBackHeld,F_OK)==0?2:0;
             e->holdView("hold state: focus, session");
             e->startPolling(50);
             e->keyWatch.start();
@@ -2225,6 +2229,7 @@ void KeyWatch::run() {
         touch(kRekey);
         plog("TerminalUI: MENU or a long BACK, normal view, nbt_knob sends the key again",0);
     }
+    if(e->backHeld&&access(kBackHeld,F_OK)!=0&&--e->backHeld==0)e->holdView("hold state: the BACK that opened it is up, session");
     start();
 }
 
