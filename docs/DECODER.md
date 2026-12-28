@@ -225,7 +225,7 @@ its parameters (offset 0x0c) without any copy on the CPU. With `--hw`:
   500 ms with no card, 1000 ms otherwise; the key-frame path keeps 500 / 2500 ms), and copies the surface on the priority-8 reader thread before releasing the frame immediately:
   - turn-card-only samples use `nvvaMemfetch2D` directly on the top half of the luma fields (300 KB at 1280x480 vs
     900 KB full-frame; car-proven ~21 ms each vs ~59 ms full-frame);
-  - speed-limit samples (`decoder.speedlimit`) run every 2.0 s (or immediately while confirming a new sign) using
+  - speed-limit samples (`decoder.speedlimit`) run every 500 ms (150 ms while confirming a new sign) using
     `NVVAVideoSurfaceGetBits` mode 0 (NV12 via `memcpy`, ~58 ms) + cached-RAM de-interleave into `g_sn.uv` (< 0.5 ms;
     car 2026-12-16 showed mode 1 YV12 took 129 ms because `libnmsdk` `0x6e440` does byte-by-byte reads from the
     uncached GPU staging buffer);

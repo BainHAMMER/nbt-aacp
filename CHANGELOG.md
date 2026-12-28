@@ -64,6 +64,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): host.
+- **CarPlay comes back after parking with 2012 software.** iDrive showed our page again but left it without the focus, so the picture
+  stayed away until you pressed something. We ask for it ourselves after half a second now (found with MrMobbss's logs, #348): host.
+- **No crash when the car is slow to set up the picture.** With 2012 software that took longer than we waited, we took the picture
+  buffers away while the car still used them, and the decoder crashed (MrMobbss's eight core dumps, #348): host.
 - **Less load at the start with 2012 software.** It has no Online Entertainment, and we looked for it 20 times in a row, 2 to 4 s of
   full CPU each, just while CarPlay was starting (MrMobbss's logs, #348): host.
 - **Android Auto starts.** It refused every phone, because two BMW programs it wants out of the way don't exist there (found
@@ -164,6 +168,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Under the hood
 
+- **The speed sign reader calms down again.** One misread sign with nothing after it kept it looking every 150 ms instead of every
+  500 ms (#408): host.
 - **Less CPU, with or without a phone.** The controller program read the whole of `/fs/ram3` 50 times a second for its flag
   files, now only when something in it has changed. In the emulator the car's RAM disk driver needs 60 % less for it and the
   program 50 % less: host.
