@@ -206,7 +206,7 @@ unsigned holdText(unsigned text) {
 //       nbt_decoder's box shows, 78, its side, the frame rate)
 //     Sound (67): Listen to CarPlay / Android Auto (828 / 791, its text by the phone: ticked while the main source is
 //       ours, nbt_knob's nbt-aa-source vs nbt-aa-auxsource; a push asks nbt_knob, nbt-aa-listen, for that source and
-//       play; greyed out without a session), Audio gain (a gauge, kGain), Show volume changes (64),
+//       play; greyed out without a session), Audio gain (a gauge, kGain),
 //       Playback method (57, after a reboot), the resume and restore rows, Mute audio when announcing navigation
 //       (prompts-mute; also on Navigation)
 //     Interaction (68): Hold BACK button to open, Hold steering wheel voice button, Use controller touchpad (touchpad:
@@ -1040,7 +1040,7 @@ struct PictureCell : bmw::Variant::Box {
     Box* clone() const { return new PictureCell(id); }
 };
 // the page each row with a value is on, as its menuMask bit: Connections, Display, Sound, Interaction
-const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
+const unsigned kRowPage[kChoiceCount]={kPageBit,kPageBit<<1,kPageBit<<1,kPageBit<<2,kPageBit<<1,kPageBit,kPageBit<<1,kPageBit<<3};
 class Entry : public bmw::Runnable {
 public:
     BoxSlot boxSlots[kBoxCount];

@@ -1189,7 +1189,8 @@ static unsigned g_bg_r = 0, g_bg_g = 0, g_bg_b = 0, g_bg_a = 0xB4;
 /* The subpicture's palette (16 entries, one for everything in it): 0 = the stability notice's text colour (red while a
  * version is checked, green once it passed: SubPicturePalette again when it changes; transparent pixels are byte 0,
  * alpha 0, so their colour does not matter), 1..9 = the trip box, from its background to its text colour (sub_box),
- * 10..15 = the volume popup's own colours (vol_draw; VOL_DARK also the notice's background). */
+ * 10..15 = the notice's and the frame rate box's (g_vol_rgb), the volume popup's own while it is in the picture
+ * (vol_palette_sync). */
 enum { SUB_BOX_FIRST = 1, SUB_BOX_STEPS = 9 };
 enum { VOL_DARK = 10, VOL_LIGHT, VOL_EDGE, VOL_TRACK, VOL_CREAM, VOL_PALE };
 /* the stability notice's state and picture (shared with the emulator's scripts/emulator/notice_emu.c): its text in
@@ -1201,20 +1202,11 @@ enum { VOL_DARK = 10, VOL_LIGHT, VOL_EDGE, VOL_TRACK, VOL_CREAM, VOL_PALE };
 static int g_notice_colour;   /* the colour entry 0 holds now (g_notice_rgb) */
 static const unsigned char g_vol_rgb[6][3] = {
     {26, 29, 31},     /* VOL_DARK: the panel */
-    {83, 86, 87},     /* VOL_LIGHT: the panel's 1 px outline, as the box's: a quarter of the way to white */
-    {180, 190, 192},  /* VOL_EDGE: the bar's outline */
-    {4, 8, 12},       /* VOL_TRACK: the bar's empty part */
-    {250, 246, 196},  /* VOL_CREAM: the bar's fill */
-    {252, 253, 246},  /* VOL_PALE: the fill's edges and bright end, the speaker */
-};
-/* Opt-in compact top pill palette (decoder.volpill): neutral obsidian/white, immune to R/B swap. */
-static const unsigned char g_vol_pill_rgb[6][3] = {
-    {16, 18, 22},     /* VOL_DARK: obsidian glass pill (also notice bg) */
-    {96, 102, 112},   /* VOL_LIGHT: crisp 1 px pill outline + muted text */
-    {170, 178, 188},  /* VOL_EDGE: mid-tone anti-alias */
-    {42, 48, 56},     /* VOL_TRACK: slim rounded empty track */
-    {245, 247, 250},  /* VOL_CREAM: crisp CarPlay white bar fill */
-    {255, 255, 255},  /* VOL_PALE: pure white icon, highlight & % text */
+    {83, 86, 87},     /* VOL_LIGHT: its 1 px outline, as the box's: a quarter of the way to white */
+    {180, 190, 192},  /* VOL_EDGE: the text's soft edge */
+    {4, 8, 12},       /* VOL_TRACK: near-black, corners */
+    {250, 246, 196},  /* VOL_CREAM: not used but by the volume popup */
+    {252, 253, 246},  /* VOL_PALE: the text */
 };
 
 static struct {
@@ -1236,27 +1228,18 @@ static struct {
 static struct {
     long seq;          /* the last line's number; -1 = none read yet (the first is only the starting point) */
     int level, max, muted, type;
-    int fade;          /* stock: fade-out step (0 = not fading); pill: phase (0 idle, 1 in, 2 hold, 3 out) */
-    long long until;   /* stock: shown until (monotonic ms); pill: monotonic ms when current phase began */
+    int fade;          /* its phase: 0 idle, 1 sliding in, 2 held, 3 sliding out */
+    long long until;   /* when that phase began (monotonic ms) */
     int drawn_x, drawn_y, drawn_w, drawn_h; /* last blitted rectangle in g_sub.frame for clean erase */
-    int last_alpha;    /* pill: last rendered 4-bit alpha scale (0..15) */
-    int disp_fill;     /* pill: smoothly eased bar fill in pixels (x16 fixed-point) */
+    int last_alpha;    /* last rendered 4-bit alpha scale (0..15) */
+    int disp_fill;     /* smoothly eased fill in pixels (x16 fixed-point) */
     long long read_at; /* the file is read at most every VOL_POLL_MS */
-    int off;           /* decoder.novolume */
-    int pill;          /* decoder.volpill: compact CarPlay-style top pill with slide/fade animation (the look: vol_look) */
     unsigned shown;    /* how many times, for the log */
-} g_vol = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+} g_vol = {.seq = -1};
 
 static int g_carplay = 1;   /* the last phone known (layout_poll): until one is, CarPlay (the wider) */
 
-/* the volume popup in Android Auto's look (Sound > "Show volume changes": Compact, in an Android Auto
- * session, nbt_volume_aa.h): the panel, its grey and the white as the compact pill's (VOL_DARK, VOL_LIGHT, VOL_PALE),
- * its own light blue and blue-grey in VOL_CREAM and VOL_TRACK while it is on. VOL_EDGE is not used by it: the frame
- * rate box's text is drawn in VOL_LIGHT, VOL_EDGE and VOL_PALE, so that text keeps the pill's colours; VOL_TRACK is
- * also the stability notice's corners (and the frame rate box's while the notice is up), a dark blue-grey either way.
- * In the car's day (g_vol_day) the look is drawn in its light colours: no entry is free (0 the notice's text, 1..9 the
- * box, 10..15 these), so while it is in the picture it gives VOL_DARK, VOL_TRACK, VOL_CREAM and VOL_PALE its light
- * colours, and they are the dark look's again as soon as it is gone (vol_light_sync). */
+/* the volume popup's pixels and colours (nbt_volume_aa.h), Android Auto's look or Apple's by the phone (g_carplay) */
 #define VAA_PANEL VOL_DARK
 #define VAA_GREY VOL_LIGHT
 #define VAA_ACTIVE VOL_CREAM
@@ -1265,22 +1248,9 @@ static int g_carplay = 1;   /* the last phone known (layout_poll): until one is,
 #include "nbt_volume_aa.h"
 #include "../day_night.h"
 
-/* g_vol_day: Android Auto's look shows this time in the car's day (vol_day, read as it comes into the picture);
- * g_vol_light: the palette has the look's light colours (vol_light_sync) */
-static int g_vol_day, g_vol_light;
-
-/* The look the volume popup is drawn in, from "Show volume changes" (decoder.volpill: its entry Compact) and the
- * phone's kind (g_carplay, layout_poll): the stock popup (Regular), the compact top pill (Compact with CarPlay,
- * or no phone known yet) or Android Auto's look (an Android Auto session). The last two share the top pill's life
- * cycle (vol_policy: slide in, hold, slide out, a step while it leaves brings it back). Every place, size, drawing
- * and erasing of the popup goes by vol_look(); a change of it takes the popup out and uploads the palette anew
- * (vol_look_changed). */
-enum { VOL_LOOK_STOCK, VOL_LOOK_PILL, VOL_LOOK_AA };
-static int vol_look_for(int pill, int carplay)
-{
-    return !pill ? VOL_LOOK_STOCK : carplay ? VOL_LOOK_PILL : VOL_LOOK_AA;
-}
-static int vol_look(void) { return vol_look_for(g_vol.pill, g_carplay); }
+/* g_vol_day: the popup shows this time in the car's day (vol_day, read as it comes into the picture); g_vol_palette:
+ * whose colours the palette's entries 10..15 have now, 0 = g_vol_rgb, else the popup's (vol_palette_sync) */
+static int g_vol_day, g_vol_palette;
 
 /* the frame rate overlay's state (fps_policy) */
 enum { FPS_W = 232, FPS_H = 34, FPS_X = 12, FPS_Y = 12, FPS_RADIUS = 8 };
@@ -1296,7 +1266,7 @@ static struct {
  * CarPlay's dock and Android Auto's rail, the phone's navigation bar, run down the driver's side of the picture
  * (/fs/ram3/nbt-aa-drive-side, written by native_service: "left" or "right"; none = left). Every overlay drawn into
  * the subpicture (the trip box, the volume popup, the frame rate box) stays clear of it:
- *   the volume popup centred as before, pushed past the bar only if it would reach it; the frame rate box in the top
+ *   the volume popup centred in the columns beside it; the frame rate box in the top
  *     corner, past the bar's width when the bar is on its side
  *   the trip box (user 2026-12-06: "Trip / Vehicle overlay: Right / Left" in Advanced, decoder.altoverlay in the
  *     package, none = right; the side is the driver's choice, the steering wheel's side does not move it): at the right
@@ -1489,16 +1459,12 @@ static void sub_palette_make(uint8_t palette[48])
     for (int k = 0; k < SUB_BOX_STEPS; ++k)
         sub_ycrcb(g_bg_r + (fg - g_bg_r) * k / n, g_bg_g + (fg - g_bg_g) * k / n, g_bg_b + (fg - g_bg_b) * k / n,
                   palette + 3 * (SUB_BOX_FIRST + k));
-    const int look = vol_look();
-    const unsigned char (*const vrgb)[3] = look != VOL_LOOK_STOCK ? g_vol_pill_rgb : g_vol_rgb;
-    for (int k = 0; k < 6; ++k) {
-        const unsigned char* const own = look == VOL_LOOK_AA ? vaa_colour(VOL_DARK + k, g_vol_light) : 0;
-        if (own)   /* Android Auto's look's own colours: the screen shows these entries with red and blue swapped
-                    * (sub_ycrcb), so they are fed B, G, R, as the notice's text, and reach it as meant */
-            sub_ycrcb(own[2], own[1], own[0], palette + 3 * (VOL_DARK + k));
-        else
-            sub_ycrcb(vrgb[k][0], vrgb[k][1], vrgb[k][2], palette + 3 * (VOL_DARK + k));
-    }
+    /* the popup's own colours: the screen shows these entries with red and blue swapped (sub_ycrcb), so they are fed
+     * B, G, R, as the notice's text, and reach it as meant */
+    const unsigned char (*const vrgb)[3] = g_vol_palette ? vaa_rgb[g_carplay][g_vol_day] : g_vol_rgb;
+    const int red = g_vol_palette ? 2 : 0;
+    for (int k = 0; k < 6; ++k)
+        sub_ycrcb(vrgb[k][red], vrgb[k][1], vrgb[k][2 - red], palette + 3 * (VOL_DARK + k));
     if (g_notice_colour) {   /* OnSubPicturePalette writes [R, G, B, 0xff] from (Y, Cr, Cb) without clamping, while
                               * NVVAOutputSurfacePutBitsIndexed reads little-endian 0xAARRGGBB ([B, G, R, A]). Swap
                               * R and B on input so the output stays in 0-255 (swapping Cr/Cb after sub_ycrcb wrapped
@@ -1556,7 +1522,7 @@ static void panel_open(void)
         say("panel: out of memory");
         return;
     }
-    g_vol.pill = access(RT_DIR "/decoder.volpill", F_OK) == 0;
+    g_vol_palette = 0;
     uint8_t palette[48];
     sub_palette_make(palette);
     void* nv = g_car.nv;
@@ -1577,9 +1543,6 @@ static void panel_open(void)
         return;
     g_panel.ok = 1;
     g_panel.text_at = 0;
-    g_vol.off = access(RT_DIR "/decoder.novolume", F_OK) == 0;
-    if (!g_vol.off)
-        vol_base(0, 1);   /* ready before the first step */
 }
 
 /* a w x h block of the frame at x, y: from src (rows of w), or cleared (src 0); clipped to the frame */
@@ -1657,500 +1620,59 @@ static void box_take(void)
 }
 
 /* ---- the volume popup (user 2026-11-27) ----
- * iDrive's own volume popup is behind Android Auto's / CarPlay's picture, so ours is drawn into it: the stock look
- * (photo of the car's screen, the user's, 2026-11-27: a dark translucent panel with a light top edge, a speaker, a
- * dark bar with a light outline and a cream fill with a bright end, below it the audio's name: "Entertainment"
- * (user 2026-11-27) where the photo had "Navigation"). 540 x 84, centred, its middle at 2/3 of the height. Sizes
- * measured on that photo (a camera picture of the screen, so to a pixel or two), but 64 px narrower than its 604
- * (user 2026-12-03: it covered the trip box at its alternative place, 110..366 x 229..396 in a 1280 picture, and
- * erased part of it on the way out; 540 starts at 370, the bar is shorter). Kept clear of the phone's navigation bar
- * (vol_x, g_lay). The name in our font (DejaVu Sans
- * 22 px, made bold by drawing it twice, 1 px apart), at the bar's left edge as on the photo.
+ * iDrive's own volume popup is behind Android Auto's / CarPlay's picture, so ours is drawn into it: a small bar at the
+ * top, clear of the phone's navigation bar, in the look of the phone's own (nbt_volume_aa.h), light in the car's day.
  * The level comes from /fs/ram3/nbt-aa-volume, one line "<number> <level> <maximum> <muted 0/1> <type>", written by
  * nbt_knob from the audio master's volume status (MOST 20/00 C08) on every step (the number counts up, so the same
- * level again, at the maximum, shows the popup too). Type 1 = "Entertainment", 2 = "Telephone call" (the keys during a call,
- * car 2026-12-01), others "Volume".
+ * level again, at the maximum, shows the popup too). Type 2 = the call's volume (the keys during a call, car 2026-12-01).
  * By hand: echo "1 12 40 0 1" > /fs/ram3/nbt-aa-volume
- * The first line read is only the starting point. Shown for VOL_SHOW_MS after the last change (the stock timing is
- * not measured), only while Android Auto's window is shown (otherwise iDrive's own popup is on screen).
- * decoder.novolume (file in the package): never shown. decoder.volpill: the top pill instead, in a CarPlay session
- * the compact one, in an Android Auto session Android Auto's look (vol_look). */
+ * The first line read is only the starting point. It slides in, stays VOL_SHOW_MS after the last change and slides out
+ * again (a step while it leaves brings it back), only while the phone's window is shown (otherwise iDrive's own popup is
+ * on screen). */
 #define VOL_FILE "/fs/ram3/nbt-aa-volume"
-enum { VOL_W = 540, VOL_H = 84, VOL_SHOW_MS = 3000, VOL_POLL_MS = 50 };
-enum { VOL_ICON_X = 48, VOL_ICON_W = 22, VOL_ICON_H = 26 };
-enum { VOL_BAR_X = 108, VOL_BAR_Y = 11, VOL_BAR_W = VOL_W - VOL_BAR_X - 50, VOL_BAR_H = 22, VOL_GLOW = 12 };
-enum { VOL_TEXT_TOP = 40 };   /* the name's glyph box (its capitals from about 5 px lower) */
-enum { VOL_RADIUS = PANEL_RADIUS, VOL_ALPHA = 12 };   /* corners as the box's; the panel's opacity (of 15) */
-/* dismissed: faded out in VOL_FADE_STEPS uploads over VOL_FADE_MS (user 2026-11-27) */
-enum { VOL_FADE_MS = 300, VOL_FADE_STEPS = 6 };
-static uint8_t g_vol_faded[VOL_W * VOL_H];
-static uint8_t g_vol_px[VOL_W * VOL_H];
-static uint8_t g_vol_text[VOL_W * VOL_H];   /* the name's coverage */
+enum { VOL_POLL_MS = 50, VOL_SHOW_MS = 1800, VOL_IN_MS = 180, VOL_OUT_MS = 220, VOL_Y_START = -24, VOL_Y_END = -18 };
+static uint8_t g_vol_faded[VAA_W * VAA_H];
+static uint8_t g_vol_px[VAA_W * VAA_H];
 
-/* the name into g_vol_text: bold = each glyph twice, the second 1 px to the right */
-static void vol_text(const char* t, int x, int top)
-{
-    memset(g_vol_text, 0, sizeof(g_vol_text));
-    for (; *t; ++t) {
-        const int g = panel_glyph((unsigned char)*t);
-        const unsigned char* bits = panel_bits + panel_glyphs[g].offset;
-        const int gw = panel_glyphs[g].width;
-        for (int pass = 0; pass < 2; ++pass) {
-            const int gx = x + panel_glyphs[g].left + pass;
-            for (int row = 0; row < PANEL_FONT_HEIGHT; ++row)
-                for (int col = 0; col < gw; ++col) {
-                    const int px = gx + col, py = top + row;
-                    if (px < 0 || px >= VOL_W || py < 0 || py >= VOL_H)
-                        continue;
-                    uint8_t* d = &g_vol_text[py * VOL_W + px];
-                    if (bits[row * gw + col] > *d)
-                        *d = bits[row * gw + col];
-                }
-        }
-        x += panel_glyphs[g].advance;
-    }
-}
-
-/* Opt-in compact CarPlay-style top pill (decoder.volpill): 376 x 48, full-radius pill centred across the non-dock
- * area at y = 14, sliding down with cubic ease-out + fade-in and sliding back up on dismiss. Reuses the same static
- * pixel buffers as the stock 540 x 84 popup (376 x 48 < 540 x 84). Android Auto's look (VAA_W x VAA_H, 344 x 56, also
- * < 540 x 84) takes the same life cycle and buffers, at the same height (VAA_TOP) and centred VAA_SHIFT px from the
- * pill's centre toward the bar wherever the columns beside the bar are at least 376 wide (vaa_place's centring is the
- * pill's vol_x). */
-enum { PILL_W = 376, PILL_H = 48, PILL_RADIUS = 24, PILL_ALPHA = 13 };
-enum { PILL_SHOW_MS = 1800, PILL_IN_MS = 180, PILL_OUT_MS = 220 };
-enum { PILL_Y_TARGET = 14, PILL_Y_START = -24, PILL_Y_END = -18 };
-enum { PILL_ICON_X = 20, PILL_ICON_W = 24, PILL_ICON_H = 24 };
-enum { PILL_BAR_X = 56, PILL_BAR_W = 228, PILL_BAR_H = 10, PILL_BAR_Y = (PILL_H - PILL_BAR_H) / 2, PILL_BAR_R = 5 };
-enum { PILL_TEXT_RIGHT = PILL_W - 18, PILL_TEXT_TOP = (PILL_H - PANEL_FONT_HEIGHT) / 2 + 1 };
-
-/* Android Auto's look's place now (vol_look VOL_LOOK_AA, nbt_volume_aa.h): at the top, centred in the columns beside
- * the phone's navigation bar as the pill is, VAA_W wide (narrower where they leave less room); 0, and g all 0, when
- * they leave too little (the popup then drawn nowhere, an empty rectangle). At VAA_TOP, the pill's PILL_Y_TARGET. */
+/* its place now: at the top, centred in the columns beside the phone's navigation bar, VAA_W wide (narrower where they
+ * leave less room); 0, and g all 0, when they leave too little (the popup then drawn nowhere, an empty rectangle) */
 static int vaa_place(struct vaa_geom* g)
 {
     const int lo = g_lay.right ? 0 : g_lay.bar, hi = g_lay.right ? g_sub.fw - g_lay.bar : g_sub.fw;
-    if (!vaa_layout(g_sub.fw, g_sub.fh, lo, hi, g))
+    if (!vaa_layout(g_sub.fw, g_sub.fh, lo, hi, g_carplay, g))
         return 0;
-    /* VAA_SHIFT toward the bar's side, never under the bar or out of the picture */
-    const int first = lo > 0 ? lo : 0, last = (hi < g_sub.fw ? hi : g_sub.fw) - g->w;
-    const int x = g->x + (g_lay.right ? VAA_SHIFT : -VAA_SHIFT);
+    /* Android Auto's VAA_SHIFT toward the bar's side, never under the bar or out of the picture */
+    const int first = lo > 0 ? lo : 0, last = (hi < g_sub.fw ? hi : g_sub.fw) - g->w, shift = g_carplay ? 0 : VAA_SHIFT;
+    const int x = g->x + (g_lay.right ? shift : -shift);
     g->x = x < first ? first : x > last ? last : x;
     g->light = g_vol_day;
     return 1;
 }
 
-/* the popup's size in the look in use */
-static int vol_w(void)
-{
-    const int look = vol_look();
-    struct vaa_geom g;
-    if (look != VOL_LOOK_AA)
-        return look == VOL_LOOK_PILL ? PILL_W : VOL_W;
-    vaa_place(&g);
-    return g.w;
-}
-
-static int vol_h(void)
-{
-    const int look = vol_look();
-    struct vaa_geom g;
-    if (look != VOL_LOOK_AA)
-        return look == VOL_LOOK_PILL ? PILL_H : VOL_H;
-    vaa_place(&g);
-    return g.h;
-}
-
-static int pill_text_width(const char* t)
-{
-    int w = 0;
-    for (; *t; ++t)
-        w += panel_glyphs[panel_glyph((unsigned char)*t)].advance;
-    return w;
-}
-
-/* Centred: stock at 2/3 height (clear of navbar), pill at top centred across the non-dock area, Android Auto's look
- * likewise (vaa_place). */
-static int vol_x(void)
-{
-    const int look = vol_look();
-    if (look == VOL_LOOK_AA) {
-        struct vaa_geom g;
-        vaa_place(&g);
-        return g.x;
-    }
-    if (look == VOL_LOOK_PILL) {
-        const int avail = g_sub.fw - g_lay.bar;
-        const int base = g_lay.right ? 0 : g_lay.bar;
-        int x = base + (avail - PILL_W) / 2;
-        if (x < 0)
-            x = 0;
-        if (x + PILL_W > g_sub.fw)
-            x = g_sub.fw - PILL_W;
-        return x;
-    }
-    const int x = (g_sub.fw - VOL_W) / 2;
-    if (!g_lay.right && x < g_lay.bar)
-        return g_lay.bar;
-    if (g_lay.right && x + VOL_W > g_sub.fw - g_lay.bar)
-        return g_sub.fw - g_lay.bar - VOL_W;
-    return x;
-}
-
-static int vol_y(void)
-{
-    const int look = vol_look();
-    return look == VOL_LOOK_AA ? VAA_TOP : look == VOL_LOOK_PILL ? PILL_Y_TARGET : g_sub.fh * 2 / 3 - VOL_H / 2;
-}
-
-/* squared distance of the point from the segment a-b */
-static double seg_dist2(double px, double py, double ax, double ay, double bx, double by)
-{
-    const double dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
-    double t = l > 0 ? ((px - ax) * dx + (py - ay) * dy) / l : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const double ex = ax + t * dx - px, ey = ay + t * dy - py;
-    return ex * ex + ey * ey;
-}
-
-/* the speaker: a magnet (a small box) and a cone, 2 px outlines, as the stock icon; muted: a slash across */
-static int vol_speaker(double x, double y, int muted)
-{
-    static const double pts[][2] = {{1.5, 8.5}, {7.5, 8.5}, {19.5, 1.5}, {19.5, 24.5}, {7.5, 17.5}, {1.5, 17.5}};
-    const int n = (int)(sizeof(pts) / sizeof(pts[0]));
-    for (int i = 0; i < n; ++i) {
-        const double* a = pts[i];
-        const double* b = pts[(i + 1) % n];
-        if (seg_dist2(x, y, a[0], a[1], b[0], b[1]) <= 1.0)
-            return 1;
-    }
-    if (seg_dist2(x, y, 7.5, 8.5, 7.5, 17.5) <= 1.0)   /* where the magnet meets the cone */
-        return 1;
-    return muted && seg_dist2(x, y, -1, 26, 22, 0) <= 1.21;
-}
-
-/* rounded corners, as the box's (shape_samples): coverage of the pixel (of 16, 4 x 4 samples) by the shape, or by
- * the same shape inset px inside it */
-static int vol_cover(int col, int row, double inset)
-{
-    int in = 0;
-    const double r = VOL_RADIUS - inset;
-    for (int sy = 0; sy < 4; ++sy)
-        for (int sx = 0; sx < 4; ++sx) {
-            const double x = col + (sx + 0.5) / 4, y = row + (sy + 0.5) / 4;
-            if (x < inset || y < inset || x > VOL_W - inset || y > VOL_H - inset)
-                continue;
-            const double cx = x < VOL_RADIUS ? VOL_RADIUS : x > VOL_W - VOL_RADIUS ? VOL_W - VOL_RADIUS : x;
-            const double cy = y < VOL_RADIUS ? VOL_RADIUS : y > VOL_H - VOL_RADIUS ? VOL_H - VOL_RADIUS : y;
-            in += (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
-        }
-    return in;
-}
-
-/* the popup without its fill (alpha << 4 | index): only when the speaker or the name changes; the corners, outline,
- * speaker and name take some 20 ms on the car's processor, too long for every step (user 2026-11-27: laggy);
- * g_vol_base_pill: the look it holds (vol_look) */
-static uint8_t g_vol_base[VOL_W * VOL_H];
-static int g_vol_base_muted = -1, g_vol_base_type = -1, g_vol_base_pill = -1, g_vol_base_wave = -1;
-
-/* 24x24 vector icon for pill mode: speaker (+ waves / mute X), tilted telephone handset, or prompt microphone. */
-static int pill_icon(double x, double y, int muted, int type, int wave_tier)
-{
-    if (type == 2 && !muted) {
-        const double ux = (x - 12.0) * 0.7071 + (y - 12.0) * 0.7071;
-        const double uy = -(x - 12.0) * 0.7071 + (y - 12.0) * 0.7071;
-        if (ux >= -7.0 && ux <= 7.0) {
-            const double bend = -2.0 + 0.045 * ux * ux;
-            if (fabs(uy - bend) <= 2.1)
-                return 1;
-        }
-        if ((ux + 6.4) * (ux + 6.4) / 6.2 + (uy - 1.6) * (uy - 1.6) / 10.5 <= 1.0)
-            return 1;
-        if ((ux - 6.4) * (ux - 6.4) / 6.2 + (uy - 1.6) * (uy - 1.6) / 10.5 <= 1.0)
-            return 1;
-        return 0;
-    }
-    if (type != 1 && type != 2 && !muted) {
-        if (x >= 9.0 && x <= 15.0 && y >= 5.0 && y <= 12.5)
-            return 1;
-        if ((x - 12.0) * (x - 12.0) + (y - 5.0) * (y - 5.0) <= 9.0)
-            return 1;
-        if ((x - 12.0) * (x - 12.0) + (y - 12.5) * (y - 12.5) <= 9.0)
-            return 1;
-        const double dx = x - 12.0, dy = y - 11.5;
-        const double r = sqrt(dx * dx + dy * dy);
-        if (dy >= 0.0 && fabs(r - 6.0) <= 1.15)
-            return 1;
-        if (seg_dist2(x, y, 12.0, 17.5, 12.0, 21.0) <= 1.2)
-            return 1;
-        if (seg_dist2(x, y, 8.5, 21.0, 15.5, 21.0) <= 1.2)
-            return 1;
-        return 0;
-    }
-    if (x >= 2.0 && x <= 6.5 && y >= 8.5 && y <= 15.5)
-        return 1;
-    if (x >= 6.5 && x <= 12.5) {
-        const double half = 3.5 + 5.0 * (x - 6.5) / 6.0;
-        if (fabs(y - 12.0) <= half)
-            return 1;
-    }
-    if (muted || wave_tier == 0) {
-        return seg_dist2(x, y, 15.0, 8.0, 22.0, 16.0) <= 1.35 ||
-               seg_dist2(x, y, 22.0, 8.0, 15.0, 16.0) <= 1.35;
-    }
-    const double dx = x - 12.0, dy = y - 12.0;
-    if (dx > 1.5 && fabs(dy) <= dx * 0.95) {
-        const double r = sqrt(dx * dx + dy * dy);
-        if (fabs(r - 4.8) <= 1.05)
-            return 1;
-        if (wave_tier >= 2 && fabs(r - 8.6) <= 1.05)
-            return 1;
-    }
-    return 0;
-}
-
-static int pill_cover(double col, double row, double w, double h, double rad, double inset)
-{
-    int in = 0;
-    const double r = rad - inset;
-    const double eff_r = r > 0 ? r : 0;
-    for (int sy = 0; sy < 4; ++sy)
-        for (int sx = 0; sx < 4; ++sx) {
-            const double x = col + (sx + 0.5) / 4.0, y = row + (sy + 0.5) / 4.0;
-            if (x < inset || y < inset || x > w - inset || y > h - inset)
-                continue;
-            const double cx = x < rad ? rad : x > w - rad ? w - rad : x;
-            const double cy = y < rad ? rad : y > h - rad ? h - rad : y;
-            in += (x - cx) * (x - cx) + (y - cy) * (y - cy) <= eff_r * eff_r;
-        }
-    return in;
-}
-
-static void pill_base(int muted, int type, int wave_tier)
-{
-    const int iy = (PILL_H - PILL_ICON_H) / 2;
-    for (int row = 0; row < PILL_H; ++row)
-        for (int col = 0; col < PILL_W; ++col) {
-            const int cover = pill_cover(col, row, PILL_W, PILL_H, PILL_RADIUS, 0.0);
-            if (!cover) {
-                g_vol_base[row * PILL_W + col] = 0;
-                continue;
-            }
-            const int inner = pill_cover(col, row, PILL_W, PILL_H, PILL_RADIUS, 1.15);
-            const double a = PILL_ALPHA / 15.0, ola = (1.0 + a) / 2.0;
-            const double w = cover > inner ? (double)(cover - inner) / cover : 0.0;
-            const double oa = ola * w, na = oa + a * (1.0 - oa);
-            int index = na > 0 && oa / na >= 0.45 ? VOL_LIGHT : VOL_DARK;
-            int alpha = (int)(na * 15.0 + 0.5);
-
-            const int bx = col - PILL_BAR_X, bry = row - PILL_BAR_Y;
-            if (bx >= 0 && bx < PILL_BAR_W && bry >= 0 && bry < PILL_BAR_H &&
-                pill_cover(bx, bry, PILL_BAR_W, PILL_BAR_H, PILL_BAR_R, 0.0) >= 8) {
-                index = VOL_TRACK;
-                alpha = 15;
-            }
-
-            const int ix = col - PILL_ICON_X, iry = row - iy;
-            if (ix >= 0 && ix < PILL_ICON_W && iry >= 0 && iry < PILL_ICON_H &&
-                pill_icon(ix + 0.5, iry + 0.5, muted, type, wave_tier)) {
-                index = muted ? VOL_LIGHT : VOL_PALE;
-                alpha = 15;
-            }
-
-            alpha = (alpha * cover + 8) / 16;
-            g_vol_base[row * PILL_W + col] = alpha ? (uint8_t)(alpha << 4 | index) : 0;
-        }
-    g_vol_base_muted = muted;
-    g_vol_base_type = type;
-    g_vol_base_pill = 1;
-    g_vol_base_wave = wave_tier;
-}
-
-static int vol_pct(int level, int max)
-{
-    if (max <= 0 || level <= 0)
-        return 0;
-    if (level >= max)
-        return 100;
-    return (level * 100 + max / 2) / max;
-}
-
-static void pill_draw(int fill_px, int pct, int muted, int type)
-{
-    const int wave_tier = (muted || pct <= 0) ? 0 : (pct > 35 ? 2 : 1);
-    if (g_vol_base_pill != 1 || muted != g_vol_base_muted || type != g_vol_base_type || wave_tier != g_vol_base_wave)
-        pill_base(muted, type, wave_tier);
-    memcpy(g_vol_px, g_vol_base, PILL_W * PILL_H);
-
-    if (!muted && fill_px > 0) {
-        if (fill_px > PILL_BAR_W)
-            fill_px = PILL_BAR_W;
-        const double fr = fill_px < PILL_BAR_H ? fill_px * 0.5 : (double)PILL_BAR_R;
-        for (int bry = 0; bry < PILL_BAR_H; ++bry) {
-            const int row = PILL_BAR_Y + bry;
-            for (int bx = 0; bx < fill_px; ++bx) {
-                if (pill_cover(bx, bry, fill_px, PILL_BAR_H, fr, 0.0) >= 8) {
-                    const int idx = (bry == 1 || bx >= fill_px - 2) ? VOL_PALE : VOL_CREAM;
-                    g_vol_px[row * PILL_W + PILL_BAR_X + bx] = (uint8_t)(15 << 4 | idx);
-                }
-            }
-        }
-    }
-
-    char label[12];
-    if (muted)
-        snprintf(label, sizeof(label), "MUTE");
-    else
-        snprintf(label, sizeof(label), "%d%%", pct < 0 ? 0 : pct > 100 ? 100 : pct);
-    int x = PILL_TEXT_RIGHT - pill_text_width(label);
-    const int hi = muted ? VOL_EDGE : VOL_PALE;
-    const int mid = muted ? VOL_LIGHT : VOL_EDGE;
-    for (const char* t = label; *t; ++t) {
-        const int g = panel_glyph((unsigned char)*t);
-        const unsigned char* bits = panel_bits + panel_glyphs[g].offset;
-        const int gw = panel_glyphs[g].width;
-        const int gx = x + panel_glyphs[g].left;
-        for (int row = 0; row < PANEL_FONT_HEIGHT; ++row) {
-            const int py = PILL_TEXT_TOP + row;
-            if (py < 0 || py >= PILL_H)
-                continue;
-            for (int col = 0; col < gw; ++col) {
-                const int px = gx + col;
-                if (px < PILL_BAR_X + PILL_BAR_W + 4 || px >= PILL_W - 6)
-                    continue;
-                const unsigned cov = bits[row * gw + col];
-                if (cov >= 56) {
-                    const int idx = cov >= 175 ? hi : (cov >= 105 ? mid : VOL_LIGHT);
-                    g_vol_px[py * PILL_W + px] = (uint8_t)(15 << 4 | idx);
-                }
-            }
-        }
-        x += panel_glyphs[g].advance;
-    }
-}
-
-/* Android Auto's look (vol_look VOL_LOOK_AA) at its place now (vaa_place), its handle at column hx of the track, into
- * g_vol_px (rows of its width; VAA_W x VAA_H fits the stock popup's buffers): the base into g_vol_base only when its
- * width, the icon, its colours or the look changed (g_vol_base_pill VOL_LOOK_AA, g_vol_base_w, g_vol_base_light),
- * then the track */
-static int g_vol_base_w = -1, g_vol_base_light = -1;
-static void vaa_ready(const struct vaa_geom* g, int muted, int type)
-{
-    if (g_vol_base_pill == VOL_LOOK_AA && g->w == g_vol_base_w && muted == g_vol_base_muted &&
-        type == g_vol_base_type && g->light == g_vol_base_light)
-        return;
-    vaa_base(g, muted, type, g_vol_base);
-    g_vol_base_muted = muted;
-    g_vol_base_type = type;
-    g_vol_base_pill = VOL_LOOK_AA;
-    g_vol_base_wave = -1;
-    g_vol_base_w = g->w;
-    g_vol_base_light = g->light;
-}
-
-static void vaa_draw(int hx, int muted, int type)
+/* where its fill or handle belongs for the level: where vol_policy's eased one (g_vol.disp_fill) is going */
+static int vol_target(void)
 {
     struct vaa_geom g;
-    vaa_place(&g);
-    vaa_ready(&g, muted, type);
-    memcpy(g_vol_px, g_vol_base, (size_t)g.w * g.h);
-    vaa_bar_at(&g, hx, g_vol_px);
+    return !g_vol.muted && vaa_place(&g) ? vaa_handle(&g, g_vol.level, g_vol.max) : 0;
 }
 
-/* the top pill's fill in its bar's pixels (the compact pill) or the handle's column in the track (Android Auto's
- * look) for level / max: where vol_policy's eased fill (g_vol.disp_fill) is going */
-static int vol_top_target(int level, int max, int muted)
+/* the popup as it is now into g_vol_px: the pill and its icon only when they changed, then the track */
+static void vol_draw(void)
 {
-    if (vol_look() == VOL_LOOK_AA) {
+    static uint8_t base[VAA_W * VAA_H];
+    static struct {
         struct vaa_geom g;
-        return !muted && vaa_place(&g) ? vaa_handle(&g, level, max) : 0;
-    }
-    const int pct = muted ? 0 : vol_pct(level, max);
-    return (pct * PILL_BAR_W + 50) / 100;
-}
-
-/* the top pill (compact or Android Auto's look) with the fill at fill into g_vol_px */
-static void vol_top_draw(int fill, int pct, int muted, int type)
-{
-    if (vol_look() == VOL_LOOK_AA)
-        vaa_draw(fill, muted, type);
-    else
-        pill_draw(fill, pct, muted, type);
-}
-
-static void vol_base(int muted, int type)
-{
-    if (vol_look() == VOL_LOOK_AA) {
-        struct vaa_geom g;
-        vaa_place(&g);
-        vaa_ready(&g, muted, type);
-        return;
-    }
-    if (vol_look() == VOL_LOOK_PILL) {
-        pill_base(muted, type, muted ? 0 : 2);
-        return;
-    }
-    const int by = VOL_BAR_Y, iy = VOL_BAR_Y + (VOL_BAR_H - VOL_ICON_H) / 2;
-    vol_text(type == 1 ? "Entertainment" : type == 2 ? "Telephone call" : "Volume", VOL_BAR_X, VOL_TEXT_TOP);
-    for (int row = 0; row < VOL_H; ++row)
-        for (int col = 0; col < VOL_W; ++col) {
-            const int cover = vol_cover(col, row, 0), inner = vol_cover(col, row, 1);
-            int index, alpha;
-            {   /* the panel and its 1 px outline over it, as the box's (sub_box): the outline at least as opaque as
-                 * the panel, half way to opaque, a quarter of the way to white (VOL_LIGHT) */
-                const double a = VOL_ALPHA / 15.0, ola = (1 + a) / 2;
-                const double w = cover > 0 && cover > inner ? (double)(cover - inner) / cover : 0;
-                const double oa = ola * w, na = oa + a * (1 - oa);
-                index = na > 0 && oa / na >= 0.5 ? VOL_LIGHT : VOL_DARK;
-                alpha = (int)(na * 15 + 0.5);
-            }
-            const int bx = col - VOL_BAR_X, bry = row - by;
-            if (bx >= 0 && bx < VOL_BAR_W && bry >= 0 && bry < VOL_BAR_H) {   /* the bar */
-                alpha = 15;
-                if (bx == 0 || bx == VOL_BAR_W - 1 || bry == 0 || bry == VOL_BAR_H - 1)
-                    index = VOL_EDGE;
-                else
-                    index = VOL_TRACK;
-            }
-            const int ix = col - VOL_ICON_X, iry = row - iy;
-            if (ix >= -2 && ix < VOL_ICON_W + 2 && iry >= -2 && iry < VOL_ICON_H + 2 && vol_speaker(ix + 0.5, iry + 0.5, muted)) {
-                index = VOL_PALE;
-                alpha = 15;
-            }
-            /* the name: its coverage in the popup's own colours, darkest to lightest (no colour in between) */
-            const unsigned tc = g_vol_text[row * VOL_W + col];
-            if (tc >= 40) {
-                index = tc < 110 ? VOL_LIGHT : tc < 190 ? VOL_EDGE : VOL_PALE;
-                alpha = 15;
-            }
-            alpha = alpha * cover / 16;
-            g_vol_base[row * VOL_W + col] = alpha ? (uint8_t)(alpha << 4 | index) : 0;
-        }
-    g_vol_base_muted = muted;
-    g_vol_base_type = type;
-    g_vol_base_pill = 0;
-    g_vol_base_wave = -1;
-}
-
-/* the popup for level / max into g_vol_px: the base, then the fill (cream, its top and bottom rows and its end
- * paler; the end fades in, dithered) */
-static void vol_draw(int level, int max, int muted, int type)
-{
-    static const unsigned char bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    if (g_vol_base_pill != 0 || muted != g_vol_base_muted || type != g_vol_base_type)
-        vol_base(muted, type);
-    memcpy(g_vol_px, g_vol_base, sizeof(g_vol_px));
-    const int inner = VOL_BAR_W - 4;   /* outline and a 1 px gap on each side */
-    const int fill = max > 0 ? (int)((double)inner * (level < 0 ? 0 : level > max ? max : level) / max + 0.5) : 0;
-    for (int bry = 2; bry < VOL_BAR_H - 2; ++bry) {
-        const int row = VOL_BAR_Y + bry;
-        for (int bx = 2; bx < 2 + fill; ++bx) {
-            const int col = VOL_BAR_X + bx, end = 2 + fill - bx;   /* 1 = the last column */
-            const int glow = end <= VOL_GLOW && bayer[row & 3][col & 3] * VOL_GLOW >= (end - 1) * 16;
-            const int index = bry == 2 || bry == VOL_BAR_H - 3 || end <= 2 || glow ? VOL_PALE : VOL_CREAM;
-            g_vol_px[row * VOL_W + col] = (uint8_t)(15 << 4 | index);
-        }
-    }
+        int muted, type;
+    } was, is;
+    vaa_place(&is.g);
+    is.g.waves = g_carplay ? vaa_waves(&is.g, g_vol.disp_fill >> 4) : 0;
+    is.muted = g_vol.muted;
+    is.type = g_vol.type;
+    if (memcmp(&was, &is, sizeof(is)) != 0)
+        vaa_base(&is.g, is.muted, is.type, base);
+    was = is;
+    memcpy(g_vol_px, base, (size_t)is.g.w * is.g.h);
+    vaa_bar_at(&is.g, g_vol.disp_fill >> 4, g_vol_px);
 }
 
 static uint8_t g_fps_px[FPS_W * FPS_H];
@@ -2181,10 +1703,10 @@ static void vol_palette_send(void)
     }
 }
 
-/* Android Auto's look in its light colours this time? The car's day or night as the session tells the phone
- * (day_night.h, aa_video_capture.cpp car_night: "Suggested Appearance", else the headlights), read here as the look comes into
- * the picture: only a definite day; night, no answer or no file the dark colours, as before. It follows what the car
- * tells the phone, not what the phone shows (the phone's own setting may keep its map dark or light). */
+/* the light colours this time? The car's day or night as the session tells the phone (day_night.h: "Suggested
+ * Appearance", else the headlights), read as the popup comes into the picture: only a definite day; night, no answer or
+ * no file the dark colours. It follows what the car tells the phone, not what the phone shows (the phone's own setting
+ * may keep it dark or light). */
 static int vol_day(void)
 {
     char text[NBT_DAY_NIGHT_TEXT];
@@ -2208,14 +1730,14 @@ static int vol_day(void)
     return r == 0;
 }
 
-/* once a round, before the picture's upload (panel_policy): the palette has the look's light colours while it is in
- * the picture in them, the dark look's otherwise (the other overlays then as without the light colours) */
-static void vol_light_sync(void)
+/* once a round, before the picture's upload (panel_policy): the palette has the popup's colours while it is in the
+ * picture, the other overlays' otherwise */
+static void vol_palette_sync(void)
 {
-    const int light = g_sub.vol_in && g_vol_day && vol_look() == VOL_LOOK_AA;
-    if (light == g_vol_light)
+    const int want = g_sub.vol_in ? 1 + g_vol_day + 2 * g_carplay : 0;
+    if (want == g_vol_palette)
         return;
-    g_vol_light = light;
+    g_vol_palette = want;
     vol_palette_send();
 }
 
@@ -2286,7 +1808,6 @@ static void vol_put_rect(int x, int y, int w, int h, const uint8_t* src, int alp
     g_sub.vol_in = 1;
 }
 
-/* every window policy round: a new line in VOL_FILE shows the popup, VOL_SHOW_MS after the last one it goes */
 /* the stability notice over whatever was just drawn where they overlap (the volume popup stays under it); its
  * transparent pixels (look 0's rounded corners) leave what is under them */
 static void notice_on_top(void)
@@ -2307,10 +1828,9 @@ static void notice_on_top(void)
     g_sub.upload = 1;
 }
 
+/* every window policy round: a new line in VOL_FILE shows the popup, VOL_SHOW_MS after the last one it goes */
 static void vol_policy(long long now)
 {
-    if (g_vol.off)
-        return;
     int dirty = 0;
     if (now >= g_vol.read_at) {
         g_vol.read_at = now + VOL_POLL_MS;
@@ -2332,134 +1852,84 @@ static void vol_policy(long long now)
             if (!first && g_win.shown == 1) {
                 if (g_vol.shown++ < 20)
                     say("volume: %d of %d%s", level, max, muted ? ", muted" : "");
-                if (vol_look() != VOL_LOOK_STOCK) {   /* the top pill's life cycle: the compact pill, Android Auto's */
-                    const int pct = muted ? 0 : vol_pct(level, max);
-                    const int target_fill = vol_top_target(level, max, muted);
-                    if (g_vol.fade == 0) {
-                        g_vol_day = vol_look() == VOL_LOOK_AA && vol_day();   /* its colours, this time */
-                        g_vol.disp_fill = target_fill * 16;
-                        g_vol.fade = 1;
-                        g_vol.until = now;
-                    } else if (g_vol.fade == 3) {
-                        double out_t = (double)(now - g_vol.until) / PILL_OUT_MS;
-                        if (out_t < 0.0) out_t = 0.0;
-                        if (out_t > 1.0) out_t = 1.0;
-                        g_vol.fade = 1;
-                        g_vol.until = now - (long long)((1.0 - out_t) * PILL_IN_MS);
-                    } else if (g_vol.fade == 2) {
-                        g_vol.until = now;
-                    }
-                    g_vol.level = level;
-                    g_vol.max = max;
-                    g_vol.muted = muted;
-                    g_vol.type = type;
-                    vol_top_draw(g_vol.disp_fill >> 4, pct, muted, type);
-                    dirty = 1;
-                } else {
-                    if (!g_sub.vol_in || g_vol.fade || level != g_vol.level || max != g_vol.max ||
-                        muted != g_vol.muted || type != g_vol.type) {
-                        vol_draw(level, max, muted, type);
-                        vol_put_rect(vol_x(), vol_y(), vol_w(), vol_h(), g_vol_px, 15);
-                        if (g_notice_started)
-                            notice_on_top();
-                    }
-                    g_vol.level = level;
-                    g_vol.max = max;
-                    g_vol.muted = muted;
-                    g_vol.type = type;
-                    g_vol.until = now + VOL_SHOW_MS;
-                    g_vol.fade = 0;
+                g_vol.level = level;
+                g_vol.max = max;
+                g_vol.muted = muted;
+                g_vol.type = type;
+                if (g_vol.fade == 0) {
+                    g_vol_day = vol_day();   /* its colours, this time */
+                    g_vol.disp_fill = vol_target() * 16;
+                    g_vol.fade = 1;
+                    g_vol.until = now;
+                } else if (g_vol.fade == 3) {
+                    double out_t = (double)(now - g_vol.until) / VOL_OUT_MS;
+                    if (out_t < 0.0) out_t = 0.0;
+                    if (out_t > 1.0) out_t = 1.0;
+                    g_vol.fade = 1;
+                    g_vol.until = now - (long long)((1.0 - out_t) * VOL_IN_MS);
+                } else if (g_vol.fade == 2) {
+                    g_vol.until = now;
                 }
-            }
-        }
-    }
-    if (vol_look() != VOL_LOOK_STOCK) {
-        if (g_vol.fade == 0)
-            return;
-        const int pct = g_vol.muted ? 0 : vol_pct(g_vol.level, g_vol.max);
-        const int target16 = vol_top_target(g_vol.level, g_vol.max, g_vol.muted) * 16;
-        if (g_vol.disp_fill != target16) {
-            const int diff = target16 - g_vol.disp_fill;
-            int step = (diff * 3) / 8;
-            if (step == 0)
-                step = diff > 0 ? 1 : -1;
-            const int prev_px = g_vol.disp_fill >> 4;
-            g_vol.disp_fill += step;
-            if (abs(target16 - g_vol.disp_fill) <= 4)
-                g_vol.disp_fill = target16;
-            if ((g_vol.disp_fill >> 4) != prev_px) {
-                vol_top_draw(g_vol.disp_fill >> 4, pct, g_vol.muted, g_vol.type);
                 dirty = 1;
             }
         }
-        const int top = vol_y();   /* PILL_Y_TARGET; Android Auto's look's VAA_TOP */
-        int y = top, alpha15 = 15;
-        if (g_vol.fade == 1) {
-            const long long dt = now - g_vol.until;
-            if (dt >= PILL_IN_MS) {
-                g_vol.fade = 2;
-                g_vol.until = now;
-            } else {
-                const double t = dt <= 0 ? 0.0 : (double)dt / PILL_IN_MS;
-                const double u = 1.0 - t;
-                const double e = 1.0 - u * u * u;
-                y = PILL_Y_START + (int)((top - PILL_Y_START) * e + 0.5);
-                alpha15 = (int)(e * 15.0 + 0.5);
-                if (alpha15 < 1)
-                    alpha15 = 1;
-            }
-        } else if (g_vol.fade == 2) {
-            if (now - g_vol.until >= PILL_SHOW_MS) {
-                g_vol.fade = 3;
-                g_vol.until = now;
-            }
+    }
+    if (g_vol.fade == 0)
+        return;
+    const int target16 = vol_target() * 16;
+    if (g_vol.disp_fill != target16) {
+        const int diff = target16 - g_vol.disp_fill;
+        int step = (diff * 3) / 8;
+        if (step == 0)
+            step = diff > 0 ? 1 : -1;
+        const int prev_px = g_vol.disp_fill >> 4;
+        g_vol.disp_fill += step;
+        if (abs(target16 - g_vol.disp_fill) <= 4)
+            g_vol.disp_fill = target16;
+        dirty |= (g_vol.disp_fill >> 4) != prev_px;
+    }
+    if (dirty)
+        vol_draw();
+    int y = VAA_TOP, alpha15 = 15;
+    if (g_vol.fade == 1) {
+        const long long dt = now - g_vol.until;
+        if (dt >= VOL_IN_MS) {
+            g_vol.fade = 2;
+            g_vol.until = now;
+        } else {
+            const double t = dt <= 0 ? 0.0 : (double)dt / VOL_IN_MS;
+            const double u = 1.0 - t;
+            const double e = 1.0 - u * u * u;
+            y = VOL_Y_START + (int)((VAA_TOP - VOL_Y_START) * e + 0.5);
+            alpha15 = (int)(e * 15.0 + 0.5);
+            if (alpha15 < 1)
+                alpha15 = 1;
         }
-        if (g_vol.fade == 3) {
-            const long long dt = now - g_vol.until;
-            if (dt >= PILL_OUT_MS) {
-                vol_clear();
-                if (g_notice_started)
-                    notice_on_top();
-                return;
-            }
-            const double t = dt <= 0 ? 0.0 : (double)dt / PILL_OUT_MS;
-            const double e = t * t * t;
-            y = top + (int)((PILL_Y_END - top) * e + 0.5);
-            alpha15 = (int)((1.0 - e) * 15.0 + 0.5);
-            if (alpha15 <= 0) {
-                vol_clear();
-                if (g_notice_started)
-                    notice_on_top();
-                return;
-            }
+    } else if (g_vol.fade == 2) {
+        if (now - g_vol.until >= VOL_SHOW_MS) {
+            g_vol.fade = 3;
+            g_vol.until = now;
         }
-        if (dirty || !g_sub.vol_in || y != g_vol.drawn_y || vol_x() != g_vol.drawn_x || alpha15 != g_vol.last_alpha) {
-            vol_put_rect(vol_x(), y, vol_w(), vol_h(), g_vol_px, alpha15);
+    }
+    if (g_vol.fade == 3) {
+        const long long dt = now - g_vol.until;
+        const double t = dt <= 0 ? 0.0 : (double)dt / VOL_OUT_MS;
+        const double e = t * t * t;
+        y = VAA_TOP + (int)((VOL_Y_END - VAA_TOP) * e + 0.5);
+        alpha15 = dt >= VOL_OUT_MS ? 0 : (int)((1.0 - e) * 15.0 + 0.5);
+        if (alpha15 <= 0) {
+            vol_clear();
             if (g_notice_started)
                 notice_on_top();
+            return;
         }
-        return;
     }
-    if (g_sub.vol_in && now >= g_vol.until + VOL_FADE_MS) {
-        vol_clear();
+    struct vaa_geom g;
+    vaa_place(&g);
+    if (dirty || !g_sub.vol_in || y != g_vol.drawn_y || g.x != g_vol.drawn_x || alpha15 != g_vol.last_alpha) {
+        vol_put_rect(g.x, y, g.w, g.h, g_vol_px, alpha15);
         if (g_notice_started)
             notice_on_top();
-    } else if (g_sub.vol_in && now >= g_vol.until) {   /* fading: each step its alpha scaled down */
-        const int step = 1 + (int)((now - g_vol.until) * VOL_FADE_STEPS / VOL_FADE_MS);   /* 1 .. VOL_FADE_STEPS */
-        if (step != g_vol.fade && step < VOL_FADE_STEPS) {
-            g_vol.fade = step;
-            const int keep = VOL_FADE_STEPS - step;
-            for (int i = 0; i < g_vol.drawn_w * g_vol.drawn_h; ++i) {   /* the drawn rectangle: VOL_W x VOL_H */
-                const int a = (g_vol_px[i] >> 4) * keep / VOL_FADE_STEPS;
-                g_vol_faded[i] = a ? (uint8_t)(a << 4 | (g_vol_px[i] & 15)) : 0;
-            }
-            vol_wipe();
-            vol_blit(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, g_vol_faded);
-            g_sub.vol_in = 1;
-            g_vol.last_alpha = 15 * keep / VOL_FADE_STEPS;
-            if (g_notice_started)
-                notice_on_top();
-        }
     }
 }
 
@@ -2587,22 +2057,6 @@ static int side_of(const char* path)
     return !strncmp(b, "right", 5) ? 1 : !strncmp(b, "left", 4) ? 0 : -1;
 }
 
-/* the volume popup's look (vol_look) changed, with the setting (settings_poll) or, with Compact, the
- * phone's kind (layout_poll): out of the picture at its old place and size, the palette anew (Android Auto's look has
- * two colours of its own), the base ready again */
-static void vol_look_changed(void)
-{
-    if (g_sub.vol_in)
-        vol_clear();
-    const int look = vol_look();
-    say("volume popup style: %s",
-        look == VOL_LOOK_AA ? "Android Auto's look" : look == VOL_LOOK_PILL ? "top pill" : "stock");
-    g_vol_light = 0;   /* out of the picture: not in its light colours (vol_light_sync) */
-    vol_palette_send();
-    if (!g_vol.off)
-        vol_base(0, 1);
-}
-
 /* once a second (settings_poll): the overlays' layout (g_lay) from the driving side, the phone (CarPlay / Android Auto)
  * and "Alternative overlay position"; on a change, what is in the picture moves at once */
 static void layout_poll(void)
@@ -2625,14 +2079,13 @@ static void layout_poll(void)
         text[n > 0 ? n : 0] = 0;
         close(fd);
     }
-    const int look = vol_look();
+    const int phone = g_carplay;
     if (strstr(text, "kind=carplay"))
         g_carplay = 1;
     else if (strstr(text, "kind=android"))
         g_carplay = 0;
-    if (vol_look() != look)   /* "Compact" and another phone: the other look, before anything
-                               * below puts the popup back at a new place */
-        vol_look_changed();
+    if (g_carplay != phone && g_sub.vol_in)   /* the volume popup has the other phone's look */
+        vol_clear();
     const int side = side_of("/fs/ram3/nbt-aa-drive-side");
     const int right = side == 1;
     const long wanted = g_carplay ? read_number(RT_DIR "/decoder.cpbar", CP_NAVBAR_W)
@@ -2642,8 +2095,7 @@ static void layout_poll(void)
     if (right == g_lay.right && bar == g_lay.bar && left == g_lay.left)
         return;
     /* out of the picture at the old places, back in at the new ones */
-    const int top = vol_look() != VOL_LOOK_STOCK;   /* the top pill's life cycle (compact or Android Auto's) */
-    const int vol_in = g_sub.vol_in && (top ? g_vol.fade == 2 : !g_vol.fade), fps_in = g_sub.fps_in;
+    const int vol_in = g_sub.vol_in && g_vol.fade == 2, fps_in = g_sub.fps_in;
     if (g_sub.vol_in)
         vol_clear();
     if (fps_in)
@@ -2654,18 +2106,18 @@ static void layout_poll(void)
     g_lay.left = left;
     panel_geometry();
     g_sub.dirty = 1;   /* the box back at its new place (panel_policy) */
-    if (vol_in) {
-        if (top)
-            g_vol.fade = 2;
-        if (vol_look() == VOL_LOOK_AA)   /* drawn again at its new place's width (it may be narrower there) */
-            vaa_draw(g_vol.disp_fill >> 4, g_vol.muted, g_vol.type);
-        vol_put_rect(vol_x(), vol_y(), vol_w(), vol_h(), g_vol_px, 15);
+    struct vaa_geom g;
+    vaa_place(&g);
+    if (vol_in) {   /* drawn again at its new place's width (it may be narrower there) */
+        g_vol.fade = 2;
+        vol_draw();
+        vol_put_rect(g.x, g.y, g.w, g.h, g_vol_px, 15);
     }
     if (fps_in)
         sub_put(fps_x(), fps_y(), FPS_W, FPS_H, g_fps_px);
     say("overlays: %s's navigation bar on the %s, %d px; trip box on the %s%s (box at %d,%d, volume at %d,%d, frame "
         "rate at %d,%d)", g_carplay ? "CarPlay" : "Android Auto", right ? "right" : "left", g_lay.bar,
-        left ? "left" : "right", left != right ? ", next to the bar" : "", g_sub.x, g_sub.y, vol_x(), vol_y(), fps_x(),
+        left ? "left" : "right", left != right ? ", next to the bar" : "", g_sub.x, g_sub.y, g.x, g.y, fps_x(),
         fps_y());
 }
 
@@ -3427,7 +2879,7 @@ static void sn_post(const AVFrame* f, const uint8_t* au, size_t n)
     }
 }
 
-/* once a second: the settings iDrive's menu changes while we run (aa_entry_plugin): the box's size, the volume popup,
+/* once a second: the settings iDrive's menu changes while we run (aa_entry_plugin): the box's size,
  * the frame rate overlay, the overlays' places; a few access() / small reads, nothing else */
 static void settings_poll(long long now)
 {
@@ -3460,22 +2912,6 @@ static void settings_poll(long long now)
         panel_geometry();
         g_panel.text_at = 0;
         say("panel: size now %s", g_panel.paged ? "small" : "full");
-    }
-    const int vol_off = access(RT_DIR "/decoder.novolume", F_OK) == 0;
-    if (vol_off != g_vol.off) {
-        g_vol.off = vol_off;
-        say("volume popup %s", vol_off ? "off" : "on");
-        if (vol_off && g_sub.vol_in)
-            vol_clear();
-        if (!vol_off) {
-            g_vol.seq = -1;   /* the next line is only the starting point again */
-            vol_base(0, 1);
-        }
-    }
-    const int vol_pill = access(RT_DIR "/decoder.volpill", F_OK) == 0;
-    if (vol_pill != g_vol.pill) {   /* the stock popup to a top pill or back: always another look */
-        g_vol.pill = vol_pill;
-        vol_look_changed();
     }
     const int fps_on = access(RT_DIR "/decoder.showfps", F_OK) == 0;
     if (fps_on != g_fps.on) {
@@ -3533,7 +2969,7 @@ static void panel_policy(void)
             notice_on_top();
     }
     vol_policy(now);
-    vol_light_sync();
+    vol_palette_sync();
     sub_commit();
 }
 
@@ -3549,8 +2985,7 @@ static void panel_policy(void)
  *   The message will auto dismiss in 0:10.
  * NOTICE_FILE (the plugin), the text and the picture: nbt_notice.h. Drawn into the subpicture as the volume popup is
  * (its dark panel VOL_DARK and outline VOL_LIGHT; the text in palette entry 0, red or green), in two looks:
- *   over the phone's picture (our window shows it): translucent (NOTICE_ALPHA, a little more opaque than the volume
- *     popup's VOL_ALPHA), rounded corners;
+ *   over the phone's picture (our window shows it): translucent (NOTICE_ALPHA), rounded corners;
  *   alone over iDrive (any screen, ours too, while the phone's picture is not shown): as the NBT project's main-menu
  *     badge (2026-12-07, car-tested after a phone connection) our window is placed at the box and its viewport set
  *     to the same rectangle of the stream's picture (setViewport), so it shows the box only, 1:1. Our window covers
@@ -3608,9 +3043,7 @@ static void notice_under_again(void)
         sub_put(g_sub.x, g_sub.y, g_panel.w, g_panel.h, g_sub.last);
     if (!g_sub.vol_in)
         return;
-    const uint8_t* const src =
-        (vol_look() != VOL_LOOK_STOCK ? g_vol.last_alpha < 15 : g_vol.fade != 0) ? g_vol_faded : g_vol_px;
-    vol_blit(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, src);
+    vol_blit(g_vol.drawn_x, g_vol.drawn_y, g_vol.drawn_w, g_vol.drawn_h, g_vol.last_alpha < 15 ? g_vol_faded : g_vol_px);
 }
 
 /* under g_ui: the box out of the window and the picture */

@@ -95,9 +95,6 @@
       <raAction id="703"/>
       <raAction id="931"/>
       <raAction id="1111"/>
-      <raAction id="4082"/>
-      <raAction id="4089"/>
-      <combinedAction id="4084"><actions><raAction id="4085"/><hmiAction id="4086" target="64"/></actions></combinedAction>
       <raAction id="4062"/>
       <raAction id="4069"/>
       <combinedAction id="4064"><actions><raAction id="4065"/><hmiAction id="4066" target="57"/></actions></combinedAction>
@@ -254,15 +251,12 @@
       <raBoolModel id="798"/>
       <textIdModel id="6047" textId="277" preinst="false"/>
       <raBoolModel id="791"/>
-      <raListModel id="4081" modelType="Language"/>
-      <raListModel id="4088" modelType="Choice"/>
       <raListModel id="4061" modelType="Language"/>
       <raListModel id="4068" modelType="Choice"/>
       <raBoolModel id="904"/>
       <raBoolModel id="1109"/>
       <raBoolModel id="786"/>
       <raBoolModel id="1116"/>
-      <textIdModel id="6052" textId="282" preinst="false"/>
       <textIdModel id="6053" textId="252" preinst="false"/>
       <textIdModel id="6054" textId="284" preinst="false"/>
       <raBoolModel id="793"/>
@@ -301,7 +295,6 @@
       <actionEvent id="4043" action="4044"/>
       <actionEvent id="4143" action="4144"/>
       <actionEvent id="4153" action="4154"/>
-      <actionEvent id="4083" action="4084"/>
       <actionEvent id="4063" action="4064"/>
       <actionEvent id="4163" action="4164"/>
       <!-- "Manage Bluetooth devices": ten of them, used in turn (a focus event is refused from its 11th use on) -->
@@ -458,8 +451,6 @@
           <checkbox id="828" action="703" model="791" textModel="757" text="Listen to CarPlay / Android Auto"/>
           <!-- -24 .. +24 dB in 3 dB steps, heard while it is turned (changeAction 1111), text by the value -->
           <gauge action="931" changeAction="1111" id="930" model="933" textModel="932"/>
-          <!-- decoder.volpill (Compact: by the phone's kind) / decoder.novolume (Disabled), none: BMW's popup; nbt_decoder -->
-          <list id="4080" model="4081" action="4082"/>
           <!-- audio-source f6 (Legacy), none: F3; native_service at its start -->
           <list id="4060" model="4061" action="4062"/>
           <checkbox id="902" action="903" model="904" text="Resume playback when session starts"/>
@@ -467,11 +458,6 @@
           <checkbox id="836" action="733" model="786" text="Restore audio source when session ends"/>
           <!-- prompts-mute; the same row is on Navigation -->
           <checkbox id="1117" action="1115" model="1116" text="Mute audio when announcing navigation"/>
-        </components>
-      </hmiState>
-      <hmiState id="64" parentId="67" textModel="6052" text="Show volume changes">
-        <components>
-          <list id="4087" model="4088" action="4089"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="67" textModel="6054" text="Playback method">
