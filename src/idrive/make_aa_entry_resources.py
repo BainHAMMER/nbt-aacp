@@ -131,6 +131,7 @@ GERMAN = {
     300: 'Deinstallieren',
     301: 'CarPlay / Android Auto entfernen?',
     302: 'Deinstallation konnte nicht vorgemerkt werden',
+    305: 'USB-Geraet nicht aktiv',
 }
 ENGLISH = {
     1: 'CarPlay / Android Auto',
@@ -248,6 +249,7 @@ ENGLISH = {
     301: 'Uninstall CarPlay / Android Auto support?',
     302: 'Could not queue the uninstall',
     303: '(no entries)',
+    305: 'USB device not enabled',
 }
 # "Android Auto DPI" (Developer Options, user 2026-12-08): the gauge's text by its value, 100 .. 200 in 10 DPI steps
 # (aa_entry_plugin.cpp kDpi: DPI_FIRST + step)
@@ -275,6 +277,7 @@ for texts in (GERMAN, ENGLISH):
     # "Settings." (79; 68 / 69 kept as aliases); under them what a long BACK does (109 / 110, user 2026-12-06); padded alike
     for i in (67, 68, 69, 79, 109, 110):
         texts[i] = ' ' * HOLD_PAD + texts[i]
+    texts[306] = ' ' * HOLD_PAD + texts[305]
 languages = ['de', 'en-UK', 'en-US', 'es-US', 'es-ES', 'fr-FR', 'fr-CA', 'it', 'pt', 'ru']
 with zipfile.ZipFile(output / 'NbtAndroidAuto_ALL_Texts.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
     for language in languages:

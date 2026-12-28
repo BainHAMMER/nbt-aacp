@@ -189,6 +189,7 @@ const unsigned kTuiSeeThrough=49;
 const char* const kStepFile="/fs/ram3/nbt-aa-step";
 const unsigned kHoldPadOf[]={2,3,4,5,6,7,8,9,46};
 unsigned holdText(unsigned text) {
+    if(text==305)return 306;
     for(unsigned i=0;i<sizeof(kHoldPadOf)/sizeof(kHoldPadOf[0]);++i)if(kHoldPadOf[i]==text)return kHoldPadFirst+i;
     return text;
 }
@@ -321,7 +322,8 @@ enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplu
        kTxtServiceDown=8, kTxtSeveral=9, kTxt169=11, kTxtWide=12, kTxt169On=16, kTxtWideOn=17,
        kTxtReboot=46,
        kTxtTitleAny=1, kTxtTitleCarPlay=57, kTxtTitleAndroid=58,
-       kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61 };
+       kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61,
+       kTxtUsbNotEnabled=305, kTxtUsbNotEnabledHold=306 };
 // By the phone that is connected (user 2026-11-28): the page titles (model 759, TargetPoll) and the "Listen to ..."
 // checkbox (model 757, showModels). Not the entry button (model 3, stays "CarPlay / Android Auto"): with the entry
 // button's model changed at run time, iDrive ignored every focus event of ours after a boot until the app had been
@@ -450,6 +452,7 @@ static unsigned statusText(const char* buf, bool* running) {
     if(strstr(buf,"state=replug_required")) return kTxtReplug;
     if(strstr(buf,"state=unsupported_device")) return kTxtUnsupported;
     if(strstr(buf,"state=several_devices")) return kTxtSeveral;
+    if(strstr(buf,"state=usb_not_enabled")) return kTxtUsbNotEnabled;
     if(strstr(buf,"state=waiting_for_hmi")) return phone?kTxtStarting:kTxtNoPhone;   // request just written
     if(strstr(buf,"state=waiting_for_phone")) return kTxtNoPhone;
     return kTxtConnectUsb;
@@ -1380,7 +1383,9 @@ public:
     void showStep(unsigned text) {
         char step[160],line1[96],line2[96];
         step[0]=0;
-        if(text==kTxtRunning||text==kTxtStarting){
+        if(text==kTxtUsbNotEnabled){
+            snprintf(step,sizeof(step),"USB found: enable in Settings > Connections > Wired");
+        }else if(text==kTxtRunning||text==kTxtStarting){
             int fd=open(kStepFile,O_RDONLY);
             if(fd>=0){
                 ssize_t n=read(fd,step,sizeof(step)-1);close(fd);
