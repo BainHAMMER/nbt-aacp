@@ -443,6 +443,10 @@ void wheelValue(uint16_t fkt, uint8_t v) {
         printf("[Wheel] %s %02x: phone list open, not for the phone\n", fkt == 0xC30 ? "roller" : "push", v);
         return;
     }
+    if (access("/fs/ram3/nbt-aa-call", F_OK) == 0) {
+        printf("[Wheel] %s %02x: car call active, roller stays with iDrive\n", fkt == 0xC30 ? "roller" : "push", v);
+        return;
+    }
     // one step (up 0x80, down 0x7e) and the short push (on its release) go to the cluster's lists (kl, main thread),
     // which also send the media keys
     if (fkt == 0xC30) {
@@ -4046,6 +4050,7 @@ void menuList(unsigned focus) {
 
 // --- the steering wheel ---
 bool callNow() { return g_call.st >= 1 && g_call.st <= 5; }
+bool carCallNow() { return access("/fs/ram3/nbt-aa-call", F_OK) == 0; }
 bool moveFocus(int dir) {
     for (int i = (int)g_cur.focus - 1 + dir; i >= 0 && i < (int)g_cur.rows.size(); i += dir)
         if (!g_cur.act[i].empty()) { g_cur.focus = (unsigned)i + 1; return true; }
@@ -4100,6 +4105,7 @@ void callAgain(nbt::most::Client& most, const char* why) {
 // push on the arrow skips). CarPlay and Android Auto alike (user 2026-12-04); an Android Auto phone that has sent no
 // title yet: the skip at once, as before (trackList).
 void onTurn(nbt::most::Client& most, int dir) {
+    if (carCallNow()) return;
     if (g_cur.kind != kNone && g_cur.kind != kEnded) {
         if (moveFocus(dir)) position(most);
         extend();
@@ -4118,6 +4124,7 @@ void onTurn(nbt::most::Client& most, int dir) {
     mediaKey(dir > 0 ? g_wheelDown : g_wheelUp, dir > 0 ? "WHEEL_DOWN" : "WHEEL_UP");
 }
 void onPush(nbt::most::Client& most) {
+    if (carCallNow()) return;
     if (g_cur.kind != kNone && g_cur.focus && !g_cur.act[g_cur.focus - 1].empty()) {
         const std::string a = g_cur.act[g_cur.focus - 1];
         extend();
@@ -4131,6 +4138,7 @@ void onPush(nbt::most::Client& most) {
     mediaKey(g_wheelPush, "WHEEL_PUSH");
 }
 void onLong(nbt::most::Client& most) {
+    if (carCallNow()) return;
     if (g_cur.kind == kRecents || g_cur.kind == kFavs) { phoneList(g_cur.kind == kRecents); show(most, "long push"); return; }
     if (g_cur.kind == kRing || g_cur.kind == kDial) return;
     if (g_cur.kind == kMenu) { close(most, "long push"); return; }
@@ -4238,6 +4246,16 @@ void step(nbt::most::Client& most) {
         else if (q[i].ev == kPhone && phoneMode) onPhone(most);
     }
     if (g_cur.kind == kNone) return;
+    if (carCallNow()) {
+        printf("[Cluster] %s yielded (car call)\n", kKindName[g_cur.kind]);
+        g_cur.kind = kNone;
+        g_cur.until = 0;
+        g_cur.againAt = 0;
+        g_cur.lateAt = 0;
+        listFile(false);
+        g_closedMs = now;
+        return;
+    }
     if (!sessionRunning()) { close(most, "no session"); return; }
     if (g_cur.kind == kMenu && !wheelAllowed("the overlay menu")) { close(most, "another source"); return; }
     if ((g_cur.kind == kRing && g_call.st != 2) || (g_cur.kind == kDial && !(g_call.st == 1 || g_call.st == 3))) {
