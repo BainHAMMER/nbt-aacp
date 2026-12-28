@@ -69,7 +69,7 @@ enum { CONTROL = 10, FILES = 12, QUEUE = 64 };
 #define QUEUE_RETRY_MS 3000     /* no list in the cluster though the iPhone has one: the request again after this, then */
 #endif                          /* after 4 and 8 times as long; QUEUE_TRIES for a song, so an iPhone that stays without */
 #define QUEUE_TRIES 3           /* one is left alone */
-enum { QUEUE_TITLE = 72 };   /* bytes: more than the cluster's 25 characters, and Q_ROWS of them fit nbt_knob's 16 KB */
+enum { QUEUE_TITLE = 72 };   /* bytes: more than the cluster's 25 characters, and Q_ROWS of them fit nbt_knob's 64 KB (kSongMax) */
 
 struct link {
     const struct iap2_io* io;

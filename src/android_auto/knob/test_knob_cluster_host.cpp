@@ -296,6 +296,22 @@ static void oneList() {
     pass(700);
     check("a push on another song chooses it", access("/fs/ram3/nbt-cp-song", F_OK) == 0);
     pass(12000);
+    unlink("/fs/ram3/nbt-cp-song");
+    string big = "7 0 500 500\n";   // the most nbt_carplay writes: 500 songs of 72 bytes
+    for (int i = 0; i < 500; ++i) {
+        char b[80];
+        snprintf(b, sizeof(b), "Track %03d %-62s\n", i, "x");
+        big += b;
+    }
+    put("/fs/ram3/nbt-cp-queue", big);
+    put("/fs/ram3/nbt-cp-nowplaying", "Track 495\nArtist\n495 500\n");
+    push();
+    pass(700);
+    check("500 songs with long titles are read to the end", owner() == kOurs && text().find("Track 495") != string::npos &&
+                                                               text().find("Track 499") != string::npos);
+    queueFile(5);
+    nowPlaying(6);
+    pass(12000);
     put("/fs/ram3/nbt-cp-queue-wait", "");
     push();
     pass(700);

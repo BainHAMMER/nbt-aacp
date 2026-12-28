@@ -164,13 +164,13 @@ static int q_list_read(const unsigned char* d, unsigned n, struct q_list* q, q_s
     return 0;
 }
 
-enum { Q_ROWS = 200, Q_MARGIN = 40 };
+enum { Q_ROWS = 500, Q_MARGIN = 40 };
 
 /* the first of the at most Q_ROWS songs of the list that the cluster gets, the one playing well inside: in steps of
  * 100, so that the file is not written again at every song */
 static unsigned q_first(unsigned songs, unsigned playing)
 {
-    const unsigned first = playing < 50 ? 0 : (playing - 50) / 100 * 100;
+    const unsigned first = playing < Q_ROWS / 2 - 50 ? 0 : (playing - (Q_ROWS / 2 - 50)) / 100 * 100;
     return songs <= Q_ROWS ? 0 : first < songs - Q_ROWS ? first : songs - Q_ROWS;
 }
 

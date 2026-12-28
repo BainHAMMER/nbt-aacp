@@ -3779,13 +3779,13 @@ unsigned g_songFirst = 0;       // ... the song in the list's first row
 int g_songPlaying = -1;         // ... and the one playing (0-based)
 int g_songsGone = 0;            // polls without the file
 
-bool readText(const char* path, std::string& out) {
+bool readText(const char* path, std::string& out, size_t most = 16384) {
     out.clear();
     FILE* f = fopen(path, "r");
     if (!f) return false;
     char b[1024];
     size_t n;
-    while ((n = fread(b, 1, sizeof(b), f)) > 0 && out.size() < 16384) out.append(b, n);
+    while ((n = fread(b, 1, sizeof(b), f)) > 0 && out.size() < most) out.append(b, n);
     fclose(f);
     return true;
 }
@@ -4017,6 +4017,7 @@ void mediaKey(unsigned key, const char* what) {
 // the song in focus (on the one playing: play / pause). At most kMaxRows go to the cluster, the next ones when the focus
 // leaves them. Closes like the track list.
 const char* const kSongFile = "/fs/ram3/nbt-cp-queue";
+enum { kSongMax = 65536 };   // of it: 500 songs of 72 bytes (cp_iap2.c, QUEUE_TITLE)
 // beside it while its list may not be the queue's (it changes, or what plays does not fit it): the open list stays and
 // nothing is chosen from it, and none is opened from it
 const char* const kSongWait = "/fs/ram3/nbt-cp-queue-wait";
@@ -4036,7 +4037,7 @@ void songRows(unsigned focus) {
 }
 bool songList() {
     std::string s;
-    if (!carPlaySession() || access(kSongWait, F_OK) == 0 || !readText(kSongFile, s) || !songs::parse(s, g_songs))
+    if (!carPlaySession() || access(kSongWait, F_OK) == 0 || !readText(kSongFile, s, kSongMax) || !songs::parse(s, g_songs))
         return false;
     g_songPlaying = playingSong();
     g_songsGone = 0;
@@ -4060,7 +4061,7 @@ void songPush() {
     // the rows on screen must be the file's: until songPoll has drawn a new list, a row may name another song than would play
     std::string s;
     songs::Queue q;
-    if (access(kSongWait, F_OK) == 0 || !readText(kSongFile, s) || !songs::parse(s, q) || q.head != g_songs.head) {
+    if (access(kSongWait, F_OK) == 0 || !readText(kSongFile, s, kSongMax) || !songs::parse(s, q) || q.head != g_songs.head) {
         printf("[Cluster] push on a song while the queue changes: nothing\n");
         return;
     }
@@ -4078,7 +4079,7 @@ void songPoll(nbt::most::Client& most) {
     std::string s;
     songs::Queue q;
     const int playing = playingSong();
-    if (!readText(kSongFile, s) || !songs::parse(s, q)) {
+    if (!readText(kSongFile, s, kSongMax) || !songs::parse(s, q)) {
         if (++g_songsGone >= 10) close(most, "no queue any more");
         return;
     }

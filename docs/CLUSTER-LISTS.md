@@ -89,7 +89,7 @@ focus, so the next push there plays / pauses. Without a queue the roller and the
 title / previous). On a car with the M view in the head-up display off the list shows in the HUD, with it on in the
 cluster (seen on an F32 with a 6WA).
 
-- At most 200 songs around the one playing are asked for, 30 at a time on screen; songs further away cannot be
+- At most 500 songs around the one playing are asked for, 30 at a time on screen; songs further away cannot be
   reached. Near an end of that part the iPhone is asked for the part around the song playing (5003 with the window's
   start alone, at most every 5 s; that this leaves the playing alone is from the sources, not seen).
 - A song is chosen from it only while the list has the song that plays at the place where it plays, the queue is as

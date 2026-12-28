@@ -602,7 +602,7 @@ static void parts(void)
     unsigned i, first, was = 0, moves = 0, inside = 1;
     char s[100];
     check("a short list is there whole", !q_first(5, 4) && !q_first(Q_ROWS, Q_ROWS - 1));
-    check("a long one, at both ends", !q_first(5000, 0) && q_first(5000, 4999) == 4800 && q_first(5000, 2500) == 2400);
+    check("a long one, at both ends", !q_first(5000, 0) && q_first(5000, 4999) == 4500 && q_first(5000, 2500) == 2300);
     for (i = 0; i < 5000; ++i) {
         first = q_first(5000, i);
         inside = inside && i >= first && i < first + Q_ROWS && first + Q_ROWS <= 5000;
@@ -627,7 +627,7 @@ static void parts(void)
 static const char PLAIN[] = "001800000004000100040004000400060004000c0004001a" "00180001000400000004000100040002000400030004"
                             "0007";
 static const char ASKED[] = "001400000004000100040004000400060004000c"
-                            "00240001" "0004000000040001000400020004000300040007" "0004000e" "00080011000000c8"
+                            "00240001" "0004000000040001000400020004000300040007" "0004000e" "00080011000001f4"
                             "00100002" "00040000" "00040001" "0004000c";
 
 static unsigned g_rev;   /* the list's number as QUEUE_FILE says it */
@@ -739,7 +739,7 @@ static void keep_head(struct phone* p, int step)
 static void lists_(void)
 {
     static char big[2003];
-    static const struct queue cyr = {300, 0, 300, 0, 0, 0,
+    static const struct queue cyr = {700, 0, 700, 0, 0, 0,
         "%u \xd0\x9e\xd1\x87\xd0\xb5\xd0\xbd\xd1\x8c \xd0\xb4\xd0\xbb\xd0\xb8\xd0\xbd\xd0\xbd\xd0\xbe\xd0\xb5 "
         "\xd0\xbd\xd0\xb0\xd0\xb7\xd0\xb2\xd0\xb0\xd0\xbd\xd0\xb8\xd0\xb5 \xd0\xbf\xd0\xb5\xd1\x81\xd0\xbd\xd0\xb8 "
         "\xd0\xb1\xd0\xb5\xd0\xb7 \xd0\xba\xd0\xbe\xd0\xbd\xd1\x86\xd0\xb0"};
@@ -748,9 +748,9 @@ static void lists_(void)
     static const struct { const char* what; const struct queue* q; unsigned index; const char* head; } T[] = {
         {"a queue of one", &one, 0, "0 1 1"},
         {"an empty queue", &none, 0, ""},
-        {"5,000 songs: 200 around the one playing", &all, 4990, "4800 5000 200"},
-        {"Cyrillic titles", &cyr, 150, "100 300 200"},
-        {"titles of 2,000 characters", &lng, 0, "0 300 200"},
+        {"5,000 songs: 500 around the one playing", &all, 4990, "4500 5000 500"},
+        {"Cyrillic titles", &cyr, 350, "100 700 500"},
+        {"titles of 2,000 characters", &lng, 0, "0 300 300"},
         {"no titles: no list", &bare, 4, ""},
         {"no first song named: no list", &nostart, 4, ""},
     };
@@ -766,9 +766,9 @@ static void lists_(void)
         run(p, IAP2_WIRED, 3000);
         check(T[i].what, p->steps && count(p, 1) == 2 && !strcmp(g_head, T[i].head) && !strstr(g_said, "Song "));
         if (T[i].q == &all)
-            check("... to the last one", !strcmp(row(199), "Song 4999"));
+            check("... to the last one", !strcmp(row(499), "Song 4999"));
         if (T[i].q == &cyr || T[i].q == &lng) {
-            for (ok = strlen(g_file) < 16384, k = 0; k < 200; ++k) {
+            for (ok = strlen(g_file) < 65536, k = 0; k < (T[i].q == &cyr ? 500u : 300u); ++k) {
                 const char* s = row(k);
                 const size_t n = strlen(s);
                 const char* t = title_of(T[i].q, (T[i].q == &cyr ? 100 : 0) + k);
