@@ -123,9 +123,14 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   (zikson, #291): car (F10, NBT_O16255A, by eye, before the last clean-up of the code), reversing not driven.
 - **Night mode stays dark when the ignition goes off.** The phone's picture turned white, as the car switches its lights off
   then. Lights off while driving counts after 2 s (found by KrIsKa7a, JayJay3071/nbt-android-auto #262): host.
+- **Android Auto's encryption takes about 30 % less of the processor** (1353 to 967 cycles for 16 bytes in 32-bit code on a PC): a bigger table
+  of Mbed TLS that was switched off (measured after OrpheeGT's numbers, #408): host.
 - **CarPlay's picture is decrypted and converted where it arrived,** without two more copies of every frame: less memory and
   less to do per picture (Westuuu, #215): car (F10, wireless, 10,595 pictures without a fault).
 - **The volume popup leaves no hole in the trip box or the FPS counter** when it moves or goes away (willytheazn, #185): host.
+- **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
+  there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file, so
+  2012 software, whose file is different, keeps the page as it was (valinet and ghreyy59, discussion 267): host.
 - **One small volume bar at the top, in the phone's own style, white by day and dark at night.** With Android Auto it is after
   Material 3's slider, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
   With CarPlay it looks like the iPhone's own (ghreyy59): host. The big imitation of BMW's bar is gone, and so is Sound >

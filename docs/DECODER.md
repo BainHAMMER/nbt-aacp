@@ -84,10 +84,10 @@ Inside `nbt_decoder`:
   (`layerrectangle2d`, painted with alpha 0) and iDrive draws its popups over the video. iDrive's page type for a phone's
   screen (`<terminalUI>`, our page 13) has that layer too, over the whole page. Its property 49
   (`TERMINALUI_VIDEMODEVISIBLE`) switches it on, and the plugin does so while a session shows its picture
-  (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so the plugin's copy of
-  the car's rules has it unblocked from the start, from the left edge on, and BMW's blue pictures of the page's
-  sides ("press MENU to exit") off the display: BMW draws them over the layer. Our page shows the same two itself while
-  it waits for a phone (`rules_patch.hpp`, `seeThroughPage`, `sidePictures`). While
+  (`holdLines()`). BMW's video service would also have to unblock it, for BMW's own video only, so our page has a rule of
+  its own in the plugin's copy of the car's rules (`rules_patch.hpp`, `phonePage`): the layer unblocked from the start, from
+  the left edge on, without BMW's blue pictures of the page's sides ("press MENU to exit"), which it draws over the layer,
+  and with the title and the lines where iDrive's list pages have them. While
   the page is on the screen without the focus (a popup, the option panel, or iDrive changing pages) the plugin sets
   `/fs/ram3/nbt-aa-behind` (`behind()`) and the picture goes to z 300: behind iDrive's window, before its map and camera
   windows (511 on). The phone keeps sending, the controller belongs to iDrive. The drive mode screen and the option panel

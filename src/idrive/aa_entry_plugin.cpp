@@ -4,10 +4,10 @@
 //
 // The picture is not drawn by this page: nbt_decoder shows the car's video window in front of the HMI. This plugin
 //   - the main page is the hold state 13 (user 2026-12-04: the entry and start at boot open it directly; the menu page
-//     10 and the status page 14 are gone, see "the pages" below), iDrive's TerminalUI page type, always in full screen
-//     (user 2026-12-04: one look for every status), the picture flag cleared (/fs/ram3/nbt-aa-hidden removed): the
-//     picture while a session runs, else the connection status (from /fs/ram3/nbt-aa-state, written by native_service
-//     at least every 2 s) and "Press OPTION for ... Settings" under it. Its focus creates /fs/ram3/nbt-aa-request.
+//     10 and the status page 14 are gone, see "the pages" below), iDrive's TerminalUI page type, the picture flag cleared
+//     (/fs/ram3/nbt-aa-hidden removed): in full screen the picture while a session runs, else a normal page (holdView) with
+//     the connection status (from /fs/ram3/nbt-aa-state, written by native_service at least every 2 s) and what OPTION and a
+//     long BACK do. Its focus creates /fs/ram3/nbt-aa-request.
 //   - OPTION there: iDrive's option panel with Settings (40) and its pages behind it (see "the pages" below)
 //   - brings Android Auto / CarPlay to the front: iDrive is moved to the inert hold state 13, where controller turns /
 //     pushes / tilts do nothing in iDrive (nbt_knob forwards them to the phone). Same idea as the NBT-AAD reference
@@ -60,7 +60,7 @@ namespace bmw {
 class IDispatcher; class Bundle; class IPluginApp;
 // Parcel (libCoreFramework): 0x14 bytes {data, size, capacity, allocator, position} (Parcel() @0xbd46). Parcel(bool)
 // is only used for setProperty below; those parcels are created once and kept (no exported destructor).
-class Parcel { public: Parcel(bool); bool readBool(bool&) const;
+class Parcel { public: Parcel(bool); Parcel(const unsigned char*,unsigned); bool readBool(bool&) const;
                // a gauge's action ("Audio gain"): its bytes (_ZNK3bmw6Parcel4sizeEv, _ZNK3bmw6Parcel10getRawDataEv;
                // a Parcel holds its values big-endian, without tags: readInt32 @0xc02e)
                unsigned size() const; const unsigned char* getRawData() const;
@@ -170,29 +170,21 @@ const unsigned kEvOpenApp=785, kOpenAppAction=728;
 const char* const kTuiKey="/fs/ram3/nbt-aa-tuikey";
 const char* const kRekey="/fs/ram3/nbt-aa-rekey";
 const unsigned kHoldState=13, kFocus=1, kVisible=11;
-// The status line of the hold state 13, model 761 (user 2026-12-04: iDrive covers the start of the line in full
-// screen): the status texts with leading spaces, ids kHoldPadFirst.. in the order of kHoldPadOf
-// (make_aa_entry_resources.py, HOLD_STATUS). Under it, on two lines, where the settings are (user 2026-12-04): model
-// 762 "Press OPTION for" (XML), model 763 "Settings." (XML, text 79); the same leading spaces.
-const unsigned kHoldStatusModel=761, kHoldPadFirst=70;
+// The page (rules_patch.hpp, kPageHint) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
+// line, and in grey what OPTION and a long BACK do (848, 987).
+const unsigned kHoldStatusModel=761;
 // The session's stage (user 2026-12-07): while native_service's state is a session being set up (connecting, starting,
 // running) and /fs/ram3/nbt-aa-step names a stage (not "ready"), label 1084 shows it in place of label 41, on two lines
-// (1084, 1085; words wrapped at kStepWidth characters, English only), with the same leading spaces. Otherwise label 41
+// (1084, 1085; words wrapped at kStepWidth characters, English only). Otherwise label 41
 // shows the status as before and 1085 stays empty. native_service, nbt_carplay and oneplus_native write the file
 // (docs/FORK-CHANGES.md); "ready" when the first picture arrived. kStepWidth: emulator 2026-12-07, a line of 34
 // characters lost its start (iDrive shows the end of a label too long for it), 31 did not; 30 leaves room for wide
 // letters.
-const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30, kHoldPad=30;
+const unsigned kStatusLabel=41, kStepLabel=1084, kStepModel1=1086, kStepModel2=1087, kStepWidth=30;
 // TERMINALUI_VIDEMODEVISIBLE: the page's layer for a video behind iDrive's window (rules_patch.hpp). The plugin
 // interface's own number, 49 in HmiMain3D B13322A, G14024I and H14163B alike (the case of its log text, 2026-12-23).
 const unsigned kTuiSeeThrough=49;
 const char* const kStepFile="/fs/ram3/nbt-aa-step";
-const unsigned kHoldPadOf[]={2,3,4,5,6,7,8,9,46};
-unsigned holdText(unsigned text) {
-    if(text==305)return 306;
-    for(unsigned i=0;i<sizeof(kHoldPadOf)/sizeof(kHoldPadOf[0]);++i)if(kHoldPadOf[i]==text)return kHoldPadFirst+i;
-    return text;
-}
 // --- the pages (user 2026-12-04; the menu page 10 of 2026-11-27 and the status page 14 are gone; no menu entry since
 //   2026-12-06, applicationType CarSharing, application 16: ConnectedDrive left alone): a long BACK and "Bring session to front" open the hold
 //   state 13 (above). OPTION there: iDrive's option panel -> Settings, page 40. The menu (owner 2026-12-21; the
@@ -278,9 +270,8 @@ const unsigned kUsbPageBit=kPageBit<<7, kForgetPageBit=kPageBit<<8, kBtPageBit=k
 // (rulespatch::tickPictures: checkablebutton2d, selectionlist2d); no number of ours (owner 2026-12-23). 0: none.
 unsigned g_tickOn=0, g_tickOff=0;
 unsigned g_markOn=0, g_markOff=0;
-unsigned g_side[2]={0,0};   // the main page's blue sides, iDrive's own pictures (rulespatch::sidePictures); 0: none
-bool g_seeThrough=false;  // rulesLink(): our page's rule is ours, kTuiSeeThrough shows a window behind iDrive's
-const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3;
+bool g_seeThrough=false;  // rulesLink(): our page has its own rule, kTuiSeeThrough shows a window behind iDrive's
+const unsigned kListenButton=828, kPropEnabled=1, kPropVisible=3, kPropX=20;
 // OPTION in Android Auto / CarPlay (user 2026-11-28): the hold state's optionComponents (XML), iDrive's own option
 // panel, titled by model 759, with only Settings (829 -> page 40). Car 2026-11-28: a focus event to page 40 on OPTION
 // was ignored, iDrive's OPTION took the focus.
@@ -323,7 +314,7 @@ enum { kTxtConnectUsb=2, kTxtNoPhone=3, kTxtStarting=4, kTxtRunning=5, kTxtReplu
        kTxtReboot=46,
        kTxtTitleAny=1, kTxtTitleCarPlay=57, kTxtTitleAndroid=58,
        kTxtListenAny=59, kTxtListenCarPlay=60, kTxtListenAndroid=61,
-       kTxtUsbNotEnabled=305, kTxtUsbNotEnabledHold=306 };
+       kTxtUsbNotEnabled=305 };
 // By the phone that is connected (user 2026-11-28): the page titles (model 759, TargetPoll) and the "Listen to ..."
 // checkbox (model 757, showModels). Not the entry button (model 3, stays "CarPlay / Android Auto"): with the entry
 // button's model changed at run time, iDrive ignored every focus event of ours after a boot until the app had been
@@ -1321,13 +1312,14 @@ public:
         if(force||reset!=shownDrReset)app->setProperty(kDrButton,kPropEnabled,reset?*yes:*no);
         shownDrReset=reset;
     }
-    // the hold state's view at its focus: full screen, with or without a session (user 2026-12-04: the page without a
-    // session looked different in normal view; one look for every status). The hidden flag is cleared either way
-    // (holdFocus), so nbt_knob handles MENU / BACK as on the picture (full screen keeps them from iDrive: KeyWatch's
-    // normal view and the key sent again; a short BACK without a session goes to iDrive that way too, nbt_knob).
+    // the hold state's view at its focus: full screen under the phone's picture, one of iDrive's normal pages without it. Full
+    // screen keeps MENU / BACK from iDrive (KeyWatch), a normal page doesn't. Without our rule it is BMW's page for a video
+    // source, where the left side covers the text: always full screen, as until 2026-12-28.
+    bool fullScreen() const { return linesOff||!g_seeThrough; }
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
-        app->setProperty(kHoldState,kTuiFullscreenProperty,*on);
+        static bmw::Parcel* off=new bmw::Parcel(false);
+        app->setProperty(kHoldState,kTuiFullscreenProperty,fullScreen()?*on:*off);
         plog(why,running?1:0);
     }
     static bool pictureUp() {   // the session's first picture has come: its stage is "ready"
@@ -1337,18 +1329,19 @@ public:
         const int n=read(fd,b,sizeof(b)-1);close(fd);
         return n>=5&&!strncmp(b,"ready",5);
     }
-    // the hold page's lines and sides, off while a session shows its picture (pdc_state.hpp, holdLinesOff): the status line, "Press OPTION for
-    // Settings." and "Hold BACK to go to previous screen in iDrive."; the stage's label is left to showStep
-    void holdLines(bool session) {
-        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return;
+    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff); the stage's label is left to
+    // showStep. true: they changed
+    bool holdLines(bool session) {
+        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return false;
         linesOff=!linesOff;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
-        static const unsigned lines[]={kStatusLabel,848,849,987,989,5100,5101};
+        static const unsigned lines[]={kStatusLabel,848,987};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
             app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
         if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff&&decoderMode()?*yes:*no);
         plog(linesOff?"hold page: its lines off (the picture is up)":"hold page: its lines back (no picture)",0);
+        return true;
     }
     // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
     // pages. As BMW has it with its own video, which is always behind iDrive's window: nbt_decoder puts the picture
@@ -1371,7 +1364,7 @@ public:
         if(!holdFocused()&&!menuMask){polling=false;return;}
         unsigned text=readStatus(&running);
         if(text!=shownText){
-            bmw::TextID th(holdText(text));app->updateModel(kHoldStatusModel,th);
+            bmw::TextID th(text);app->updateModel(kHoldStatusModel,th);
             shownText=text;
         }
         showStep(text);
@@ -1411,10 +1404,10 @@ public:
             while(cut>0&&step[cut]!=' ')--cut;
             if(cut==0)cut=kStepWidth;
         }
-        snprintf(line1,sizeof(line1),"%*s%.*s",(int)kHoldPad,"",(int)cut,step);
+        snprintf(line1,sizeof(line1),"%.*s",(int)cut,step);
         const char* rest=step+cut;
         while(*rest==' ')++rest;
-        snprintf(line2,sizeof(line2),"%*s%.*s",*rest?(int)kHoldPad:0,"",(int)kStepWidth,rest);
+        snprintf(line2,sizeof(line2),"%.*s",(int)kStepWidth,rest);
         app->updateModel(kStepModel1,line1);
         app->updateModel(kStepModel2,line2);
         if(shownStepping!=1){app->setProperty(kStatusLabel,kPropVisible,*no);app->setProperty(kStepLabel,kPropVisible,*yes);}
@@ -1804,7 +1797,7 @@ public:
             touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
             e->holdLines(e->running);   // before the page's first frame
-            e->holdView(e->running?"hold state: focus, full screen, picture shown":"hold state: focus, full screen, no session (status)");
+            e->holdView("hold state: focus, session");
             e->startPolling(50);
             e->keyWatch.start();
         }
@@ -1981,13 +1974,17 @@ void TargetPoll::run() {
     bool running=false;
     readStatus(&running);
     keysPoll(running);
-    e->holdLines(running);
+    if(e->holdLines(running)&&e->holdFocused())e->holdView("hold state: the view for it, picture");
     if(e->behindOffMs&&now_ms()>=e->behindOffMs)e->behind(false);   // the driver's own way out (Checker), or our page has the focus again
     oeSyncRowLabel(g_phoneKind);
     {
         const unsigned title=g_phoneKind==2?kTxtTitleCarPlay:g_phoneKind==1?kTxtTitleAndroid:kTxtTitleAny;
         if(title!=e->shownTitle){
-            if(!e->shownTitle&&g_side[0])for(unsigned i=0;i<2;++i){const bmw::ImageID side={g_side[i],0x57};e->app->updateModel(6100+i,side);}
+            if(!e->shownTitle&&!g_seeThrough){   // BMW's page: the lines to the right of its left side
+                static const unsigned lines[]={kStatusLabel,kStepLabel,1085,848,987};
+                static bmw::Parcel* x=new bmw::Parcel((const unsigned char*)"\0\0\1\16",4);   // 270, big-endian
+                for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)app->setProperty(lines[i],kPropX,*x);
+            }
             bmw::TextID tt(title);app->updateModel(kTitleModel,tt);e->shownTitle=title;
         }
     }
@@ -2216,7 +2213,7 @@ void KeyWatch::run() {
     pending=false;
     if(!e||e->stopping||!e->app||!e->holdFocused())return;
     oeProcessLeaveBack(e);
-    if(unlink(kTuiKey)==0){
+    if(unlink(kTuiKey)==0&&e->fullScreen()){   // a normal page: iDrive had the key itself
         static bmw::Parcel* off=new bmw::Parcel(false);
         e->app->setProperty(kHoldState,kTuiFullscreenProperty,*off);
         touch(kRekey);
@@ -4344,7 +4341,6 @@ void rulesLink() {
     const unsigned unblocked=rulespatch::layerUnblocked(views,vn);
     plog("rules: the layer's unblocked property in the car's widget file (0: not found, our page not see-through)",(int)unblocked);
     unsigned char* in=wholeFile(kRulesFile,&n);
-    plog("rules: the page's side pictures",in&&rulespatch::sidePictures(in,n,g_side)?(int)g_side[0]:0);
     if(!in){free(views);plog("rules: the car's file cannot be read, the lists stay plain; errno",errno);return;}
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);
