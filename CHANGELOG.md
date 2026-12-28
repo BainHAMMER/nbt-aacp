@@ -106,6 +106,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   at the start of a drive, so it comes back up to 0.4 s later: host.
 - **CarPlay's music no longer has a hole of about half a second right after it starts.** The iPhone says "not playing" once on
   every connection, also while music plays, and we took it for a pause: host.
+- **A traffic announcement pauses the phone's music.** The radio takes the speakers for it (TP), and the phone went on playing
+  unheard, so you lost that part of the song. It plays on from the same place afterwards, unless you had paused it yourself (found by
+  OrpheeGT, #348): host.
 - **Unticking an iPhone in Settings > Connections > Wireless ends its CarPlay.** Only its Bluetooth link went, the CarPlay on Wi-Fi
   went on till the end of the drive (allexxm2003-crypto, #249): host.
 - **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick

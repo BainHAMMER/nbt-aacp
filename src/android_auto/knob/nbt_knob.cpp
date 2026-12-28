@@ -2635,6 +2635,19 @@ void callIfNeeded() {
 // not a main source, -1 none
 void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     pthread_mutex_lock(&g_voiceMx);
+    // A traffic announcement: 038 (FM), 03b-03d (DAB), all of category 02 in BMW's table. It mutes ours without a button (state
+    // 04, 038 beside it: OrpheeGT's car, #348), so the phone is paused here; its end is the voice dialog's, below
+    bool news = false;
+    for (size_t i = 2; i + 2 < (size_t)m.len; i += 3) {
+        const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
+        news |= id == 0x038 || (id >= 0x03b && id <= 0x03d);
+    }
+    if (news && auxState > 0 && g_auxPause && !g_voicePaused && sessionRunning() && mediaState() == 2) {
+        printf("[Voice] traffic announcement: pause the phone until it is over\n");
+        wheelKeyLine(85, 1, "NEWS_PAUSE");
+        wheelKeyLine(85, 0, "NEWS_PAUSE");
+        g_voicePaused = g_voiceMuted = true;
+    }
     if (auxState == g_auxState) { pthread_mutex_unlock(&g_voiceMx); return; }
     printf("[Voice] Android Auto source %02X: %s", g_auxSource,
            auxState == 0 ? "playing" : auxState > 0 ? "muted (interrupting connection)" : "not in the table");
@@ -2645,7 +2658,7 @@ void voiceSourceState(int auxState, int other, const nbt::most::View& m) {
     g_auxState = auxState;
     if (g_voicePaused) {
         if (auxState > 0) g_voiceMuted = true;
-        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog over");
+        else if (auxState == 0 && g_voiceMuted) voiceResume("voice dialog or announcement over");
         else if (auxState < 0) { g_voicePaused = false; printf("[Voice] Android Auto source left: no resume\n"); }
     }
     pthread_mutex_unlock(&g_voiceMx);
