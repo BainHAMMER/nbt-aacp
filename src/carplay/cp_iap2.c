@@ -75,6 +75,7 @@ struct link {
     long long rg_at;      /* StartRouteGuidanceUpdate again then, when no 5201 / 5202 came (0: done; route_guidance_ask) */
     int rg_seen, rg_tries;   /* route guidance messages from the iPhone on this link, the requests sent again */
     int lists_seen;       /* a ListUpdate came */
+    int np_seen;          /* a playback state came */
     int loc_offer;        /* the car's position in the identification (LOC_*; 0: not offered, also with the setting off) */
     int loc_held;         /* the car's position is held back: the iPhone is behind (location_send) */
     int loc_less;         /* identifications rejected with it: 1 = without the speed and yaw, 2 = not at all */
@@ -711,6 +712,10 @@ static void now_playing(struct link* l, const unsigned char* p, unsigned n)
     if (!g || !(st = prm_find(g, len, 0, &l2)) || l2 < 1)
         return;
     say("%s: playback state %u", l->name, st[0]);
+    /* each link's first is 0, some ms before the real one, also while music plays (every log): taken as a pause it cut
+     * 0.3-0.7 s out of the music just after the start */
+    if (!l->np_seen++ && !st[0])
+        return;
     audio_set_playing(st[0] == 1);
     flag_set("/fs/ram3/nbt-aa-media", st[0] == 1 ? "2\n" : "3\n");
 }

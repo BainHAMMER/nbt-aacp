@@ -97,6 +97,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   to 3 % slower than the car plays it. It goes out at the music's rate now, so nothing is converted twice (tofandao-stack's logs,
   OrpheeGT's idea, logisk, #405): car (F10). And the next bit of sound is due from when the last one was due, not from when we were
   done with it, as Android Auto has had it since 21 December: host.
+- **Wireless CarPlay: music doesn't drop out for a moment after a pause any more.** The iPhone sends it in lots of 0.4 s and we
+  started again with 0.25 s in reserve, so one lot a little late was a gap (38 of the 47 in our logs). It starts with 0.5 s now, as
+  at the start of a drive, so it comes back up to 0.4 s later: host.
+- **CarPlay's music no longer has a hole of about half a second right after it starts.** The iPhone says "not playing" once on
+  every connection, also while music plays, and we took it for a pause: host.
 - **Unticking an iPhone in Settings > Connections > Wireless ends its CarPlay.** Only its Bluetooth link went, the CarPlay on Wi-Fi
   went on till the end of the drive (allexxm2003-crypto, #249): host.
 - **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
@@ -170,6 +175,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 - **The speed sign reader calms down again.** One misread sign with nothing after it kept it looking every 150 ms instead of every
   500 ms (#408): host.
+- **CarPlay's music costs less CPU.** While only music plays it is copied to the amplifier as it came instead of going through the
+  mix sample by sample. The same bits come out, in about a fifth of the time on a PC (#408): host.
 - **Less CPU, with or without a phone.** The controller program read the whole of `/fs/ram3` 50 times a second for its flag
   files, now only when something in it has changed. In the emulator the car's RAM disk driver needs 60 % less for it and the
   program 50 % less: host.
