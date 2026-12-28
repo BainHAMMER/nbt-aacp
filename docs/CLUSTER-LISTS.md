@@ -29,7 +29,8 @@ checkbox is "Favourites before Recent calls" now (`favourites-first`).
 
 - a push shows the playing title between next (top) and previous (bottom), with the focus on the title;
 - in the list, turns move the focus and a push acts on it: next, play / pause, previous;
-- it closes with the HMI's media list, 3-4 s after the last action, and at the latest 10 s after it (2026-12-15:
+- it closes by itself 5 s after the last action, and with the HMI's media list (3-4 s after it) where the HMI still
+  opens one (2026-12-15:
   sent again after the HMI's close, it blinked back on F15 6WA clusters; SFGtoha and jacksonattwood, discussion 58);
 - with no list open a turn shows the list with the focus on that direction's arrow (up: next, down: previous) and
   does not skip: a glance at the title; a push on the arrow skips (2026-12-04; until then the turn skipped at once).
@@ -51,7 +52,13 @@ menu (a long push) works with both.
 
 A long push again closes it. The overlay's second page is called "Vehicle" now (was "Car").
 
-**Every list** closes 5 s after the last action (the track list and the call screens: see above).
+**Every list but the song list** closes 5 s after the last action (the track list and the call screens: see above);
+the song list stays 10 s (the play queue below).
+
+**One list.** While the audio source is ours, iDrive opens no list of its own over it: the plugin clears the cluster's
+Online Entertainment entry in HmiMain3D's table of lists in memory, and writes it back at its end. The place is found
+at run time by names and code patterns; where it isn't found (other software versions) nothing is written, iDrive still
+opens its list and ours is sent again over it, as under "Known limits". Host test: `src/idrive/test_one_list_host.cpp`.
 
 **From the web page** (Live view's steering wheel: PHONE, the roller up / down, its push): the same keys, which the HMI
 does not see. So while the last key was the page's, the HMI's close (the timer of the car's last key) does not close
@@ -89,7 +96,8 @@ cluster (seen on an F32 with a 6WA).
   long as it was when the list came, and the iPhone has neither announced a newer list nor said that it has none.
   While that is not so (shuffle changed, a song put in or added, another queue) the open list stays, chooses nothing
   and opens no other (`/fs/ram3/nbt-cp-queue-wait`) until a new list takes its place. None on its way after 2 s: the
-  request is made once more; after 10 s the list goes. Songs added at the end count as any change: the iPhone names
+  request is made once more; after 10 s the list goes. No list in the cluster though the iPhone says there is one
+  (another playlist, back from an audiobook): asked for again after 3, 12 and 24 s, three times for a song. Songs added at the end count as any change: the iPhone names
   the new length, not where the songs went in. An app without a queue, a list without titles, an iPhone that refuses
   5003 or does not answer: the track list. A song put into the queue in the moment before the iPhone says so can still
   be off by one.

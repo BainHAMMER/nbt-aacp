@@ -4227,6 +4227,206 @@ static void oeSyncRowLabel(int kind){
     pthread_mutex_unlock(&g_oeMu);
 }
 
+// --- One list: keep HmiMain3D from opening its own cluster list while our audio source is playing --------------------
+// CHmiInstrumentClusterApp keeps a table of per-mode list controllers (app + tableOff, 4 bytes per audio mode). When the
+// driver switches audio mode, openCurrentState() reads that mode's table slot; if the slot is 0 it returns before
+// showMenu(), so no BMW menu or list is opened and no 4 s close timer starts. With CarPlay (or Android Auto) as the
+// audio source, BMW's Online Entertainment list and ours would both be on screen. This hook zeroes the slot for the OE
+// mode so only our list (driven by nbt_knob) shows. The old slot pointer is kept and written back in destroy().
+// Everything is resolved at run time by name strings, Itanium RTTI and code patterns -- no build address or offset is
+// hard-coded for one version:
+//   class   RTTI name "24CHmiInstrumentClusterApp" -> its primary vtable
+//   table   the code right after `push "isModeAccessable %d"` holds `8b 84 b3 <disp32> 85 c0 74`
+//           (MOV EAX,[EBX+ESI*4+disp32]; TEST EAX,EAX; JZ): disp32 is the table offset, and it must occur once
+//   mode    the index of "CDMM_OE" in the mode-name table (an array of string pointers in .rodata)
+//   field   the current-mode field: the first `8b b3 <disp32>` after that push (openCurrentState's MOV ESI,[EBX+d])
+// The app object is found in writable memory by its vtable word and checked; the OE slot is then read. While the slot
+// is still 0 (HmiMain3D has not filled the table yet) the hook tries again later. Once filled it writes 0. Any value
+// missing, found twice or out of range: one log line and nothing written. On by itself, no switch file.
+static sigjmp_buf g_olJump;
+static void olSegvGuard(int) { siglongjmp(g_olJump,1); }
+static pthread_mutex_t g_olMu=PTHREAD_MUTEX_INITIALIZER;
+static OeMap g_olMaps[1024];
+static unsigned long g_olVt=0;        // CHmiInstrumentClusterApp primary vtable (RTTI)
+static unsigned long g_olTableOff=0;  // controller table offset: slot = app + g_olTableOff + 4*mode
+static int g_olMode=-1;               // OE mode number (index of CDMM_OE in the name table)
+static unsigned long g_olCurOff=0;    // current-mode field offset in the app object
+static unsigned long g_olApp=0;       // the live app object
+static unsigned int g_olOld=0;        // the slot value before the write, for destroy()
+static bool g_olDone=false;           // written
+static bool g_olGiveUp=false;         // stop trying (unresolvable or ambiguous)
+static int g_olResolveFailLogged=0;
+
+// A word that points at a short NUL-terminated printable string (a mode-name table entry)
+static int olIsStrEntry(const OeMap* m,int n,unsigned long w){
+    if(w<0x1000||w>=0xc0000000ULL||!oeInMaps(m,n,w,0))return 0;
+    const unsigned char* p=(const unsigned char*)w;
+    int len=0;
+    while(len<40&&oeInMaps(m,n,(unsigned long)(p+len),0)){ if(p[len]==0)break; ++len; }
+    if(len==0||len>=40)return 0;
+    const unsigned char c=p[0];
+    return (c>='A'&&c<='Z')||(c>='a'&&c<='z');
+}
+
+// Resolve the four run-time values; cached once found. Returns 1 when all are present and sane.
+static int olResolve(const OeMap* m,int n){
+    if(g_olVt&&g_olTableOff&&g_olMode>=0&&g_olCurOff)return 1;
+    const long long t0=now_ms();
+    char msg[240]; int ok=0;
+    unsigned long vt=0,tableOff=0,curOff=0,entry=0; int tableHits=0,modeHits=0,mode=-1;
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_olJump,1)==0){
+        const unsigned long sCls=oeFindStr(m,n,"24CHmiInstrumentClusterApp");
+        if(sCls)vt=oeVtableByRtti(m,n,sCls);
+        // table offset: the one `8b 84 b3 <disp32> 85 c0 74` after the push of "isModeAccessable %d"
+        const unsigned long sIsa=oeFindStr(m,n,"isModeAccessable %d");
+        const unsigned long push=sIsa?oeFindPushSite(m,n,sIsa):0;
+        if(push&&oeInMaps(m,n,push,1)&&oeInMaps(m,n,push+5+64,1)){
+            const unsigned char* p=(const unsigned char*)(push+5);
+            const unsigned char* e=(const unsigned char*)(push+5+64);
+            for(;p+10<=e;++p)
+                if(p[0]==0x8b&&p[1]==0x84&&p[2]==0xb3&&p[7]==0x85&&p[8]==0xc0&&p[9]==0x74){
+                    ++tableHits; tableOff=*(const unsigned int*)(p+3);
+                }
+        }
+        // mode number: the index of the single "CDMM_OE" entry in the mode-name table
+        const unsigned long sOe=oeFindStr(m,n,"CDMM_OE");
+        if(sOe){
+            for(int i=0;i<n;++i){
+                if(m[i].w)continue;                    // the name table is read-only image data; this image keeps .rodata in an exec segment, so exec is not skipped
+                const unsigned long long rs=(m[i].start+3ULL)&~3ULL,re=m[i].end&~3ULL;
+                if(rs+4>re)continue;
+                const unsigned int* p=(const unsigned int*)(unsigned long)rs;
+                const unsigned int* q=(const unsigned int*)(unsigned long)re;
+                for(;p<q;++p)if((unsigned long)*p==sOe){ ++modeHits; entry=(unsigned long)p; }
+            }
+            if(modeHits==1&&oeInMaps(m,n,entry-4,0)){
+                unsigned long base=entry;              // walk back to the table's first entry
+                for(int steps=0;steps<64&&base>=4;++steps){
+                    const unsigned long prev=base-4;
+                    if(!oeInMaps(m,n,prev,0))break;
+                    if(!olIsStrEntry(m,n,*(volatile unsigned int*)prev))break;
+                    base=prev;
+                }
+                if((entry-base)%4==0){ const int idx=(int)((entry-base)/4); if(idx>=0&&idx<64)mode=idx; }
+            }
+        }
+        // current-mode field: the first `8b b3 <disp32>` after the push (openCurrentState reads it there)
+        if(push&&oeInMaps(m,n,push,1)&&oeInMaps(m,n,push+5+256,1)){
+            const unsigned char* p=(const unsigned char*)(push+5);
+            const unsigned char* e=(const unsigned char*)(push+5+256);
+            for(;p+6<=e;++p)if(p[0]==0x8b&&p[1]==0xb3){ curOff=*(const unsigned int*)(p+2); break; }
+        }
+        ok=(vt&&oeVtableValid(m,n,vt)&&tableHits==1&&tableOff>0x100&&tableOff<0x10000&&(tableOff&3)==0
+            &&mode>=0&&curOff>0&&curOff<0x10000);
+        if(ok){ g_olVt=vt; g_olTableOff=tableOff; g_olMode=mode; g_olCurOff=curOff; }
+        if(ok||!g_olResolveFailLogged){
+            g_olResolveFailLogged=ok?0:1;
+            if(ok)snprintf(msg,sizeof msg,"one-list resolve: class vt=0x%lx table=0x%lx mode=%d curField=0x%lx -> OK (%lld ms)",
+                            vt,tableOff,mode,curOff,now_ms()-t0);
+            else snprintf(msg,sizeof msg,"one-list resolve: FAIL (vt=0x%lx table=0x%lx tableHits=%d mode=%d nameHits=%d curField=0x%lx) -- nothing written",
+                          vt,tableOff,tableHits,mode,modeHits,curOff);
+            plog(msg,0);
+        }
+    } else {
+        plog("one-list resolve: fault during resolution",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+    return ok;
+}
+
+// Find the app object, wait for the OE slot to be filled, then clear it. Called from OlStart until done or given up.
+static void olAttempt(){
+    pthread_mutex_lock(&g_olMu);
+    if(g_olDone||g_olGiveUp){ pthread_mutex_unlock(&g_olMu); return; }
+    const int n=oeMaps(g_olMaps,1024);
+    if(!n){ pthread_mutex_unlock(&g_olMu); return; }
+    if(!olResolve(g_olMaps,n)){ pthread_mutex_unlock(&g_olMu); return; }
+    const unsigned long need=(g_olCurOff>g_olTableOff+4UL*(unsigned long)g_olMode?
+                              g_olCurOff:g_olTableOff+4UL*(unsigned long)g_olMode)+4;
+    const unsigned int wantVt=(unsigned int)g_olVt;
+    unsigned long app=0; char msg[240];
+    struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+    if(sigsetjmp(g_olJump,1)==0){
+        for(int i=0;i<n&&!app;++i){
+            if(!g_olMaps[i].w)continue;
+            const unsigned long long rs=(g_olMaps[i].start+3ULL)&~3ULL,re=g_olMaps[i].end&~3ULL;
+            if(rs+4>re)continue;
+            const unsigned int* p=(const unsigned int*)(unsigned long)rs;
+            const unsigned int* q=(const unsigned int*)(unsigned long)re;
+            for(;p<q&&!app;++p){
+                if((unsigned long)*p!=(unsigned long)wantVt)continue;
+                const unsigned long cand=(unsigned long)p;
+                if(cand+need>g_olMaps[i].end)continue;
+                if(*(volatile unsigned int*)(cand+g_olCurOff)>=64)continue;   // current-mode field must be sane
+                app=cand;
+            }
+        }
+        if(app){
+            const unsigned long slot=app+g_olTableOff+4UL*(unsigned long)g_olMode;
+            const unsigned int cur=*(volatile unsigned int*)slot;
+            if(cur==0){
+                // the table is not filled yet: try again later (nothing logged per retry)
+            } else if(!oeClassTi(g_olMaps,n,cur)){
+                g_olGiveUp=true;
+                snprintf(msg,sizeof msg,"one-list: slot 0x%lx holds 0x%x, not a valid object -- nothing written",slot,cur);
+                plog(msg,0);
+            } else {
+                *(volatile unsigned int*)slot=0;
+                g_olApp=app; g_olOld=cur; g_olDone=true;
+                const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
+                snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
+                         app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
+                plog(msg,0);
+            }
+        }
+        // app==0: the app object is not on the heap yet, try again later (nothing logged per retry)
+    } else {
+        g_olGiveUp=true;
+        plog("one-list: fault while scanning for the app object",0);
+    }
+    sigaction(SIGSEGV,&old,NULL);
+    pthread_mutex_unlock(&g_olMu);
+}
+
+// Run the one-list hook off the plugin-load thread, retrying every 2 s until the slot is cleared or the tries run out.
+class OlStart : public bmw::Runnable {
+public:
+    bmw::PluginApp* app; int tries;
+    OlStart():app(0),tries(0) {}
+    void run() {
+        if(entry.stopping||!app)return;
+        olAttempt();
+        if(g_olDone||g_olGiveUp)return;
+        if(++tries>=60){ plog("one-list: giving up after 60 tries (slot never filled)",0); return; }
+        app->post(this,2000);
+    }
+};
+static OlStart g_olStart;
+
+// Put the old slot pointer back when the plugin is unloaded, so BMW's own list returns.
+static void olRestore(){
+    pthread_mutex_lock(&g_olMu);
+    int restored=0;
+    if(g_olDone){
+        const int n=oeMaps(g_olMaps,1024);
+        struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
+        if(sigsetjmp(g_olJump,1)==0){
+            const unsigned long slot=g_olApp+g_olTableOff+4UL*(unsigned long)g_olMode;
+            if(n&&oeInMaps(g_olMaps,n,g_olApp,0)&&oeInMaps(g_olMaps,n,slot,0)&&*(volatile unsigned int*)slot==0){
+                *(volatile unsigned int*)slot=g_olOld; restored=1;
+            }
+        } else {
+            plog("one-list: fault while restoring on destroy()",0);
+        }
+        sigaction(SIGSEGV,&old,NULL);
+        plog(restored?"one-list: old slot pointer restored on destroy()"
+                     :"one-list: slot not restored on destroy() (changed or app object gone)",0);
+    }
+    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olResolveFailLogged=0;
+    pthread_mutex_unlock(&g_olMu);
+}
+
 static void oeDeferredTick(){
     static const int kOeMaxRetries=20;
     static const long long kOeRetryMs=2000;
@@ -4518,6 +4718,7 @@ static bmw::IPluginApp* createImpl(bmw::IDispatcher& d,const char* name,const bm
         plog("start: CarPlay / Android Auto was on screen at switch-off, MENU in ms",(int)kStartMenuDelayMs);
     }
     app->post(&g_oeStart,200);   // run OE takeover off the plugin-load thread so HmiMain3D & boot.sh start without delay
+    g_olStart.app=app;g_olStart.tries=0;app->post(&g_olStart,200);   // one-list hook: clear the OE cluster-list slot off the load thread
     g_lumStart.app=app;g_lumStart.tries=0;app->post(&g_lumStart,1500);
     entry.target.active=true;app->post(&entry.target,5000);   // show requests (Start at boot) before the page is opened
     g_cds.registered=false;g_cds.app=app;app->post(&g_cds,3000);
@@ -4545,6 +4746,7 @@ void destroy(bmw::IPluginApp* p) {
     g_keysSlot=-1;
     pthread_mutex_unlock(&g_keysMu);
     oeRestoreVtables();
+    olRestore();
     touch(kHidden);
     touch(kHmiDown);
     g_cds.unsubscribe();
