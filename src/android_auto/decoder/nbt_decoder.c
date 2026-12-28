@@ -452,7 +452,7 @@ static void display_sync(void);
  * picture); out_h = the height of those buffers (the window shows a whole buffer), h for the whole picture */
 static void car_release(int streamed);
 static unsigned long g_turn;       /* the stream's buffer for the next picture */
-static int g_handed_back;          /* a stream of this process was closed before (stream_back) */
+static int g_handed_back;          /* a stream of this process was closed before */
 enum { CVIDEO_CAPTURE_AT = 0x5c };
 
 static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, const struct rect* source,
@@ -500,7 +500,7 @@ static int car_stream_with(int w, int h, uint32_t decoder, uint32_t surfaces, co
     nv_unlock(nvl);
     if (r < 0) {
         say("video: VideoStreamCreate failed 0x%08x", r);
-        car_release(0);
+        car_release(-1);
         return -1;
     }
     const struct rect all = {0, 0, (uint32_t)w, (uint32_t)h};
@@ -553,13 +553,22 @@ static void window_set(int show)
  * restart the service, plug it in: the next nbt_decoder's stream (same id) showed garbage and the head unit went
  * down. streamed: 1 VideoStreamCreate worked; 2 and the program goes on (stream_back): in the order of BMW's own
  * dev-nvideocapture then, the buffers back from the window server first. Without that the next stream stopped after a few
- * pictures (VideoDecode 0x80110053; PCichowczyc's F11, discussion 120) */
+ * pictures (VideoDecode 0x80110053; PCichowczyc's F11, discussion 120). -1 VideoStreamCreate failed, maybe only because it took
+ * longer than decoder.timeout: the library goes on with it and reads our buffers. VideoClose waits for that, so it comes first
+ * (2012 software, MrMobbss's F10, issue 348: eight cores alike, with buffers[0] already 0) */
 static void car_release(int streamed)
 {
     void* nv = g_car.nv;
     int r1 = 0, r2 = 0, r3 = 0;
     const int nvl = nv_lock();
-    if (streamed == 2)
+    if (streamed < 0) {
+        r3 = ((nv_handle_fn)nv_method(nv, NV_CLOSE))(nv, g_car.stream);
+        if (r3 < 0) {
+            say("video: VideoStreamCreate still runs (close 0x%08x), ending", r3);
+            _exit(3);
+        }
+        g_car.stream = 0;
+    } else if (streamed == 2)
         ((nv_handle_fn)nv_method(nv, NV_STREAM_FLUSH))(nv, g_car.stream);
     else if (streamed)
         r1 = ((nv_handle_fn)nv_method(nv, NV_STREAM_DESTROY))(nv, g_car.stream);
@@ -577,6 +586,7 @@ static void car_release(int streamed)
     nv_unlock(nvl);
     g_car.stream = 0;
     g_car.ready = 0;
+    g_handed_back = 1;
     say("video: stream closed (stream 0x%08x, buffers 0x%08x, close 0x%08x)", r1, r2, r3);
 }
 
@@ -3883,7 +3893,6 @@ static void stream_back(void)
     g_win.shown = 0;
     g_win.last_picture = 0;
     car_release(2);
-    g_handed_back = 1;
     g_hw.active = 0;
     g_hw.reconf_first = 1;
     display_resume();
