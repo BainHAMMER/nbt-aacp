@@ -112,7 +112,11 @@ the cable.
 | | On the NBT | Reported |
 |---|---|---|
 | **CarPlay** | ❌ None of them | They need a USB role switch the NBT can't do ([why](#carplay-does-not-work)) |
-| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe. Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+| **Android Auto** | 🟡 Some | ✅ E-Boda AA30, Zouhoe, Spedal 2-in-1 CL322M (two weeks in an F82). Motorola MA2: ✅ with one Android 13 phone, ❌ with one Android 17 phone. ❌ Keetec Mini Cube (stays in CarPlay mode) |
+
+**Spedal 2-in-1** (sold as "Spedal 2026 2-in-1 Wireless CarPlay & Android Auto Adapter", model CL322M): two weeks without
+problems in an F82 (@Deadlesszombie). It isn't one of the Wi-Fi sticks: it connects to the phone over Wi-Fi by itself, and the
+car sees a phone on the cable, so use the wired setting. On USB it is `18d1:4ee1` (revision 1001), the same ID as the E-Boda AA30.
 
 The rest of this section is for the curious. Tried on 2026-11-24 in the developer's car (F30). Towards the phone these boxes are a
 wireless head unit (Bluetooth, own 5 GHz Wi-Fi access point). They do not pass the session through unchanged: each side
