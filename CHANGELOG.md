@@ -147,7 +147,7 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   buzzer, discussion 294): host.
 - **Android Auto's log is about two thirds smaller:** pings, navigation and voice frames are logged now and then, not every
   one, so the start of a session stays in it longer (willytheazn, #183): host.
-- **Save logs:** `overview.txt` lists the CPU time of every thread.
+- **Save logs:** `overview.txt` lists the CPU time of every thread and how much of each of BMW's CPU budgets is used.
 
 ## 2026.12.25.154
 
