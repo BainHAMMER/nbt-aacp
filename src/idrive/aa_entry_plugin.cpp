@@ -1050,8 +1050,9 @@ public:
     int shownDpi;    // the Android Auto DPI gauge's step as last set (-1: not yet)
     int shownGreyed[kGreyedCount];
     bmw::PluginApp* app;
-    bool stopping, polling, running, linesOff;   // linesOff: holdLines
-    int backHeld;                                // kBackHeld at the focus, until KeyWatch's second look without it
+    bool stopping, polling, running;
+    int linesOff;            // holdLines: 1 the picture is up, 2 backHeld
+    int backHeld;            // kBackHeld as the page came, until KeyWatch's second look without it
     long long behindOffMs;   // behind() ends then
     bool behindArrival;      // behind() since our page came on the screen from another one, not since a popup over it
     unsigned focusMask, visibleMask, menuMask;   // menuMask: our menu pages with the focus (2 settings, 4 system, 8 reset, 16 about, 64 logging,
@@ -1067,7 +1068,7 @@ public:
     TargetPoll target;
     KeyWatch keyWatch;
     HoldSlot slots[kHoldCount];
-    Entry():app(0),stopping(false),polling(false),running(false),linesOff(false),backHeld(0),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
+    Entry():app(0),stopping(false),polling(false),running(false),linesOff(0),backHeld(0),behindOffMs(0),behindArrival(false),focusMask(0),visibleMask(0),menuMask(0),
             shownText(0),shownListenText(0),shownTitle(0),shownListen(-1),shownListenEnabled(-1),shownStepping(-1),window(0),holds(0),lastSideHold(0),lastAutoHold(0),lastSideHoldMs(-100000),lastHoldMs(-100000),lastFocusMs(0),lastBoxMs(-100000),
             backAdvanced(~0u,"back to the page before (BACK), a menu page has the focus"),backAbout(16,"back to the about page (BACK), there"),backDr(512,"back to the dead reckoning page (BACK), there"),showUntilMs(0),showRetryAtMs(0),showAnyway(false) {
         checker.e=this; verifier.e=this; redirectCheck.e=this; target.e=this; keyWatch.e=this; backAdvanced.e=this; backAbout.e=this; backDr.e=this; shownDrReset=-1;
@@ -1317,8 +1318,8 @@ public:
     // the hold state's view at its focus: full screen under the phone's picture, one of iDrive's normal pages without it. Full
     // screen keeps MENU / BACK from iDrive (KeyWatch), a normal page doesn't. Without our rule it is BMW's page for a video
     // source, where the left side covers the text: always full screen, as until 2026-12-28. Full screen too until the BACK that
-    // opened it is up: iDrive goes back on the release alone, whoever had the press.
-    bool fullScreen() const { return linesOff||backHeld||!g_seeThrough; }
+    // opened it is up (iDrive goes back on the release alone, whoever had the press), its lines off: they are cut off there.
+    bool fullScreen() const { return linesOff||!g_seeThrough; }
     void holdView(const char* why) {
         static bmw::Parcel* on=new bmw::Parcel(true);
         static bmw::Parcel* off=new bmw::Parcel(false);
@@ -1335,19 +1336,24 @@ public:
         const int n=read(fd,b,sizeof(b)-1);close(fd);
         return n>=5&&!strncmp(b,"ready",5);
     }
-    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff); the stage's label is left to
-    // showStep. true: they changed
+    // the hold page's lines, off while a session shows its picture (pdc_state.hpp, holdLinesOff) or backHeld. true: they changed
     bool holdLines(bool session) {
-        if(!app||stopping||holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())==linesOff)return false;
-        linesOff=!linesOff;
+        const int off=holdLinesOff(session,lastFocusMs!=0,session&&pictureUp())?1:backHeld?2:0;
+        if(!app||stopping||off==linesOff)return false;
+        linesOff=off;
         static bmw::Parcel* yes=new bmw::Parcel(true);
         static bmw::Parcel* no=new bmw::Parcel(false);
-        static const unsigned lines[]={kStatusLabel,848,987};
+        static const unsigned lines[]={kStatusLabel,kStepLabel,1085,848,987};
         for(unsigned i=0;i<sizeof(lines)/sizeof(lines[0]);++i)
-            app->setProperty(lines[i],kPropVisible,linesOff||(lines[i]==kStatusLabel&&shownStepping==1)?*no:*yes);
-        if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff&&decoderMode()?*yes:*no);
-        plog(linesOff?"hold page: its lines off (the picture is up)":"hold page: its lines back (no picture)",0);
+            app->setProperty(lines[i],kPropVisible,linesOff||lines[i]==(shownStepping==1?kStatusLabel:kStepLabel)?*no:*yes);
+        if(g_seeThrough)app->setProperty(kHoldState,kTuiSeeThrough,linesOff==1&&decoderMode()?*yes:*no);
+        plog(linesOff?"hold page: its lines off (1 the picture is up, 2 BACK is down)":"hold page: its lines back",linesOff);
         return true;
+    }
+    // the page comes on the screen, its focus with it or up to 0.5 s later: its lines before the first frame
+    void arrive() {
+        backHeld=g_seeThrough&&access(kBackHeld,F_OK)==0?2:0;
+        holdLines(running);
     }
     // Our page on the screen without the focus: iDrive's popup over it (drive mode, Check Control), or iDrive changing
     // pages. As BMW has it with its own video, which is always behind iDrive's window: nbt_decoder puts the picture
@@ -1355,7 +1361,7 @@ public:
     // (car 2026-12-22, before: the picture off for the 8 s of a Comfort / Sport popup, an empty page under it).
     void behind(bool on) {
         behindOffMs=0;
-        if(on&&g_seeThrough&&linesOff&&decoderMode()){touch(kBehind);touch(kHidden);return;}   // kHidden: the controller is iDrive's now
+        if(on&&g_seeThrough&&linesOff==1&&decoderMode()){touch(kBehind);touch(kHidden);return;}   // kHidden: the controller is iDrive's now
         behindArrival=false;
         if(access(kBehind,F_OK)==0){
             if(!holdFocused())touch(kHidden);   // first: not in front for a moment
@@ -1416,7 +1422,7 @@ public:
         snprintf(line2,sizeof(line2),"%.*s",(int)kStepWidth,rest);
         app->updateModel(kStepModel1,line1);
         app->updateModel(kStepModel2,line2);
-        if(shownStepping!=1){app->setProperty(kStatusLabel,kPropVisible,*no);app->setProperty(kStepLabel,kPropVisible,*yes);}
+        if(shownStepping!=1){app->setProperty(kStatusLabel,kPropVisible,*no);app->setProperty(kStepLabel,kPropVisible,linesOff?*no:*yes);}
         shownStepping=1;
         plog(step,0);
     }
@@ -1802,8 +1808,7 @@ public:
             if(access(kBehind,F_OK)==0){if(e->behindArrival)e->behind(false);else e->behindOffMs=now_ms()+1000;}
             touch(kRequest);   // the phone for us now
             if(readStatus(&e->running)==kTxtServiceDown)launchService();   // service not running: start it now
-            e->holdLines(e->running);   // before the page's first frame
-            e->backHeld=access(kBackHeld,F_OK)==0?2:0;
+            e->arrive();
             e->holdView("hold state: focus, session");
             e->startPolling(50);
             e->keyWatch.start();
@@ -1849,7 +1854,7 @@ public:
         // car 2026-12-17: at R, how long iDrive keeps this page on the screen before its camera (the flash)
         plog(visible?"hold visible 1, level":"hold visible 0, level",(int)s->idx);
         if(e->holdFocused())return true;
-        if(visible){readStatus(&e->running);e->holdLines(e->running);}   // coming back: its focus follows up to 0.5 s later (car 2026-12-22)
+        if(visible){readStatus(&e->running);e->arrive();}
         const bool was=access(kBehind,F_OK)==0;
         if(!callCover(e->running,false))e->behind(visible);
         if(visible&&!was&&access(kBehind,F_OK)==0)e->behindArrival=true;
@@ -2229,7 +2234,7 @@ void KeyWatch::run() {
         touch(kRekey);
         plog("TerminalUI: MENU or a long BACK, normal view, nbt_knob sends the key again",0);
     }
-    if(e->backHeld&&access(kBackHeld,F_OK)!=0&&--e->backHeld==0)e->holdView("hold state: the BACK that opened it is up, session");
+    if(e->backHeld&&access(kBackHeld,F_OK)!=0&&--e->backHeld==0&&e->holdLines(e->running))e->holdView("hold state: the BACK that opened it is up, session");
     start();
 }
 
