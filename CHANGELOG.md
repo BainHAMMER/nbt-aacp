@@ -86,6 +86,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   stayed black for 18 s, as the camera was closed again at once; the phone is asked for a new picture then too, and when it
   connects while they are open: host.
 
+- **The picture is back about half a second sooner after the side cameras, and at the start** (0.7 s with the large info box).
+  The info box's round corners were worked out for every pixel each time, and the picture waited for it (logs of an F10 and of
+  harryberlin's F11): host.
 - **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
   The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
 - **CarPlay or Android Auto no longer comes up over the rear camera.** After MENU out of the side cameras iDrive still took them

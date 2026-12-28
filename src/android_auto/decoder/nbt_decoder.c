@@ -1173,12 +1173,18 @@ static int shape_samples(int col, int row, double inset)
         }
     return in;
 }
+/* sampled only at the corners: between them a pixel is as the one before it, or above it. Every pixel sampled took 0.5 to
+ * 0.7 s, with the picture waiting for it at each return from a camera (logs 2026-12-26, 2026-12-28) */
 static void corner_mask(void)
 {
-    for (int row = 0; row < g_panel.h; ++row)
-        for (int col = 0; col < g_panel.w; ++col) {
-            g_corner[row * g_panel.w + col] = (uint8_t)(shape_samples(col, row, 0) * 255 / 16);
-            g_inner[row * g_panel.w + col] = (uint8_t)(shape_samples(col, row, 1) * 255 / 16);
+    const int W = g_panel.w, H = g_panel.h;
+    for (int row = 0; row < H; ++row)
+        for (int col = 0; col < W; ++col) {
+            const int i = row * W + col, back = col > PANEL_RADIUS && col < W - PANEL_RADIUS   ? 1
+                                                : row > PANEL_RADIUS && row < H - PANEL_RADIUS ? W
+                                                                                               : 0;
+            g_corner[i] = back ? g_corner[i - back] : (uint8_t)(shape_samples(col, row, 0) * 255 / 16);
+            g_inner[i] = back ? g_inner[i - back] : (uint8_t)(shape_samples(col, row, 1) * 255 / 16);
         }
 }
 
