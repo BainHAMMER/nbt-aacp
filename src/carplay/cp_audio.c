@@ -1617,10 +1617,8 @@ static int main_wanted(void)
     int src;
     if (!g_main.multich)
         return 1;
-    if (access(OUT_WANT_FLAG, F_OK) == 0)
-        return 1;
     src = car_source();
-    if (src == (int)g_opt.aux_source)
+    if (src == (int)g_opt.aux_source || access(OUT_WANT_FLAG, F_OK) == 0)
         return 1;
     if (src == -1 && access(AUX_SOURCE_FILE, F_OK) != 0)
         return 1;   /* standalone run without nbt_knob */

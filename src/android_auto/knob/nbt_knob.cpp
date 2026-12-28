@@ -1538,7 +1538,8 @@ void btWaitIfNeeded() {
     g_btWaitTel = tel;
     // only for a phone that may have wireless (owner 2026-12-21): the last CarPlay phone unticked in Settings >
     // Connections > Wireless is not asked for (cp_iap2.c would refuse it); said once per wait
-    if (access(kBtWait, F_OK) == 0) {
+    const bool waits = flagHas(kBtWait);
+    if (waits) {
         static bool said = false;
         uint8_t a[6];
         unsigned sel = 0;
@@ -1551,7 +1552,7 @@ void btWaitIfNeeded() {
         }
         said = false;
     }
-    if (access(kBtWait, F_OK) != 0) {
+    if (!waits) {
         if (g_btWaitNext && access("/dev/IAP1", F_OK) == 0 && !g_btEnsureAt && !g_btCdWant) {   // the iPhone's iAP is up
             printf("[BT] the iPhone's iAP channel opened (its audio is up): its telephone looked at in 30 s\n");
             g_btEnsureAt = nowMs() + 30000;
@@ -2146,8 +2147,12 @@ std::string telWant() {
     static long long movedMs = 0;
     static long long emptyMs = 0;       // since when the file reads as nothing after a want
     static bool emptySaid = false;
+    static long long lookedMs = -100;
     char b[48] = "", what[16] = "";
     unsigned long n = 0;
+    const long long now = nowMs();
+    if (last.empty() && now - lookedMs < 100) return last;   // nothing wanted: not 50 opens a second of the RAM disk
+    lookedMs = now;
     if (FILE* f = fopen(kTelWant, "r")) {
         if (!fgets(b, sizeof(b), f)) b[0] = 0;
         fclose(f);
@@ -2155,7 +2160,6 @@ std::string telWant() {
     if (sscanf(b, "%15s %lu", what, &n) != 2) what[0] = 0;
     const bool none = !strcmp(what, "none");
     if (none) what[0] = 0;
-    const long long now = nowMs();
     // "nothing" only once it lasts 500 ms (car 2026-12-12): an nbt_carplay that rewrites the file in place could be
     // read between its truncate and its write, and that empty read took the call connection down mid-call (the far
     // end unheard; once the connection did not come back). nbt_carplay now renames a whole file over it; this guards

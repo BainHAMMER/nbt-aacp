@@ -27,6 +27,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "wifi_usb.h"
+#include "../remote/nv_read.h"
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));   /* nbt_wifi.c */
 
@@ -445,7 +446,7 @@ int wusb_in(struct wusb* u, void* buf, unsigned n, unsigned ms)
     p->next = got;
     if (!u->gone && !g_closing)
         read_start(p, n);   /* refused: the next call tries it again */
-    memcpy(buf, got, actual);
+    nv_copy(buf, got, actual);
     return (int)actual;
 }
 

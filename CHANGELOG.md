@@ -181,9 +181,12 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   500 ms (#408): host.
 - **CarPlay's music costs less CPU.** While only music plays it is copied to the amplifier as it came instead of going through the
   mix sample by sample. The same bits come out, in about a fifth of the time on a PC (#408): host.
+- **Less work for every byte that comes over USB,** from the iPhone, an Android phone or the Wi-Fi stick. It lands in memory the CPU
+  can't cache, and we read it 4 bytes at a time. Now it's 16, which took a third of the time for a picture in such memory in a car
+  (#408): host.
 - **Less CPU, with or without a phone.** The controller program read the whole of `/fs/ram3` 50 times a second for its flag
   files, now only when something in it has changed. In the emulator the car's RAM disk driver needs 60 % less for it and the
-  program 50 % less: host.
+  program 50 % less. The file for call requests is opened 10 times a second now, not 50, while there is no call: host.
 - **Uninstall leaves HU Tool's `srm.cfg` alone,** the file that opens SSH on port 31. It only deletes our own now (found by
   buzzer, discussion 294): host.
 - **Android Auto's log is about two thirds smaller:** pings, navigation and voice frames are logged now and then, not every
