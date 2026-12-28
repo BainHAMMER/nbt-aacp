@@ -65,6 +65,10 @@ enum { CONTROL = 10, FILES = 12, QUEUE = 64 };
 #ifndef QUEUE_HOLD_MS
 #define QUEUE_HOLD_MS 10000     /* ... and gone after this */
 #endif
+#ifndef QUEUE_RETRY_MS
+#define QUEUE_RETRY_MS 3000     /* no list in the cluster though the iPhone has one: the request again after this, then */
+#endif                          /* after 4 and 8 times as long; QUEUE_TRIES for a song, so an iPhone that stays without */
+#define QUEUE_TRIES 3           /* one is left alone */
 enum { QUEUE_TITLE = 72 };   /* bytes: more than the cluster's 25 characters, and Q_ROWS of them fit nbt_knob's 16 KB */
 
 struct link {
@@ -117,6 +121,10 @@ struct link {
         int old;              /* ... the list in d is not the queue any more: only a new one ends that */
         int again;            /* ... and the request was made once more */
         long long held_at;
+        int has;              /* the iPhone said last that there is a list, */
+        int tries;            /* ... none is in the cluster: requests made for one since the song began, */
+        long long retry_at;   /* ... and when the next is due (0: not set) */
+        char song[128];       /* ... that song */
         char text[64 + Q_ROWS * (QUEUE_TITLE + 1)];   /* ... and all of it, built here */
     } q;
 };
@@ -891,6 +899,8 @@ static void queue_show(struct link* l)
         return;
     strcpy(l->q.head, head);
     cluster_write(QUEUE_FILE, t.b);
+    l->q.tries = 0;
+    l->q.retry_at = 0;
     if (l->q.held) {
         l->q.held = 0;
         flag_clear(QUEUE_WAIT);
@@ -915,8 +925,15 @@ static void queue_playing(struct link* l, const unsigned char* p, unsigned n)
     if (l->q.asked == 1)
         l->q.asked = 2;
     has = g ? prm_find(g, len, 14, &hn) : 0;     /* there is a list */
-    if (has)
+    if (has) {
         l->q.asked = 3;
+        l->q.has = hn == 1 && has[0];
+    }
+    if (strcmp(l->q.song, g_np.title)) {   /* another song, and so another app or playlist: tried anew */
+        strcpy(l->q.song, g_np.title);
+        l->q.tries = 0;
+        l->q.retry_at = 0;
+    }
     if (has && hn == 1 && !has[0]) {
         /* what plays has no list, or (accessoryd of iOS 27, first on every change of the queue) a new one is to come; a
          * list on its way by now is from before */
@@ -974,7 +991,8 @@ static void queue_file_in(struct link* l, const unsigned char* p, unsigned n)
          : !q.start_known ? "no first song named" : 0;
     say("%s: queue: a list came: %u songs, %u with a title, the queue has %u%s%s", l->name, q.songs, q.titles, q.count,
         no ? "; no song list from it: " : "", no ? no : "");
-    if (no) {   /* and the one before is not the queue's any more */
+    if (no) {   /* and the one before is not the queue's any more; asked again, the same would come */
+        l->q.has = 0;
         queue_drop(l, no);
         return;
     }
@@ -1021,6 +1039,18 @@ static void queue_step(struct link* l, long long now)
                 queue_drop(l, "no new list came");
             else
                 queue_hide(l, "the list still does not fit the song playing");
+        }
+    }
+    /* the iPhone has a list and the cluster has none: its file never came, broke off, or came for another song (another
+     * playlist, from an audiobook back to music). Without this the track list stayed till the iPhone sent one by itself */
+    if (l->q.asked == 3 && l->q.has && !l->q.head[0] && !l->q.f.on && l->q.tries < QUEUE_TRIES) {
+        if (!l->q.retry_at)
+            l->q.retry_at = now + ((long long)QUEUE_RETRY_MS << (l->q.tries ? l->q.tries + 1 : 0));
+        else if (now >= l->q.retry_at) {
+            l->q.retry_at = 0;
+            ++l->q.tries;
+            say("%s: queue: no list in the cluster: asked again (%d of %d)", l->name, l->q.tries, QUEUE_TRIES);
+            now_playing_ask(l, 1);
         }
     }
     if (access(QUEUE_SONG, F_OK) != 0)

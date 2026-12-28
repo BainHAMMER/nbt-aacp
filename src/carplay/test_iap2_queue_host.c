@@ -21,6 +21,7 @@
 #define QUEUE_ANSWER_MS 400
 #define QUEUE_AGAIN_MS 300
 #define QUEUE_HOLD_MS 600
+#define QUEUE_RETRY_MS 800
 #include "cp_iap2.c"
 
 #define COUNT(t) (sizeof(t) / sizeof((t)[0]))
@@ -1068,6 +1069,29 @@ static void file_first(struct phone* p, int step)
               !held() && !strcmp(part(), "0 26 26") && count(p, 0x5000) == 3);
 }
 
+/* from an audiobook without a queue back to music, or to another playlist: the iPhone says there is a list, its file never
+ * comes. Asked again, the list is there; an app without a queue is not asked */
+static const struct queue* g_back;
+static void comes_back(struct phone* p, int step)
+{
+    if (step == 0)
+        playing(p, "Chapter 1", 0, 0, 0);
+    else if (step == 200) {   /* longer than QUEUE_RETRY_MS */
+        check("audiobook: no list, and the iPhone left alone", !shown()[0] && count(p, 0x5000) == 2);
+        p->q = g_back;
+        playing(p, title_of(g_back, 4), 4, 25, 1);
+    }
+}
+/* ... and an iPhone that says so and never sends one: three times for a song, then for the next one */
+static void stays_away(struct phone* p, int step)
+{
+    if (step == 0) {
+        p->silent = 1;
+        playing(p, "Chapter 1", 0, 0, 0);
+        playing(p, "Song 4", 4, 25, 1);
+    }
+}
+
 static void changes(void)
 {
     static const struct queue lng = {709, 0, 200, 0, 0, 0, 0};
@@ -1093,6 +1117,22 @@ static void changes(void)
         check(T[i].what, p->steps > T[i].steps);
         check("... the end of the session takes both files away", !shown()[0] && access(QUEUE_WAIT, F_OK) != 0);
     }
+
+    for (i = 0; i < 2; ++i) {
+        static const struct queue other = {25, 0, 25, 0, 0, 0, "Other %u"};
+        g_back = i ? &other : &Q25;
+        p = fresh(&Q25, 4);
+        g_file[0] = 0;
+        p->step = comes_back;
+        run(p, IAP2_WIRED, 3500);
+        check(i ? "back to another playlist: asked again, its list" : "back to the music: asked again, the list",
+              strstr(g_said, "asked again (1 of 3)") && count(p, 0x5000) == 3 &&
+                  strstr(strstr(g_said, "asked again"), "for the cluster: songs 1 to 25 of 25"));
+    }
+    p = fresh(&Q25, 4);
+    p->step = stays_away;
+    run(p, IAP2_WIRED, 11500);
+    check("never again: asked three times, not more", count(p, 0x5000) == 5 && !strstr(g_said, "asked again (4"));
 
     p = fresh(&lng, 4);
     g_file_count = 200;
