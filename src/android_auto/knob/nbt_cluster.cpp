@@ -110,6 +110,7 @@ const double kHudFoundScale = 0.66, kHudFoundCx = 58, kHudFoundCy = 45;
 const double k6waCx = 86, k6waCy = 72;
 bool g_xf = false;                                   // polyline(): map the 6WA cluster geometry onto the HUD surface
 volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC04Op = -1;
+volatile bool g_asked17 = false;                     // the question asked last was the one for 0x17: an Error (F) names no area
 volatile int g_probe15 = -1;                         // C04 on 0x15 (cdetect::colourLayout): -2 asked, 0 / 1 its answer
 volatile bool g_probe15Later = false;                // ... a refusal that may be another answer later (cdetect::askAgain)
 volatile unsigned g_listStart = 0;                   // which 6WA its function list says (cdetect::listStart)
@@ -567,7 +568,7 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         g_probeC04 = cdetect::c04Answer(m.op);   // ErrorAck (9) too: discussion 38 (cluster_detect.hpp)
         g_probeC04T = nowMs();
     }
-    if (g_probe15 == -2 && m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 &&
+    if (g_probe15 == -2 && !(g_asked17 && m.op == 0xF) && m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 &&
         cdetect::colourLayout(m.op, m.data, m.len) >= 0 && !cdetect::notHere(m.op, m.data, m.len)) {
         g_probe15Later = cdetect::askAgain(m.op);
         g_probe15 = cdetect::colourLayout(m.op, m.data, m.len);
@@ -668,12 +669,14 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         pthread_mutex_unlock(&g_mx);
     }
     if (g_6wa && m.fblock == kFb && m.src == g_kombi && m.op == 0x9) {
-        static long long lastErr = 0; static bool said15 = false;
-        const bool is15 = m.fkt == 0xC04 && m.len >= 2 && m.data[0] == 0x00 && m.data[1] == 0x15;   // asked again and again: once
+        static long long lastErr = 0; static bool said15 = false, said17 = false;
+        const bool size = m.fkt == 0xC04 && m.len >= 2 && m.data[0] == 0x00;   // asked again and again: once each
+        const bool is15 = size && m.data[1] == 0x15, is17 = size && m.data[1] == 0x17;
         const long long te = nowMs();
-        if (te - lastErr > 1000 && !(is15 && said15)) {
+        if (te - lastErr > 1000 && !(is15 && said15) && !(is17 && said17)) {
             lastErr = te;
             if (is15) said15 = true;
+            if (is17) said17 = true;
             printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X %02X %02X\n", m.fkt, (unsigned)m.len, m.len > 0 ? m.data[0] : 0,
                    m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0);
         }
@@ -2257,21 +2260,26 @@ int main(int argc, char** argv) {
         }
         // The same cluster refused area 0x15 with an ErrorAck at one start and answered 286 x 150 at the next (denisvmedia's
         // F10, two starts 10 minutes apart, discussion 102): asked again while a phone session runs, every 5 s for a minute,
-        // then every 30 s; a 286 x 150 switches to the colour layout, also during a route
-        if (ask15 && !bmw) {
+        // then every 30 s; a 286 x 150 switches to the colour layout, also during a route. Forced to 6WA, area 0x17 too: r56jar's
+        // F11 refused it at one start and answered at another (discussion 383), and only its answer tells that the arrows go into
+        // 0x05 / 0x06 (below). In turns, never both at once: an Error (F) does not say which area it is about
+        const bool ask17 = cdetect::ask17(forceCluster == 1, g_has17, colourHud, g_listStart);
+        if ((ask15 || ask17) && !bmw) {
             static int asked = 0; static long long next = 0;
-            if (g_probe15 == 1) {
+            if (ask15 && g_probe15 == 1) {
                 printf("%9.3f [cluster] area 0x15: 286 x 150 now (asked again %d times), the colour HUD layout from here on\n", t / 1000.0, asked);
                 if (shown) { hide6wa(layout); visible(layout.area, false); }
                 layout = kF15Hud; colourHud = true;
                 ask15 = false; shown = false;
-            } else if (g_probe15 == 0 && !g_probe15Later) {
+            } else if (ask15 && g_probe15 == 0 && !g_probe15Later) {
                 printf("%9.3f [cluster] area 0x15: another size, the plain layout stays\n", t / 1000.0);
                 ask15 = false;
             } else if (t >= next && (demo || liveDemo || aaRunning())) {
-                next = t + (++asked <= 12 ? 5000 : 30000);
-                std::vector<uint8_t> q; put16(q, 0x15); q.push_back(1);
-                g_probe15 = -2;
+                const bool now17 = ask17 && (!ask15 || asked % 2 == 1);
+                next = t + (++asked <= (ask15 && ask17 ? 24 : 12) ? 5000 : 30000);
+                std::vector<uint8_t> q; put16(q, now17 ? kArea : 0x15); q.push_back(1);
+                g_asked17 = now17;
+                if (!now17) g_probe15 = -2;
                 send(0xC04, q);
                 if (!g_probeFktDone) mostGet(g_kombi, kFb, 0x000);
             }
