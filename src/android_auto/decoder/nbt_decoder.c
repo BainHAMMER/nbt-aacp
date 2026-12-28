@@ -1633,7 +1633,7 @@ static void box_take(void)
 
 /* ---- the volume popup (user 2026-11-27) ----
  * iDrive's own volume popup is behind Android Auto's / CarPlay's picture, so ours is drawn into it: a small bar at the
- * top, clear of the phone's navigation bar, in the look of the phone's own (nbt_volume_aa.h), light in the car's day.
+ * top, clear of the phone's navigation bar, in the look of the phone's own (nbt_volume_aa.h), Android Auto's light in the car's day.
  * The level comes from /fs/ram3/nbt-aa-volume, one line "<number> <level> <maximum> <muted 0/1> <type>", written by
  * nbt_knob from the audio master's volume status (MOST 20/00 C08) on every step (the number counts up, so the same
  * level again, at the maximum, shows the popup too). Type 2 = the call's volume (the keys during a call, car 2026-12-01).
@@ -1684,6 +1684,8 @@ static void vol_draw(void)
         vaa_base(&is.g, is.muted, is.type, base);
     was = is;
     memcpy(g_vol_px, base, (size_t)is.g.w * is.g.h);
+    if (g_carplay && !g_vol.muted && g_vol.max > 0)
+        vaa_percent(&is.g, (g_vol.level * 100 + g_vol.max / 2) / g_vol.max, g_vol_px);
     vaa_bar_at(&is.g, g_vol.disp_fill >> 4, g_vol_px);
 }
 
@@ -1869,7 +1871,7 @@ static void vol_policy(long long now)
                 g_vol.muted = muted;
                 g_vol.type = type;
                 if (g_vol.fade == 0) {
-                    g_vol_day = vol_day();   /* its colours, this time */
+                    g_vol_day = !g_carplay && vol_day();   /* its colours, this time (CarPlay's look has one set) */
                     g_vol.disp_fill = vol_target() * 16;
                     g_vol.fade = 1;
                     g_vol.until = now;

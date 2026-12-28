@@ -52,7 +52,7 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   cluster's own `NAVI_NBT_ENABLE` (KOMBI 3000) on "NBT display" (Ayhan5818 and ghreyy59, discussion 301): car (Ayhan5818's).
 - **A 6WB with the file `cluster-6wa` that isn't awake yet at the start gets its arrows too.** It was asked only once whether it is a
   6WB, and r56jar's refused right then, so the arrows went where it shows nothing. Now it's asked again while a phone is connected
-  (r56jar's log, idea by ghreyy59, discussion 383): host.
+  (r56jar's log, idea by ghreyy59, discussion 383): host. r56jar's own cluster still shows none, that one isn't solved yet.
 - **6WB and its head-up display: Vietnamese street names can be read.** The cluster's own font has only a third of those letters and
   showed `?` for the rest. They now come without the mark it doesn't know: "Đường số 1" is "Đuong sô 1" (found by
   ntstudioads-source, discussion 422): host.
@@ -153,9 +153,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Pushing the controller to the left on that page no longer opens an empty page.** iDrive had filed our page under a main menu
   that only car-sharing cars have. The Multimedia list is on its left now, with our page next to it on the right, and our
   text stays there (ghreyy59's F10): host.
-- **One small volume bar at the top, in the phone's own style, white by day and dark at night.** With Android Auto it is after
-  Material 3's slider, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
-  With CarPlay it looks like the iPhone's own (ghreyy59): host. The big imitation of BMW's bar is gone, and so is Sound >
+- **One small volume bar at the top, in the phone's own style.** With Android Auto it is after Material 3's slider, light by day and
+  dark at night, between the turn banner and the media card (zikson, #374): car (F10, by eye, on 2026.12.24.150's code).
+  With CarPlay it is a bar that fills up like the iPhone's own, with the percentage in it, easy to see on a light and on a dark
+  map (ghreyy59, after mecombat's photos and ideas, discussion 386): host. The big imitation of BMW's bar is gone, and so is Sound >
   "Show volume changes": there is nothing left to choose, so a car that had it on "Disabled" gets the bar too.
 
 ### Australian and Hong Kong cars
