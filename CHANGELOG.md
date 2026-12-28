@@ -89,6 +89,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **The picture is back about half a second sooner after the side cameras, and at the start** (0.7 s with the large info box).
   The info box's round corners were worked out for every pixel each time, and the picture waited for it (logs of an F10 and of
   harryberlin's F11): host.
+- **MENU out of a camera: NAV, MEDIA and TEL work at once,** out of the rear camera too, and closing the next camera doesn't bring
+  CarPlay or Android Auto up over iDrive's menu. The side view opened over the rear camera no longer comes 12 s late, and Android
+  Auto's picture comes back after NAV with a side camera open; it stayed black for 100 s (found by harryberlin, logisk, #230):
+  car (F11, Android Auto).
 - **From one camera to the next:** rear camera, side cameras, rear camera again, and closing it left you on iDrive's own page.
   The second one forgot that CarPlay or Android Auto was under the first (found by harryberlin, discussion 230): host.
 - **CarPlay or Android Auto no longer comes up over the rear camera.** After MENU out of the side cameras iDrive still took them
@@ -113,12 +117,15 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   unheard, so you lost that part of the song. It plays on from the same place afterwards, unless you had paused it yourself (found by
   OrpheeGT, #348): host.
 - **Unticking an iPhone in Settings > Connections > Wireless ends its CarPlay.** Only its Bluetooth link went, the CarPlay on Wi-Fi
-  went on till the end of the drive (allexxm2003-crypto, #249): host.
+  went on till the end of the drive (allexxm2003-crypto, #249): car (X6).
 - **The picture no longer freezes for good when the phone drops off the cable and comes back.** In a car without a Wi-Fi stick
   and with a phone ticked for wireless, the car's own Wi-Fi module is started 10 s after the cable phone is gone. When the
   phone came back within the 7 s that takes, we killed BMW's tool halfway, and the head unit's network program crashed
   (Ayhan5818's log, discussion 301; in every version since 2026-12-17). The tool may finish now, then the module is switched
   off: host.
+- **A Wi-Fi stick that suddenly brings nothing any more is read again after 3 s.** One in a car went silent an hour into a drive
+  and stayed so until it was unplugged: its read had got lost in the car's USB stack, as it looks, and we waited for it for good
+  (mecombat's log, OrpheeGT had the same, #268): host.
 - **Two more Wi-Fi sticks: TP-Link Archer T2U v3 and T2U Plus.** The same chip as the T2U Nano (Dess1e, #242; S1rWellingt0n,
   #312): car (CarPlay, F32, each on an older build with the ID added).
 - **Waze on CarPlay in miles, feet or yards.** "0.3 mi" was read as 3 metres, so the cluster and the head-up display showed 0 m,
