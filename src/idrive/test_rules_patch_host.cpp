@@ -45,6 +45,10 @@ static std::string page(unsigned layerX,const std::string& layerProps,const unsi
     return field(1,field(1,"")+field(2,field(1,"state")+a+field(7,field(1,layer)+field(2,"layerProjection")+part("layerrectangle2d",box("default",layerX,1280)+box("narrow",layerX,800),layerProps))
         +field(7,field(1,"Mask")+field(2,"maskOverlay")+mask)+field(7,field(1,"controller")))+field(4,"terminalUI")+field(5,"")+field(8,hint)+num(9,0));
 }
+// a menu entry's rule as the car's file has them
+static std::string entry(const char* type,unsigned app,unsigned list,unsigned before) {
+    return field(1,field(1,field(1,num(1,22004)+num(2,22005)+num(3,app)+num(7,list)+num(8,112)+num(9,before)+num(10,0)))+field(4,"pluginApp")+field(5,"")+field(6,type)+field(7,"")+field(8,"")+num(9,0));
+}
 static std::string file(const std::string& rules) { return field(1,rules); }
 static bool readFile(const char* path,std::string& out) {
     FILE* f=fopen(path,"rb");
@@ -104,6 +108,17 @@ int main(int argc,char** argv) {
         check("no list page's rule: the main part as it was",run(file(plain+button+base+bmwPage),o)==kPatched&&g_made==6
             &&o==file(plain+button+base+choice+page(0,layerOn,maskOff,"Layer",68,"label2d",kPageHint)+bmwPage));
         check("no such page rule: the lists' rules alone",run(file(plain+button+base),o)==kPatched&&o==file(plain+button+base+choice));
+    }
+    {   // our menu entry: 2012 software has no rule for our type, and Multimedia's entries go before row 8 there
+        std::string o;
+        const std::string any=entry("",0,1145,0),settings=entry("Settings",9,1145,0),old=entry("Multimedia",1,617,8),later=entry("Multimedia",1,617,100);
+        const std::string own=entry(kEntryType,9,617,0),bmws=entry(kEntryType,16,4887,0),lists=base+plain,ours=base+choice+plain;
+        check("2012: Settings' rule once more, ours, with Multimedia's list",run(file(any+settings+old+lists),o)==kPatched&&g_made==10&&o==file(any+settings+own+old+ours));
+        check("2012, read back: already there",run(o,again)==kAlready&&g_made==10);
+        check("Multimedia before Settings: the same",run(file(any+old+settings+lists),o)==kPatched&&o==file(any+old+settings+own+ours));
+        check("2013: its own row, no rule",run(file(any+settings+later+lists),o)==kPatched&&g_made==2&&o==file(any+settings+later+ours));
+        check("2014: BMW has a rule for the type, no other",run(file(any+settings+later+bmws+lists),o)==kPatched&&g_made==2&&o==file(any+settings+later+bmws+ours));
+        check("no Settings rule: none",run(file(any+old+lists),o)==kPatched&&g_made==2&&o==file(any+old+ours));
     }
     check("no base rule: not understood",run(file(plain+button),out)==kNotUnderstood);
     check("no plain list rule: patched all the same",run(file(button+base),out)==kPatched);
@@ -196,7 +211,9 @@ int main(int argc,char** argv) {
             printf("LayerUnblocked %u\n",g_unblocked);
         }
         const unsigned all=argc>2?7u:6u;   // the ticked row needs the widget file
-        check("the car's file: patched, all of ours",run(real,out,views)==kPatched&&g_made==all);
+        check("the car's file: patched, all of ours",run(real,out,views)==kPatched&&(g_made&7u)==all);
+        const int entries=g_made&kMadeEntry?1:0;
+        printf("our entry in Multimedia: %s\n",entries?"yes (2012)":"no");
         check("the car's file: our page is see-through",hasSeeThrough((const unsigned char*)out.data(),out.size(),g_unblocked)&&!hasSeeThrough((const unsigned char*)real.data(),real.size(),g_unblocked));
         // rule by rule: ours come after the base rule and before the page's, the others are the car's bytes
         const unsigned char *a=(const unsigned char*)real.data(),*b=(const unsigned char*)out.data();
@@ -207,9 +224,11 @@ int main(int argc,char** argv) {
             while(ok&&pb<tb.data+tb.len){
                 ok=next(pb,tb.data+tb.len,rb);
                 if(listRule(rb.data,rb.len,kChoiceHint,&ok)||listRule(rb.data,rb.len,kTickHint,&ok)||ruleFor("terminalUI",rb.data,rb.len,kPageHint,&ok)){++added;continue;}
+                Entry e=Entry();entryOf(rb.data,rb.len,0,e);
+                if(entries&&e.plugin&&is(e.type,6,kEntryType)){++added;continue;}
                 ok=ok&&pa<ta.data+ta.len&&next(pa,ta.data+ta.len,ra)&&ra.rawLen==rb.rawLen&&!memcmp(ra.raw,rb.raw,ra.rawLen);
             }
-            check("the car's file: our rules more, all of the car's as they were",ok&&pa==ta.data+ta.len&&added==(argc>2?3:2));
+            check("the car's file: our rules more, all of the car's as they were",ok&&pa==ta.data+ta.len&&added==(argc>2?3:2)+entries);
         }else check("the car's file: one message",false);
         check("the car's file: patched again is already there",run(out,again)==kAlready);
         if(argc>2){

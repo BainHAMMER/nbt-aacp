@@ -70,6 +70,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **Controller, sound switching and cluster work.** They stayed dead, because we asked BMW's service for version 4.4 and it is
   4.3 there; now we ask for 4.3 everywhere, which newer units accept too (measured by Djanlu90,
   JayJay3071/nbt-android-auto #203): car (the controller, F02 with D12473I).
+- **The CarPlay / Android Auto entry is in Multimedia with 2012 software too.** It was at the end of Settings, where iDrive puts a
+  plug-in whose type it doesn't know (rules files from MrMobbss and alexwafer, #348): host.
 - **CarPlay comes back after parking with 2012 software.** iDrive showed our page again but left it without the focus, so the picture
   stayed away until you pressed something. We ask for it ourselves after half a second now (found with MrMobbss's logs, #348): car
   (F10 with A12201I).

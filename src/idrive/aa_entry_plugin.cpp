@@ -4422,7 +4422,7 @@ void rulesLink() {
     rulespatch::Buf out;rulespatch::bufInit(out);
     const rulespatch::Result r=rulespatch::patch(in,n,views,vn,unblocked,out,&made);
     free(in);free(views);
-    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through
+    // made: 1 the ticked row's rule, 2 the two-line row's, 4 our page see-through, 8 our entry in Multimedia (2012 software)
     if(r==rulespatch::kAlready){g_seeThrough=(made&rulespatch::kMadeSeeThrough)!=0;plog("rules: ours are there (linked before in this start), which",(int)made);}
     else if(r==rulespatch::kNothing)plog("rules: this car has none of the widgets, the lists stay plain; bytes",(int)n);
     else if(r!=rulespatch::kPatched)plog("rules: the car's file is not as expected, the lists stay plain; bytes",(int)n);
