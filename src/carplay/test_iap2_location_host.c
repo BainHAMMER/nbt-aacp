@@ -24,6 +24,7 @@
 #include "cp_tel.h"
 
 struct cp_options g_opt;
+void input_media_key(unsigned code) { (void)code; }
 volatile int g_stop;
 static int g_failed, g_checks;
 
@@ -482,7 +483,7 @@ int main(void)
     p->script = ASK_ALL;
     p->script_n = sizeof(ASK_ALL);
     run(p, IAP2_BLUETOOTH, 0, 1300);
-    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[2].n && sum(p) == GOLD[2].sum);
+    check("local wireless: Bluetooth as before the feature, also when asked", p->n == GOLD[3].n && sum(p) == GOLD[3].sum);
     car(1, 1);
     p = fresh();
     p->script = ASK_ALL;
