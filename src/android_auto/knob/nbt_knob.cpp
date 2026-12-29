@@ -4402,6 +4402,13 @@ void step(nbt::most::Client& most) {
     if (g_cur.until && now >= g_cur.until) { close(most, "time"); return; }
     if (g_cur.kind == kMedia && now - g_titlePollMs >= 300) {
         g_titlePollMs = now;
+        const long long keyAgainAt = g_cur.againAt, keyAgainKeyAt = g_cur.againKeyAt;
+        if (songList()) {   // the queue came while the track list is up (a new playlist): the songs at once, for their time
+            g_cur.againAt = keyAgainAt;
+            g_cur.againKeyAt = keyAgainKeyAt;
+            show(most, "the queue came");
+            return;
+        }
         if (shownTitle() != g_title) {
             const long long until = g_cur.until, againAt = g_cur.againAt, againKeyAt = g_cur.againKeyAt;
             mediaList(g_cur.focus);

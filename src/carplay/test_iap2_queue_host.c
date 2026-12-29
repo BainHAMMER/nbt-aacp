@@ -22,6 +22,13 @@
 #define QUEUE_AGAIN_MS 300
 #define QUEUE_HOLD_MS 600
 #define QUEUE_RETRY_MS 800
+#define QUEUE_BUILD_MS 700
+#define NUDGE_MS 60
+#define NUDGE_ANSWER_MS 300
+#define QUEUE_FILL_MS 200
+#define QUEUE_SONG_MS 1
+#define QUEUE_SLACK_MS 100
+#define QUEUE_START_MS 60
 #include "cp_iap2.c"
 
 #define COUNT(t) (sizeof(t) / sizeof((t)[0]))
@@ -72,12 +79,13 @@ int file_read(const char* path, void* buf, unsigned size)
     fclose(f);
     return n;
 }
-static char g_now[400];   /* nbt-cp-nowplaying as written last */
+static char g_now[400];   /* nbt-cp-nowplaying as written last, */
+static int g_blinks;      /* ... and how often without a title */
 int file_write(const char* path, const void* d, unsigned n)
 {
     FILE* f = strncmp(path, "/fs/", 4) ? fopen(path, "wb") : 0;
     if (!strcmp(path, "/fs/ram3/nbt-cp-nowplaying"))
-        snprintf(g_now, sizeof(g_now), "%.*s", (int)n, (const char*)d);
+        g_blinks += *(const char*)d == '\n', snprintf(g_now, sizeof(g_now), "%.*s", (int)n, (const char*)d);
     if (!f)
         return -1;
     fwrite(d, 1, n, f);
@@ -103,7 +111,8 @@ long long wifi_link_heard_ms(void) { return 0; }
 void wifi_link_ask(void) {}
 void mdns_reannounce(void) {}
 void audio_track_changed(void) {}
-void audio_set_playing(int p) { (void)p; }
+static int g_stops;   /* the music taken as stopped */
+void audio_set_playing(int p) { g_stops += !p; }
 void audio_call_state(int on) { (void)on; }
 void tel_call_state(int st, int dir, const unsigned char* u, unsigned n) { (void)st; (void)dir; (void)u; (void)n; }
 
@@ -156,6 +165,18 @@ struct phone {
     const unsigned char* refused;   /* ... with these parameters */
     unsigned refused_n;
     int silent;              /* no 5001 after the request for the queue */
+    int blank;               /* a request is answered as a car's iPhone does: empty and stopped, then the song, no list */
+    const char* app;         /* the bundle id told, */
+    int repeat;              /* ... the repeat setting, */
+    int presses;             /* ... repeat pressed so often; */
+    int deaf;                /* ... it does not answer to that; */
+    unsigned loads;          /* ... the queue is loaded at this press (0: never) */
+    int lost;                /* ... this press gets lost (0: none); */
+    int at_once;             /* ... the settings between are not told */
+    int length_alone;        /* ... the queue's length is told and no list made, until the next request */
+    int windowed;            /* the list has the songs asked for and no more, from the first or (5003) around the song */
+    unsigned rows, from;
+    struct queue w;
     int plain;               /* ... or one without the queue's fields */
     int mute;                /* no 5001 at all */
     const struct queue* q;   /* sent once asked for, 0: the app has none */
@@ -230,17 +251,52 @@ static void setup(struct phone* p, unsigned id, unsigned long long size)
 }
 
 /* NowPlayingUpdate: the song and its place; list 1 / 0: attribute 14; -1: without it */
-static void playing(struct phone* p, const char* title, unsigned index, unsigned count, int list)
+static void state(struct phone* p, const char* title, unsigned index, unsigned count, int list, unsigned st)
 {
     unsigned char b[5000], g[4900];
     unsigned gn = prm_str(g, 0, 1, title), at = prm(b, 0, 0, g, gn);
-    gn = prm_u8(g, 0, 0, 1);
+    gn = prm_u8(g, 0, 0, st);
     gn = prm_u32(g, gn, 2, index);
     gn = prm_u32(g, gn, 3, count);
     if (list >= 0)
         gn = prm_u8(g, gn, 14, (unsigned)list);
+    if (p->app && title[0]) {
+        gn = prm_u8(g, gn, 6, (unsigned)p->repeat);
+        gn = prm_str(g, gn, 16, p->app);
+    }
     at = prm(b, at, 1, g, gn);
     message(p, 0x5001, b, at);
+}
+static void queue_out(struct phone* p, const struct queue* q, unsigned index);
+static struct phone* g_phone;
+static void playing(struct phone* p, const char* title, unsigned index, unsigned count, int list);
+/* repeat pressed: off, all, the song, off; the Music app then names the queue's length and the list comes (car 2026-12-28) */
+void input_media_key(unsigned code)
+{
+    static const int NEXT[] = {2, 0, 1};
+    struct phone* p = g_phone;
+    unsigned char b[64], g[60];
+    unsigned gn;
+    if (code != 7 || !p)
+        return;
+    ++p->presses;
+    if (p->deaf || p->presses == p->lost)
+        return;
+    p->repeat = NEXT[p->repeat];
+    gn = prm_u8(g, 0, 6, (unsigned)p->repeat);
+    if (!p->at_once)
+        message(p, 0x5001, b, prm(b, 0, 1, g, gn));
+    if (p->loads && (unsigned)p->presses >= p->loads) {
+        if (p->length_alone)
+            playing(p, title_of(p->q, p->playing), p->playing, p->q->count, -1);
+        else
+            queue_out(p, p->q, p->playing);
+    }
+}
+
+static void playing(struct phone* p, const char* title, unsigned index, unsigned count, int list)
+{
+    state(p, title, index, count, list, 1);
 }
 
 /* the queue as an iPhone would send it: the update that says there is a list, the file's setup; its data after our start */
@@ -249,7 +305,12 @@ static void queue_out(struct phone* p, const struct queue* q, unsigned index)
     free(p->out);
     p->q = q;
     p->playing = index;
-    p->out = made_list(q, &p->out_n);
+    p->w = *q;
+    if (p->windowed && p->rows && p->rows < q->count) {
+        p->w.start = p->from;
+        p->w.songs = p->rows;
+    }
+    p->out = made_list(&p->w, &p->out_n);
     p->out_at = 0;
     p->started = p->whole = 0;
     p->file_id = p->file_id ? p->file_id + 1 : 0x81;
@@ -305,13 +366,30 @@ static int phone_write(void* ctx, const unsigned char* b, unsigned n)
         unsigned len, l2;
         const unsigned char* g = prm_find(s->p, s->n, 1, &len);
         const int queue = prm_find(g, len, 14, &l2) != 0;
+        const unsigned char* rows = prm_find(g, len, 17, &l2);
         packet(p, 0x40, 0, 0, 0);
+        p->rows = rows ? get32(rows) : 0;
+        p->from = 0;
+        if (queue && p->blank) {
+            state(p, "", 0xffffffff, 0, 0, 0);
+            if (p->blank == 1)
+                playing(p, "Chapter 1", 4, 25, 0);
+            if (p->blank == 3)
+                queue_out(p, p->q, p->playing);
+            return 0;
+        }
         if (p->mute || (queue && p->silent))
             return 0;
         if (queue && p->q && !p->plain)
             queue_out(p, p->q, p->playing);
         else
             playing(p, title_of(p->q, p->playing), p->playing, p->q ? p->q->count : 0, queue && !p->plain ? 0 : -1);
+    } else if (s->id == 0x5003 && p->windowed && s->n == 8 && s->p[3] == 2) {
+        packet(p, 0x40, 0, 0, 0);
+        p->from = p->playing < p->rows / 2 ? 0 : p->playing - p->rows / 2;
+        if (p->from + p->rows > p->q->count)
+            p->from = p->q->count - p->rows;
+        queue_out(p, p->q, p->playing);
     } else
         packet(p, 0x40, 0, 0, 0);
     return 0;
@@ -361,6 +439,7 @@ static struct phone* fresh(const struct queue* q, unsigned index)
     p->playing = index;
     memset(&g_np, 0, sizeof(g_np));
     g_np.index = ~0u;
+    g_np.state = g_np.repeat = -1;
     g_said[0] = 0;
     g_file_count = 0;
     return p;
@@ -627,7 +706,7 @@ static void parts(void)
 static const char PLAIN[] = "001800000004000100040004000400060004000c0004001a" "00180001000400000004000100040002000400030004"
                             "0007";
 static const char ASKED[] = "001400000004000100040004000400060004000c"
-                            "00240001" "0004000000040001000400020004000300040007" "0004000e" "00080011000001f4"
+                            "002c0001" "0004000000040001000400020004000300040007" "00040006" "00040010" "0004000e" "0008001100000005"
                             "00100002" "00040000" "00040001" "0004000c";
 
 static unsigned g_rev;   /* the list's number as QUEUE_FILE says it */
@@ -1070,16 +1149,61 @@ static void file_first(struct phone* p, int step)
 }
 
 /* from an audiobook without a queue back to music, or to another playlist: the iPhone says there is a list, its file never
- * comes. Asked again, the list is there; an app without a queue is not asked */
+ * comes. Asked again, the list is there */
 static const struct queue* g_back;
 static void comes_back(struct phone* p, int step)
 {
-    if (step == 0)
+    if (step == 0) {
+        p->silent = 1;
         playing(p, "Chapter 1", 0, 0, 0);
-    else if (step == 200) {   /* longer than QUEUE_RETRY_MS */
-        check("audiobook: no list, and the iPhone left alone", !shown()[0] && count(p, 0x5000) == 2);
+    } else if (step == 200) {   /* longer than QUEUE_RETRY_MS */
+        check("audiobook: no list, none asked for", !shown()[0] && count(p, 0x5000) == 2);
+        p->silent = 0;
         p->q = g_back;
         playing(p, title_of(g_back, 4), 4, 25, 1);
+    }
+}
+/* another playlist as a car's iPhone tells it (2026-12-28): no list and no queue for its first song, whatever is asked; the
+ * next song comes with its place alone, and only a request brings the list */
+static void denied(struct phone* p, int step)
+{
+    if (step == 6) {
+        p->blank = 1;
+        g_stops = 0;
+        playing(p, "Song 3", 0, 0, 0);
+    } else if (step == 60) {
+        check("a new playlist's first song: the track list, nothing asked for", !shown()[0] && count(p, 0x5000) == 2);
+        p->blank = 3;
+        p->q = g_back;
+        p->playing = 4;
+        playing(p, title_of(g_back, 4), 4, 25, -1);
+    }
+}
+/* an app without a queue: nothing to ask for */
+static void no_queue(struct phone* p, int step)
+{
+    if (step == 0) {
+        p->silent = 1;
+        playing(p, "Chapter 1", 0xffffffff, 0, 0);
+    }
+}
+/* the same as a car's iPhone answers (2026-12-28): each request with an empty title and "stopped" first */
+static void no_queue_blank(struct phone* p, int step)
+{
+    if (step == 0) {
+        p->blank = 1;
+        g_stops = 0;
+        g_blinks = 0;
+        playing(p, "Chapter 1", 4, 25, 0);
+    }
+}
+/* ... and one that has really stopped */
+static void stopped_blank(struct phone* p, int step)
+{
+    if (step == 0) {
+        p->blank = 2;
+        g_stops = 0;
+        playing(p, "Chapter 1", 4, 25, 0);
     }
 }
 /* ... and an iPhone that says so and never sends one: three times for a song, then for the next one */
@@ -1089,6 +1213,154 @@ static void stays_away(struct phone* p, int step)
         p->silent = 1;
         playing(p, "Chapter 1", 0, 0, 0);
         playing(p, "Song 4", 4, 25, 1);
+    }
+}
+
+/* the first song of a new playlist in the Music app: no queue is named, repeat pressed round brings it */
+static const char* g_app;
+static int g_repeat, g_deaf, g_again, g_lost, g_at_once, g_alone;
+static unsigned g_loads;
+static void first_song(struct phone* p, int step)
+{
+    if (step > 20)
+        shown();   /* the file goes with the session: g_file keeps the lines */
+    if (step == 6 || (g_again && step == 120)) {
+        if (step == 6) {
+            g_phone = p;
+            p->app = g_app;
+            p->repeat = g_repeat;
+            p->deaf = g_deaf;
+            p->lost = g_lost;
+            p->at_once = g_at_once;
+            p->length_alone = g_alone;
+            p->loads = g_loads;
+        } else
+            p->loads = (unsigned)p->presses + 1;
+        g_stops = 0;
+        p->playing = 0;
+        playing(p, title_of(p->q, 0), 0, 0, 0);
+    }
+}
+static void first_songs(void)
+{
+    static const struct { const char* what; const char* app; int repeat, deaf, again; unsigned loads; int presses, list, lost, at_once, alone; } T[] = {
+        {"first song, repeat off", "com.apple.Music", 0, 0, 0, 1, 3, 1},
+        {"first song, repeat all", "com.apple.Music", 2, 0, 0, 1, 3, 1},
+        {"first song, repeat the song", "com.apple.Music", 1, 0, 0, 1, 3, 1},
+        {"a queue loaded late: once more", "com.apple.Music", 0, 0, 0, 4, 6, 1},
+        {"never loaded: twice, no more", "com.apple.Music", 0, 0, 0, 0, 6, 0},
+        {"the same song from another playlist", "com.apple.Music", 0, 0, 1, 1, 6, 1},
+        {"a station: does not answer, once round", "com.apple.Music", 0, 1, 0, 0, 3, 0},
+        {"a press lost, repeat off: still off after", "com.apple.Music", 0, 0, 0, 1, 4, 1, 2},
+        {"a press lost, repeat all: still all after", "com.apple.Music", 2, 0, 0, 1, 4, 1, 3},
+        {"three presses told as none: once round", "com.apple.Music", 0, 0, 0, 3, 3, 1, 0, 1},
+        {"the length told and no list made: asked at once", "com.apple.Music", 0, 0, 0, 3, 3, 1, 0, 1, 1},
+        {"an audiobook: not touched", "com.audible.iphone", 0, 0, 0, 0, 0, 0},
+        {"music, not Apple's: not touched", "com.spotify.client", 0, 0, 0, 0, 0, 0},
+    };
+    unsigned i;
+    for (i = 0; i < COUNT(T); ++i) {
+        struct phone* p = fresh(&Q25, 4);
+        int ok;
+        g_app = T[i].app;
+        g_repeat = T[i].repeat;
+        g_deaf = T[i].deaf;
+        g_again = T[i].again;
+        g_loads = T[i].loads;
+        g_lost = T[i].lost;
+        g_at_once = T[i].at_once;
+        g_alone = T[i].alone;
+        g_file[0] = 0;
+        p->step = first_song;
+        run(p, IAP2_WIRED, 3200);
+        g_phone = 0;
+        ok = p->presses == T[i].presses && p->repeat == T[i].repeat && count(p, 0x5000) == 2u + (unsigned)T[i].alone && !g_stops &&
+             !strncmp(g_file + strcspn(g_file, "\n") + 1, "Song 0\n", 7) == T[i].list;
+        ok = ok && !strstr(g_said, "makes no list by itself") == !T[i].alone;
+        if (T[i].at_once)
+            ok = ok && !strstr(g_said, "does not answer");
+        if (!ok)
+            printf("%d presses, repeat %d, %u requests, %d stops, file %.60s\n%s\n", p->presses, p->repeat, count(p, 0x5000),
+                   g_stops, g_file, g_said);
+        check(T[i].what, ok);
+    }
+}
+
+static char g_heads[600];
+/* a song far down a new playlist: the iPhone names the queue's length, its list is to come. The part around that song is
+ * asked for at once, not after a list from the first song */
+static void far_down(struct phone* p, int step)
+{
+    if (step == 1)
+        playing(p, title_of(p->q, p->playing), p->playing, p->q->count, 0);
+    if (step > 1 && shown()[0])
+        snprintf(g_heads, sizeof(g_heads), "%s", part());
+}
+static void tapped(void)
+{
+    static const struct queue q = {86, 0, 86, 0, 0, 0, 0};
+    static const struct { const char* what; unsigned index; int early; } T[] = {
+        {"song 9 of a new playlist: around it at once", 8, 1},
+        {"song 1 of a new playlist: the list as it comes", 0, 0},
+    };
+    unsigned i;
+    for (i = 0; i < COUNT(T); ++i) {
+        struct phone* p = fresh(&q, T[i].index);
+        const char *ask, *list;
+        int ok;
+        p->windowed = 1;
+        p->silent = 1;   /* only 5003 brings a list */
+        p->step = far_down;
+        g_heads[0] = 0;
+        run(p, IAP2_WIRED, 90);
+        ask = strstr(g_said, "the part around song 9 asked for");
+        list = strstr(g_said, "a list came");
+        ok = T[i].early ? ask && list && ask < list && !strcmp(g_heads, "6 86 5") : !ask && !list && !count(p, 0x5003);
+        if (!ok)
+            printf("%s, %u parts asked for\n%s\n", g_heads, count(p, 0x5003), g_said);
+        check(T[i].what, ok);
+    }
+}
+
+/* a long queue: Q_FIRST songs around the one playing first, then the rest, and a choice is possible all the time */
+static int g_waits;
+static void keep_heads(struct phone* p, int step)
+{
+    static char last[100];
+    const char* h = shown();
+    (void)p;
+    if (!step)
+        last[0] = 0;
+    if (h[0] && access(QUEUE_WAIT, F_OK) == 0)
+        ++g_waits;
+    if (h[0] && strcmp(h, last) && strchr(h, ' ')) {
+        snprintf(last, sizeof(last), "%s", h);
+        snprintf(g_heads + strlen(g_heads), sizeof(g_heads) - strlen(g_heads), "%s;", strchr(h, ' ') + 1);
+    }
+}
+static void long_queues(void)
+{
+    static const struct { const char* what; struct queue q; unsigned index; const char* heads; unsigned asks; } T[] = {
+        {"25 songs: in steps", {25, 0, 25, 0, 0, 0, 0}, 4, "2 25 5;0 25 20;0 25 25;", 4},
+        {"4 songs: once", {4, 0, 4, 0, 0, 0, 0}, 1, "0 4 4;", 2},
+        {"334 songs: in steps", {334, 0, 334, 0, 0, 0, 0}, 0, "0 334 5;0 334 20;0 334 60;0 334 128;0 334 256;0 334 334;", 7},
+        {"334 songs, the last: around it, in steps", {334, 0, 334, 0, 0, 0, 0}, 333, "329 334 5;314 334 20;274 334 60;206 334 128;78 334 256;0 334 334;", 7},
+        {"709 songs, song 696: around it, in steps", {709, 0, 709, 0, 0, 0, 0}, 695, "693 709 5;685 709 20;649 709 60;581 709 128;453 709 256;325 709 384;209 709 500;", 8},
+    };
+    unsigned i;
+    for (i = 0; i < COUNT(T); ++i) {
+        struct phone* p = fresh(&T[i].q, T[i].index);
+        int ok;
+        p->windowed = 1;
+        p->blank = 3;
+        p->step = keep_heads;
+        g_heads[0] = 0;
+        g_waits = 0;
+        run(p, IAP2_WIRED, 4500);
+        ok = !strcmp(g_heads, T[i].heads) && count(p, 0x5000) == T[i].asks && !g_waits;
+        if (!ok)
+            printf("%s, %u requests, %d waits\n%s\n", g_heads, count(p, 0x5000), g_waits, g_said);
+        check(T[i].what, ok);
     }
 }
 
@@ -1129,6 +1401,28 @@ static void changes(void)
               strstr(g_said, "asked again (1 of 3)") && count(p, 0x5000) == 3 &&
                   strstr(strstr(g_said, "asked again"), "for the cluster: songs 1 to 25 of 25"));
     }
+    g_back = &Q25;
+    p = fresh(&Q25, 4);
+    g_file[0] = 0;
+    p->step = denied;
+    run(p, IAP2_WIRED, 3500);
+    check("a new playlist: its list with the next song, the music goes on", !g_stops &&
+          strstr(g_said, "names no list for what plays (app ") && strstr(g_said, "asked again (1 of 3)") &&
+              strstr(strstr(g_said, "asked again"), "for the cluster: songs 1 to 25 of 25"));
+    p = fresh(&Q25, 4);
+    p->step = no_queue;
+    run(p, IAP2_WIRED, 11500);
+    check("an app without a queue: nothing asked for", count(p, 0x5000) == 2 && !strstr(g_said, "asked again"));
+    p = fresh(&Q25, 4);
+    p->step = no_queue_blank;
+    run(p, IAP2_WIRED, 11500);
+    check("... each answered with an empty title first: three times all the same, the music goes on",
+          count(p, 0x5000) == 6 && strstr(g_said, "asked once more") && strstr(g_said, "asked again (3 of 3)") && !g_stops &&
+              !g_blinks);
+    p = fresh(&Q25, 4);
+    p->step = stopped_blank;
+    run(p, IAP2_WIRED, 11500);
+    check("... and stopped after a request, nothing else: taken as stopped", g_stops > 0 && g_now[0] == '\n');
     p = fresh(&Q25, 4);
     p->step = stays_away;
     run(p, IAP2_WIRED, 11500);
@@ -1158,6 +1452,9 @@ int main(void)
     parts();
     asking();
     changes();
+    first_songs();
+    tapped();
+    long_queues();
     lists_();
     links();
     unanswered();

@@ -24,6 +24,7 @@
 #include "cp_tel.h"
 
 struct cp_options g_opt;
+void input_media_key(unsigned code) { (void)code; }
 volatile int g_stop;
 static int g_failed, g_checks;
 

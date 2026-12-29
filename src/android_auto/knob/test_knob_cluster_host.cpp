@@ -336,6 +336,30 @@ static void oneList() {
     pass(700);
     check("without a queue: next / title / previous as ever", owner() == kOurs && text().find("|Song 6") == 0);
     check("the log says why the push did nothing", logged("push on a song while the queue changes: nothing"));
+
+    g_case = "the queue comes while the track list is up";
+    pass(12000);
+    step(true);
+    pass(700);
+    check("a step: the track list", owner() == kOurs && text().find("|Song 6") == 0);
+    const int before = shows();
+    put("/fs/ram3/nbt-cp-queue-wait", "");
+    queueFile(5);
+    pass(700);
+    check("a queue that may not fit yet: not shown", shows() == before && text().find("|Song 6") == 0);
+    unlink("/fs/ram3/nbt-cp-queue-wait");
+    pass(500);
+    check("then the songs, at once and once", shows() == before + 1 && owner() == kOurs && text().find("Song 8|") != string::npos);
+    pass(700);
+    check("... and not again", shows() == before + 1);
+    step(true);
+    pass(60);
+    push();
+    pass(700);
+    check("a song is chosen from it", access("/fs/ram3/nbt-cp-song", F_OK) == 0);
+    unlink("/fs/ram3/nbt-cp-song");
+    pass(12000);
+    unlink("/fs/ram3/nbt-cp-queue");
 }
 
 // iDrive answers at its number: ours goes again over each of its lists, nothing more, and closes with its

@@ -86,20 +86,29 @@ Favourites are shown as "★ name", so the list in front is clear at a glance.
 A turn of the roller opens the songs around the one playing, that one marked and in focus; turns move, a push plays
 the song in focus (on the one playing: play / pause). A push with no list open opens it too, the song playing in
 focus, so the next push there plays / pauses. Two pushes within 0.7 s on the song playing start it over (the first
-pauses it for that moment; not seen in a car yet). Without a queue the roller and the push show the track list (next /
-title / previous). On a car with the M view in the head-up display off the list shows in the HUD, with it on in the
+pauses it for that moment). Without a queue the roller and the push show the track list (next / title / previous); when
+the queue comes while that is open, the songs take its place at once. On a car with the M view in the head-up display off the list shows in the HUD, with it on in the
 cluster (seen on an F32 with a 6WA).
 
-- At most 500 songs around the one playing are asked for, 30 at a time on screen; songs further away cannot be
-  reached. Near an end of that part the iPhone is asked for the part around the song playing (5003 with the window's
-  start alone, at most every 5 s; that this leaves the playing alone is from the sources, not seen).
+- The iPhone reads a new queue song by song, about 0.2 s each (car 2026-12-29: 5 songs 0.9 s, 35 songs 6.5 s; once it has
+  read them, 60 in 0.2 to 0.7 s), and a new request ends the list it is at. So 5 songs around the one playing are asked for
+  first, then 20, 60, 128, 256, 384 and 500, each once the one before is in the cluster, and nothing is asked again while a
+  list can still be on its way. 30 songs at a time are on screen; songs further away than those 500 cannot be reached. Near
+  an end of the part the iPhone is asked for the part around the song playing (5003 with the window's start alone, at most
+  every 5 s; it leaves the playing alone).
+- **The first song of a new playlist or album.** The Music app then names a queue of 0 songs, for the whole song, and there is
+  no list (iOS 27.2.1, car 2026-12-28). Its queue is named right once repeat or shuffle changes. So nbt_carplay presses
+  repeat three times at once over the media HID: off, all, the song and back to where it was, whatever that was. The
+  phone's repeat sign may flicker. Only in Apple's Music app, only while it names 0 songs, at most twice a song; a press
+  that gets lost is made up for, and an app that does not answer is left alone. When the iPhone then names the length and
+  says nothing of a list for 0.3 s it makes none, and is asked at once.
 - A song is chosen from it only while the list has the song that plays at the place where it plays, the queue is as
   long as it was when the list came, and the iPhone has neither announced a newer list nor said that it has none.
   While that is not so (shuffle changed, a song put in or added, another queue) the open list stays, chooses nothing
   and opens no other (`/fs/ram3/nbt-cp-queue-wait`) until a new list takes its place. None on its way after 2 s: the
   request is made once more; after 10 s the list goes. No list in the cluster though the iPhone says there is one
-  (another playlist, back from an audiobook): asked for again after 3, 12 and 24 s, three times for a song. Songs added at the end count as any change: the iPhone names
-  the new length, not where the songs went in. An app without a queue, a list without titles, an iPhone that refuses
+  (another playlist, back from an audiobook): asked for again after 3, 12 and 24 s, three times for a song. Songs added at
+  the end count as any change: the iPhone names the new length, not where the songs went in. An app without a queue, a list without titles, an iPhone that refuses
   5003 or does not answer: the track list. A song put into the queue in the moment before the iPhone says so can still
   be off by one.
 - It stays for 10 s after the last key. iDrive's own list for that key is its empty one ("No entries exist") and
@@ -111,11 +120,12 @@ session our link has always declared; SetNowPlayingInformation (5003) plays a so
 attribute 17 and without 15, the number of its transfer: with 15 the songs' ids alone came, without it the songs with
 their titles. The numbers and the sources (open code and notes, none of Apple's papers): `src/carplay/cp_queue.h`.
 
-Seen in a car (F32, 6WA, wireless CarPlay, iOS 27.2.1, 2026-12-25), with an earlier build of these changes behind a
-switch file and on an older base: 200 songs with their titles of a queue of 709, the list in the cluster, two songs
-chosen there playing as named, iDrive answering at 201E and the list back once after its close. Not seen in a car:
-this build itself, the queue changing while the list is open, the next part of a long queue being asked for, and an
-iDrive that does not answer.
+Seen in a car, parked (F32, 6WA, wireless CarPlay, iOS 27.2.1, 2026-12-28 and 29): new music started eight times, queues of
+1 to 709 songs, the first songs of the list 1.1 to 3.0 s after the presses of repeat each time, repeat where it was;
+playlists, albums and shuffle; the songs in the track list's place; the list growing while it is open; songs chosen there
+playing as named (an earlier build). Music started with Siri four times: the list came three times; once the iPhone did not
+answer the presses of repeat, and next and previous stayed. Not seen in a car: other apps than Music and Audible, repeat on
+"all" or "the song", an iDrive that does not answer, and a 6WB.
 
 ## Known limits
 
