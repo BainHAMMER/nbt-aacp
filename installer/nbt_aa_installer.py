@@ -1432,7 +1432,8 @@ def run_gui(args):
         """Every 2 s: is the car still there; a stick plugged in now is chosen by itself, the chosen one stays."""
         def update(sticks):
             nonlocal drives
-            found = {'%s  %s  (%.0f GB, %s)' % (d['root'], d['label'], d['total'] / 1e9, d['fs']): d for d in sticks}
+            size = lambda d: '%.0f GB, ' % (d['total'] / 1e9) if d['total'] else ''      # none for a stick without a file system
+            found = {'%s  %s  (%s%s)' % (d['root'], d['label'], size(d), d['fs']): d for d in sticks}
             chosen = fields['drive'].get()
             if found != drives:
                 drive_box.configure(values=list(found))
