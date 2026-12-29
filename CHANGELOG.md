@@ -172,6 +172,9 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **The page before a phone is connected looks like one of iDrive's own.** Title and text sit where iDrive's lists have them, the clock is
   there, and the hints are short: "Press OPTION for settings", "Hold BACK for iDrive". It is built from the car's own page file; a car
   whose file is different (2012 and early 2013 software) keeps BMW's blue sides, with the same short hints (valinet and ghreyy59, discussion 267): emulator.
+- **That page is whole again with a second plug-in in the car.** When another app loads before ours, iDrive has already read
+  its layout rules and never got the ones for our page, so the title was cut off after "CarPla" and a grey box stood under it.
+  iDrive now reads them again (found by simex31, #408): host (the same picture came up in the emulator, and is gone).
 - **Pushing the controller to the left on that page no longer opens an empty page.** iDrive had filed our page under a main menu
   that only car-sharing cars have. The Multimedia list is on its left now, with our page next to it on the right, and our
   text stays there (ghreyy59's F10): host.

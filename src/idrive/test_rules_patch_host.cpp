@@ -38,12 +38,24 @@ static std::string mainPart(unsigned x) { return field(7,field(1,"Main")+field(2
 static std::string bar(const char* widget) {
     return field(8,num(1,3)+num(2,0))+field(8,field(2,"defaultControlBar")+field(5,field(1,widget)+field(5,field(1,"static")+box("default",68,90))));
 }
-static std::string page(unsigned layerX,const std::string& layerProps,const unsigned* maskX,const char* layer,unsigned mainX=68,const char* barWidget="toolbarlist2d",const char* hint="") {
+static std::string page(unsigned layerX,const std::string& layerProps,const unsigned* maskX,const char* layer,unsigned mainX=68,const char* barWidget="toolbarlist2d",const char* type="") {
     std::string mask;
     for(int i=0;i<4;++i)mask+=part("image2d",box("default",maskX[i],320),field(11,num(1,4)+num(2,5)),0x17000000u+61250-i);
     const std::string a=mainPart(mainX)+(barWidget?field(7,field(1,"ToolbarComponents")+bar(barWidget)):"");
     return field(1,field(1,"")+field(2,field(1,"state")+a+field(7,field(1,layer)+field(2,"layerProjection")+part("layerrectangle2d",box("default",layerX,1280)+box("narrow",layerX,800),layerProps))
-        +field(7,field(1,"Mask")+field(2,"maskOverlay")+mask)+field(7,field(1,"controller")))+field(4,"terminalUI")+field(5,"")+field(8,hint)+num(9,0));
+        +field(7,field(1,"Mask")+field(2,"maskOverlay")+mask)+field(7,field(1,"controller")))+field(4,"terminalUI")+field(5,"")+field(6,type)+field(8,"")+num(9,0));
+}
+// the rule iDrive takes for a page of this type (HmiMain3D, all versions since 2013): one with the app's applicationType before
+// one without, of equal ones the first; the page's modelType is not looked at. true: it is ours
+static bool pageIsOurs(const std::string& rules,const char* type) {
+    const unsigned char *p=(const unsigned char*)rules.data(),*end=p+rules.size();
+    Field f,best=Field();int score=99;bool ok=true;
+    while(p<end&&next(p,end,f)){
+        Entry e=Entry();entryOf(f.data,f.len,0,e);
+        const int n=is(e.type,6,type)?8:10;
+        if(ruleFor("terminalUI",f.data,f.len,"",&ok)&&n<score){best=f;score=n;}
+    }
+    return best.data&&hasSeeThrough(best.data,best.len,2072);
 }
 // a menu entry's rule as the car's file has them
 static std::string entry(const char* type,unsigned app,unsigned list,unsigned before) {
@@ -78,13 +90,16 @@ int main(int argc,char** argv) {
     const unsigned maskAt[4]={0,0,796,960}, maskOff[4]={1280,1280,1280,1280};
     const std::string bmwPage=page(68,"",maskAt,"Layer");
     const std::string layerOn=field(11,num(1,2072)+num(2,1));
-    const std::string ourPage=page(0,layerOn,maskOff,"Layer",150,"label2d",kPageHint)+bmwPage;   // BMW's own stays
+    const std::string ourPage=bmwPage+page(0,layerOn,maskOff,"Layer",150,"label2d",kEntryType);   // BMW's own stays
     const std::string in=file(plain+button+base+bmwPage+list+plain);
     std::string out,again;
     check("a rules file with the base rule: patched, both",run(in,out)==kPatched&&g_made==6);
     // ours: the base rule under the other widget's name, its sizes without their properties, nothing added
     const std::string choice=field(1,rule("list","Choice",kChoiceWidget,false));
-    check("one rule after the base rule; before BMW's page rule ours: the layer at 0 and unblocked, the side pictures off, the lists' main part, no bar; the rest byte for byte",out==file(plain+button+base+choice+ourPage+list+plain));
+    check("one rule after the base rule; after BMW's page rule ours: the layer at 0 and unblocked, the side pictures off, the lists' main part, no bar; the rest byte for byte",out==file(plain+button+base+choice+ourPage+list+plain));
+    check("our page gets ours, also with BMW's rules read before it (another plug-in came first)",
+        pageIsOurs(ourPage,"CarSharing")&&pageIsOurs(bmwPage+ourPage,"CarSharing"));
+    check("another app's page of this type gets BMW's",!pageIsOurs(ourPage,"TerminalUI"));
     check("the page's rule is known: ours",hasSeeThrough((const unsigned char*)out.data(),out.size(),g_unblocked));
     check("the page's rule is known: BMW's",!hasSeeThrough((const unsigned char*)in.data(),in.size(),g_unblocked));
     check("patched again (read back through the link): already there, the same two",run(out,again)==kAlready&&g_made==6);
@@ -106,7 +121,7 @@ int main(int argc,char** argv) {
         const std::string noBar=page(68,"",maskAt,"Layer",68,0);
         check("no toolbar in it: the page's rule as it was",run(file(plain+button+base+noBar),o)==kPatched&&g_made==2&&o==file(plain+button+base+choice+noBar));
         check("no list page's rule: the main part as it was",run(file(plain+button+base+bmwPage),o)==kPatched&&g_made==6
-            &&o==file(plain+button+base+choice+page(0,layerOn,maskOff,"Layer",68,"label2d",kPageHint)+bmwPage));
+            &&o==file(plain+button+base+choice+bmwPage+page(0,layerOn,maskOff,"Layer",68,"label2d",kEntryType)));
         check("no such page rule: the lists' rules alone",run(file(plain+button+base),o)==kPatched&&o==file(plain+button+base+choice));
     }
     {   // our menu entry: 2012 software has no rule for our type, and Multimedia's entries go before row 8 there
@@ -215,7 +230,7 @@ int main(int argc,char** argv) {
         const int entries=g_made&kMadeEntry?1:0;
         printf("our entry in Multimedia: %s\n",entries?"yes (2012)":"no");
         check("the car's file: our page is see-through",hasSeeThrough((const unsigned char*)out.data(),out.size(),g_unblocked)&&!hasSeeThrough((const unsigned char*)real.data(),real.size(),g_unblocked));
-        // rule by rule: ours come after the base rule and before the page's, the others are the car's bytes
+        // rule by rule: ours come after the base rule and after the page's, the others are the car's bytes
         const unsigned char *a=(const unsigned char*)real.data(),*b=(const unsigned char*)out.data();
         Field ta,tb,ra,rb;
         if(next(a,a+real.size(),ta)&&next(b,b+out.size(),tb)){
@@ -223,8 +238,9 @@ int main(int argc,char** argv) {
             const unsigned char *pa=ta.data,*pb=tb.data;
             while(ok&&pb<tb.data+tb.len){
                 ok=next(pb,tb.data+tb.len,rb);
-                if(listRule(rb.data,rb.len,kChoiceHint,&ok)||listRule(rb.data,rb.len,kTickHint,&ok)||ruleFor("terminalUI",rb.data,rb.len,kPageHint,&ok)){++added;continue;}
+                if(listRule(rb.data,rb.len,kChoiceHint,&ok)||listRule(rb.data,rb.len,kTickHint,&ok)){++added;continue;}
                 Entry e=Entry();entryOf(rb.data,rb.len,0,e);
+                if(ruleFor("terminalUI",rb.data,rb.len,"",&ok)&&is(e.type,6,kEntryType)){++added;continue;}
                 if(entries&&e.plugin&&is(e.type,6,kEntryType)){++added;continue;}
                 ok=ok&&pa<ta.data+ta.len&&next(pa,ta.data+ta.len,ra)&&ra.rawLen==rb.rawLen&&!memcmp(ra.raw,rb.raw,ra.rawLen);
             }

@@ -171,7 +171,7 @@ const char* const kTuiKey="/fs/ram3/nbt-aa-tuikey";
 const char* const kRekey="/fs/ram3/nbt-aa-rekey";
 const char* const kBackHeld="/fs/ram3/nbt-aa-back-held";   // nbt_knob: the long BACK that opened our page is still down
 const unsigned kHoldState=13, kFocus=1, kVisible=11;
-// The page (rules_patch.hpp, kPageHint) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
+// The page (rules_patch.hpp, phonePage) is one of iDrive's own pages: its title, then the status line (label 41, model 761), an empty
 // line, and in grey what OPTION and a long BACK do (848, 987).
 const unsigned kHoldStatusModel=761;
 // The session's stage (user 2026-12-07): while native_service's state is a session being set up (connecting, starting,
@@ -4185,6 +4185,28 @@ static bool lockHook(unsigned long self,unsigned long app){
     }
     return ((bool(*)(unsigned long,unsigned long))g_lockOrig)(self,app);
 }
+// iDrive reads its rules file once, when it builds the first page of any app. With another plug-in before ours that was the
+// car's own file, without our page's rule (rulesLink). BMW's CRuleMaster reads again when the byte at 20 is 0 and keeps what it
+// has. On 2012 software it reads as it is made and has no such byte: not found, left alone.
+static void rulesAgain(const OeMap* maps,int n){
+    static const unsigned char kGet[]={0x55,0x89,0xe5,0x53,0x83,0xec,0x04,0x83,0x3d};   // the function that makes it on first use
+    for(int m=0;m<n;++m){
+        const unsigned char* p=(const unsigned char*)(unsigned long)maps[m].start,*e=(const unsigned char*)(unsigned long)maps[m].end;
+        if(!maps[m].x||maps[m].start>=0x10000000ULL)continue;
+        for(;(p=oeFindBytes(p,e-24,kGet,sizeof kGet))!=0;++p){
+            if(p[13]||p[14]!=0x75||memcmp(p+16,"\x83\xec\x0c\x6a\x18\xe8",6))continue;
+            const unsigned long at=*(const unsigned int*)(p+9),obj=oeInMaps(maps,n,at,0)?*(unsigned int*)at:0;
+            const unsigned long vt=oeInMaps(maps,n,obj,0)?*(unsigned int*)obj:0,ti=oeInRodata(maps,n,vt-4)?*(unsigned int*)(vt-4):0;
+            const unsigned long name=oeInRodata(maps,n,ti)?*(unsigned int*)(ti+4):0;
+            if(!oeInRodata(maps,n,name)||strcmp((const char*)name,"11CRuleMaster"))continue;
+            volatile unsigned char* const read=(volatile unsigned char*)(obj+20);
+            for(int i=0;i<50&&!*read;++i)usleep(20000);   // reading right now: until it is through
+            *read=0;
+            plog("rules: another app came first, iDrive reads them again",0);
+            return;
+        }
+    }
+}
 static bool speedLockTry(){   // false: a memory fault
     const long long t0=now_ms();
     OeMap* maps=(OeMap*)malloc(1024*sizeof *maps);
@@ -4214,6 +4236,7 @@ static bool speedLockTry(){   // false: a memory fault
             g_lockVtNew[2+slot]=(unsigned long)&lockHook;
             *(volatile unsigned int*)g_lockObj=(unsigned int)(unsigned long)&g_lockVtNew[2];
         }
+        rulesAgain(maps,n);
         char msg[160];
         snprintf(msg,sizeof msg,"speed lock: vtable 0x%lx, slot %d, object 0x%lx -> %s (%lld ms)",vt,slot,g_lockObj,
                  g_lockObj?"our app is let through":"left alone",now_ms()-t0);
