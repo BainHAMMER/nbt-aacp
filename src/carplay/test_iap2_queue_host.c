@@ -109,6 +109,7 @@ int airplay_sessions(void) { return 0; }
 long long wifi_link_lease_ms(void) { return 0; }
 long long wifi_link_heard_ms(void) { return 0; }
 void wifi_link_ask(void) {}
+void wifi_link_session(int on) { (void)on; }
 void mdns_reannounce(void) {}
 void audio_track_changed(void) {}
 static int g_stops;   /* the music taken as stopped */
