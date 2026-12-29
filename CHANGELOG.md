@@ -16,6 +16,12 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   the iPhone's queue; an app without a queue, and Android Auto, keep next / previous. iDrive's own list no longer opens over
   ours. In Apple's Music the phone's repeat sign may flicker once at the first song of a new playlist, see
   `docs/CLUSTER-LISTS.md` (S1rWellingt0n, #313): car (F32 with a 6WA, parked).
+- **The roller works again after a phone call.** On cars whose list of sound sources always holds a few extra ones, the first
+  call never counted as over, and the roller stayed with iDrive until a restart (samcastello-png, 480): host, with that car's own
+  messages.
+- **A quick turn of the roller moves as many rows as you turned.** Anything faster than one step at a time was thrown away
+  (480, #313): host.
+- **iDrive's empty list no longer stays over ours** when it comes in the moment ours is being sent (tofandao-stack, #313): host.
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with
