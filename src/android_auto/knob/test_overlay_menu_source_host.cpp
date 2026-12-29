@@ -173,10 +173,13 @@ int main() {
     check(g_callActive, "090 in it: a call");
     table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 01 01 c1 00");
     wait(5000);
-    check(g_callActive, "090 gone, our source still muted: not over yet");
+    check(g_callActive, "090 gone, 1c1 still there: not over yet");
+    table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 00 01 c1 00");
+    wait(5000);
+    check(g_callActive, "... nor with our source at 00 (a call does not mute it in every car)");
     table("00 14 00 00 8d 01 00 13 00 01 20 01 00 f3 00");
     wait(1000);
-    check(g_callActive, "our source plays again: over only once that stays for 2 s");
+    check(g_callActive, "only what was there before it: over once that stays for 2 s");
     wait(1500);
     check(!g_callActive, "... and then it is over, the roller ours again");
 

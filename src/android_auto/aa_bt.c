@@ -1127,7 +1127,7 @@ void aa_bt_tick(void)
         prep_drop(kind, "no answer to its service's registration within 10 s");
     }
     /* not while bt_thread registers the iPhone's service: it would read the answers away */
-    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !request[0] && !g_prep.kind && !g_iap_due;
+    idle = g_uspp_handle < 0 && g_iap_handle < 0 && g_iap_call < 0 && !g_request[0] && !g_prep.kind && !g_iap_due;
     renew = active && (g_aa_again || (up && (waits || coming)));   /* on its way, but not there yet: it may have failed to join */
     /* not along with the list: its answer comes before theirs, and prep_start() turns the iPhone down till they are in */
     if (idle && !do_list && (renew || !coming) && (g_aa_again || now >= g_reg_next)) {
@@ -1317,6 +1317,8 @@ static int bt_run(int say)
     printf("AA_BT_REGISTERED service=%s: %s; the iPhone's iAP: %s\n", AA_BT_SERVICE, registered ? "yes" : "NO",
            active ? iap_whose(iap) : "not yet (passive)");
     pthread_mutex_lock(&g_m);
+    if (!registered)
+        g_request[0] = '\0';   /* asked meanwhile: a connect for a UUID that is not there ends scp */
     g_iap_ours = iap;
     g_iap_due = g_aa_again = 0;
     g_reg_next = now_ms() + AA_BT_FIRST_RENEW_MS;

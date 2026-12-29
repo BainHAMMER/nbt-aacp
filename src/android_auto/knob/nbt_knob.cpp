@@ -2361,7 +2361,7 @@ void voiceIfNeeded() {
 // Call end (user 2026-11-20: an incoming call paused the music, picking it up played it again; it must stay paused
 // until the call is over). Ringing and talking need not be one unbroken connection 090 in the table. So the call ends
 // only once the table has had no call connection and no other interrupting connection (not a main source, not our b8)
-// for 2 s, or the main source plays again beside it for as long; the [Source] table lines show what the car did.
+// for 2 s (one that was there before the call does not count); the [Source] table lines show what the car did.
 long long g_callGoneMs = 0;                    // under g_voiceMx: the call connection left the table (0 = still there)
 // CarPlay (user 2026-12-01): the iPhone's own calls are left to the iPhone (it pauses and resumes its music itself);
 // only another phone's call on the car's telephone pauses CarPlay's music. Which one it is: the iPhone's call state
@@ -2691,7 +2691,11 @@ void onSource(const nbt::most::View& m, void*) {
     // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 01 muted, 03 paused by the car (a
     // traffic announcement), 04 muted by an interrupting connection
     int s = -2, aux = -1, other = -1, call = -1;
-    bool interrupting = false, playing = false, micBusy = false, ring093 = false, call090 = false;
+    bool interrupting = false, micBusy = false, ring093 = false, call090 = false;
+    // the last table without a call: what is in it does not hold the call (samcastello-png's F11, discussion 480: 014, 08d, 013
+    // and 120 are always there, so its first call never ended and the roller stayed iDrive's)
+    static uint8_t noCall[2 + 3 * 8];
+    static size_t noCallLen = 0;
     unsigned foreign = 0;   // the CarPlay-only call mode's guard: a telephone connection not ours
     for (size_t i = 2; i + 2 < (size_t)m.len && i < 2 + 3 * 8; i += 3) {
         const unsigned id = (unsigned)m.data[i] << 8 | m.data[i + 1];
@@ -2700,16 +2704,19 @@ void onSource(const nbt::most::View& m, void*) {
         if (id == 0x093) ring093 = true;
         if (id == 0x090) call090 = true;
         if (id == g_auxSource && aux < 0) aux = m.data[i + 2];
-        if (s == -2 && isMainSource(id)) { s = (int)id; playing = m.data[i + 2] == 0; }
+        if (s == -2 && isMainSource(id)) s = (int)id;
         if (other < 0 && !isMainSource(id)) other = (int)id;
         if (call < 0 && isCallConnection(id) && !ours) call = (int)id;
         if (isBmwMicConnection(id)) micBusy = true;
         if (isBmwMicConnection(id) && !ours && !foreign) foreign = id;
-        if (!isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
+        bool before = false;
+        for (size_t k = 2; k + 2 < noCallLen; k += 3) before |= noCall[k] == m.data[i] && noCall[k + 1] == m.data[i + 1];
+        if (!before && !isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
     }
-    // it mutes the main source; one beside a source that plays interrupts nothing (samcastello-png's F11, discussion 480: 014, 08d,
-    // 013 and 120 are always in the table, so its first call never ended and the roller stayed iDrive's)
-    if (playing) interrupting = false;
+    if (call < 0 && !g_callActive) {
+        noCallLen = m.len < sizeof(noCall) ? m.len : sizeof(noCall);
+        memcpy(noCall, m.data, noCallLen);
+    }
     g_telForeign = foreign;
     g_telRing.inTable = ring093;
     g_telCall.inTable = call090;

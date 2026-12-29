@@ -63,6 +63,7 @@ static int g_coded, g_bad_list;                /* BTAS_IAP coded; a device list 
 static int g_2012;                             /* NBT_C12341I: a register with an empty uuidReg is refused */
 static volatile int g_own_uuid;                /* registers of the iPhone's service with the car's own UUID */
 static volatile int g_asks_first;              /* a phone asks before the iPhone's service is registered */
+static volatile int g_no_aaw;                  /* so many registers of AAW are refused */
 static volatile int g_mute;                    /* WICOME takes what is sent and answers nothing */
 static volatile int g_wicome_fd = -1, g_phone_fd = -1, g_lists, g_iap_asked, g_aa_accepted, g_aa_let_go;
 static char g_iap_call_text[256], g_aa_call_text[256];
@@ -110,6 +111,8 @@ static void* wicome(void* arg)
                 what = NULL;
             else if (g_2012 && strstr(m, "uuidReg=''"))
                 what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_INVALID_PARAM ;";
+            else if (k && g_no_aaw && g_no_aaw--)
+                what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_DEFAULT ;";
             else if (g_busy)
                 what = "BSS_GAP_SppUuidRegister error=BSS_GAP_ERROR_BUSY ;";
             else if ((g_coded && !k) || g_name[k])
@@ -543,6 +546,28 @@ static int runs(const struct wl_up* up)
     touch(NBT_BT_WAIT);
     touch(AA_BT_ACTIVE_FILE);
     ok &= check(until(&g_aa_accepted, 1, 1500) && g_iap_ours == 1, "passive -> active: a request during the iPhone's registration is not lost");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+
+    /* the same, and nbt_carplay comes later: AAW is not taken out under the held request */
+    begin_passive(up);
+    unlink(NBT_BT_WAIT);
+    g_asks_first = 1;
+    touch(AA_BT_ACTIVE_FILE);
+    until(&g_renewals, 1, 1500);
+    ok &= check(!g_renewals && !g_out && g_request[0], "passive -> active: no renewal under a request that waits");
+    touch(NBT_BT_WAIT);
+    ok &= check(until(&g_aa_accepted, 1, 1000), "... and it is accepted once the program waits");
+    finish();
+    unlink(AA_BT_PHONE_FILE);
+
+    /* a phone asks at the start, then AAW is refused twice: a connect for it would crash scp */
+    g_asks_first = 1;
+    g_no_aaw = 2;
+    begin(up, 0, 0);
+    touch(NBT_BT_WAIT);
+    until(&g_aa_accepted, 1, 1000);
+    ok &= check(!g_no_aaw && !g_asks_first && !g_crashes, "asked at the start, AAW not registered: no connect for it");
     finish();
     unlink(AA_BT_PHONE_FILE);
 
