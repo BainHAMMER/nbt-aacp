@@ -214,7 +214,8 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 ### With a USB stick
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`) and start it.
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`), unpack it
+   and start `NBT-AndroidAuto-Installer.exe` in it. [Your antivirus says it's a trojan?](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan)
 2. Plug in the stick: the installer finds it by itself. Tick **Install with SRM** only if REMOTE_HMI isn't coded.
 3. Click **Write USB update**. If the stick isn't FAT32 the installer asks first, and formatting erases everything on it. The stick
    now holds `UPD12345.BIN`.
@@ -227,7 +228,7 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 ### Over the network cable (SSH)
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`).
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`) and unpack it.
 2. **Connect the laptop** with the ENET cable and turn the ignition on. The car's battery should be well charged: if it's
    low, don't start.
 3. **Start the installer** and choose **Network cable (SSH)**. After a few seconds it shows whether the car is connected and whether

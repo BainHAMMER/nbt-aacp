@@ -11,6 +11,7 @@
 - [Retrofitted 6WB: no arrows](#retrofitted-6wb-no-arrows)
 - [ConnectedDrive stopped working](#connecteddrive-stopped-working)
 - [Installer messages](#installer-messages)
+- [Your antivirus says the installer is a trojan](#your-antivirus-says-the-installer-is-a-trojan)
 
 Not in here, or it didn't help? [Report it with the logs](../README.md#reporting-problems).
 
@@ -148,3 +149,14 @@ running and the half-copied one is never started. Fix what the table says and cl
 
 If the same error keeps coming back, click **Save diagnostic logs** and attach the zip to a
 [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports).
+
+## Your antivirus says the installer is a trojan
+
+Up to 2026.12.29.199 the Windows installer was a single `.exe` that unpacks the car's programs out of itself when it starts, and it isn't
+signed. Malware often looks like that from the outside, so Microsoft Defender and Bitdefender remove it. Newer versions come as a
+normal folder in a zip, with nothing packed into the `.exe`.
+
+You don't have to take our word for it. All the code is in this repository, GitHub builds every release from it (each release links its
+build, with the full log), and `SHA256SUMS.txt` shows whether your download is that file. If you don't want an `.exe` at all, use the
+[Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer as plain text you can read.
+If a version after 2026.12.29.199 is still removed, tell us the name your antivirus gives it.

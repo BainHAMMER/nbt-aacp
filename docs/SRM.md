@@ -186,7 +186,7 @@ three real `HmiMain3D` builds (`003_005_001`, `003_012_003`, and the emulator's 
 
 ## The installer
 
-`installer/nbt_aa_installer.py` (Windows .exe: `installer\dist\NBT-AndroidAuto-Installer.exe`, built with
+`installer/nbt_aa_installer.py` (Windows: `installer\dist\NBT-AndroidAuto-Installer\`, built with
 `installer\build_windows.ps1`) installs one of two ways:
 
 - **Network cable (SSH):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
