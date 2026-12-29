@@ -1290,12 +1290,39 @@ def run_gui(args):
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext, ttk
 
+    # White, flat, rounded-card look (inspired by the ID4 apps' manager UI).
+    P, C, LINE, FD = '#ffffff', '#fafaf9', '#e6e6e2', '#d6d6d0'
+    TX, MU, AC = '#1d1d1b', '#6e6e68', '#1c69d4'
+    ACBG, ACBD, BAD, BADBD = '#e7eef9', '#a9c7ec', '#b3261e', '#e7b4b0'
+    UIF, MONO = 'Segoe UI', 'Cascadia Mono'
+    W, H, M = 760, 904, 28
+    R = W - M
+
     window = tk.Tk()
-    window.title(APP_NAME)
-    window.minsize(660, 500)
-    frame = ttk.Frame(window, padding=12)
-    frame.pack(fill='both', expand=True)
-    frame.columnconfigure(1, weight=1)
+    window.title('NBT CarPlay / Android Auto Installer')
+    window.configure(bg=P)
+    window.resizable(False, False)
+    window.geometry('%dx%d' % (W, H))
+    canvas = tk.Canvas(window, width=W, height=H, bg=P, highlightthickness=0)
+    canvas.pack(fill='both', expand=True)
+
+    style = ttk.Style(window)
+    try:
+        style.theme_use('clam')
+    except tk.TclError:
+        pass
+    style.configure('.', background=C, foreground=TX, font=(UIF, 10))
+    style.configure('F.TLabel', background=C, foreground=MU, font=(UIF, 9))
+    style.configure('F.TCheckbutton', background=C, foreground=TX, font=(UIF, 10))
+    style.map('F.TCheckbutton', background=[('active', C)])
+    style.configure('F.TEntry', fieldbackground=P, bordercolor=FD, lightcolor=FD, darkcolor=FD,
+                    insertcolor=TX, relief='flat', padding=3)
+    style.configure('F.TCombobox', fieldbackground=P, background=P, bordercolor=FD, arrowcolor=MU,
+                    lightcolor=FD, darkcolor=FD, relief='flat', padding=3)
+    style.map('F.TCombobox', fieldbackground=[('readonly', P)], background=[('readonly', P)])
+    style.configure('F.Horizontal.TProgressbar', background=AC, troughcolor=C, bordercolor=LINE,
+                    lightcolor=AC, darkcolor=AC)
+
     slots = {tr('slot_auto'): 'auto', 'A': 'a', 'B': 'b'}
     fields = {key: tk.StringVar(value=value) for key, value in (
         ('method', args.method), ('drive', args.drive or ''), ('host', args.host), ('password', ''),
@@ -1306,23 +1333,213 @@ def run_gui(args):
     messages, drives, working = queue.Queue(), {}, False
     log = messages.put                                # text for the log box, or a function for the window's own thread
 
+    HINTS = {
+        'drive': ('USB drive or folder', 'The USB stick to write the update to, or a folder to save the update file in.'),
+        'host': ('NBT IP address', 'The head unit\u2019s address on the ENET cable. Usually found on its own.'),
+        'password': ('Password', 'The head unit\u2019s root password for the SSH login.'),
+        'slot': ('Slot', 'Which of the unit\u2019s two system slots to use. Auto picks the one not running.'),
+        'port': ('Port', 'SSH port. Auto tries 22, then 31, then 8000.'),
+        'user': ('User', 'SSH login name. Normally root.'),
+        'srm': ('SRM install', 'Installs with SRM, so the car needs no REMOTE_HMI coding.'),
+        'more': ('Advanced', 'Also shows the slot, and for the network way the port and user.'),
+        'uninstall': ('Uninstall', 'Removes the plug-in from the head unit at the next restart.'),
+        'logs': ('Diagnostic logs', 'Pulls the plug-in\u2019s logs over SSH into a zip, personal data stripped.'),
+        'reboot': ('Reboot', 'Restarts the head unit over the ENET cable so a new install takes effect.'),
+        'ssh-state': ('Check SSH', 'Reads whether SSH is open on the head unit, over the ENET cable.'),
+        'ssh-open': ('Open SSH', 'Opens SSH over the ENET cable and saves the unit\u2019s original state first, '
+                     'so Close can put it back.'),
+        'ssh-close': ('Close SSH', 'Closes SSH again and restores the original state saved when it was opened.'),
+    }
+
+    def poly(cv, x1, y1, x2, y2, r, fill, outline, width=1, tags=''):
+        cv.create_polygon(x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
+                          x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+                          smooth=True, fill=fill, outline=outline, width=width, tags=tags)
+
+    def card(x1, y1, x2, y2):
+        poly(canvas, x1, y1, x2, y2, 12, C, LINE, tags='deco')
+
+    # Small Apple-style info "i" with a dark hover tooltip (one shared pop-up).
+    tip = tk.Toplevel(window)
+    tip.withdraw()
+    tip.overrideredirect(True)
+    tip_f = tk.Frame(tip, bg=TX, padx=12, pady=9)
+    tip_f.pack()
+    tip_title = tk.Label(tip_f, bg=TX, fg='#ffffff', font=(UIF, 10, 'bold'), justify='left', anchor='w')
+    tip_title.pack(fill='x')
+    tip_body = tk.Label(tip_f, bg=TX, fg='#e6e6e2', font=(UIF, 9), justify='left', anchor='w', wraplength=250)
+    tip_body.pack(fill='x')
+
+    def hint(cx, cy, key):
+        tag = 'h%d_%d' % (cx, cy)
+        canvas.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, outline='#cbcbc6', width=1, tags=('deco', tag))
+        canvas.create_text(cx, cy + 1, text='i', fill='#9a9a94', font=('Georgia', 8, 'italic'), tags=('deco', tag))
+        title, body = HINTS[key]
+
+        def enter(_):
+            tip_title.configure(text=title)
+            tip_body.configure(text=body)
+            tip.update_idletasks()
+            tip.geometry('+%d+%d' % (window.winfo_rootx() + cx - 18, window.winfo_rooty() + cy + 14))
+            tip.deiconify()
+            tip.lift()
+        canvas.tag_bind(tag, '<Enter>', enter)
+        canvas.tag_bind(tag, '<Leave>', lambda _: tip.withdraw())
+
+    def mkbtn(text, command, fg=TX, bg=P, outline=FD, bold=False):
+        b = tk.Canvas(canvas, bg=P, highlightthickness=0, bd=0)
+        b._text, b._state, b._command = text, 'normal', command
+        b._fg, b._bg, b._outline, b._bold = fg, bg, outline, bold
+
+        def draw(_=None):
+            b.delete('all')
+            w, h = b.winfo_width(), b.winfo_height()
+            poly(b, 1, 1, w - 1, h - 1, 9, b._bg, b._outline)
+            b.create_text(w // 2, h // 2, text=b._text, fill=MU if b._state == 'disabled' else b._fg,
+                          font=(UIF, 10, 'bold' if b._bold else 'normal'))
+        b._draw = draw
+        b.bind('<Configure>', draw)
+        b.bind('<Button-1>', lambda e: b.invoke())
+        b.invoke = lambda: b._command() if b._state == 'normal' else None
+        return b
+
+    def pick(method):
+        fields['method'].set(method)
+        layout()
+
+    def browse():
+        folder = filedialog.askdirectory()
+        if folder:
+            fields['drive'].set(folder)
+
+    seg = {'usb': mkbtn(tr('method_usb'), lambda: pick('usb')),
+           'ssh': mkbtn(tr('method_ssh'), lambda: pick('ssh'))}
+    rows = {}
+    for key in ('drive', 'host', 'password', 'slot', 'port', 'user'):
+        label = ttk.Label(canvas, text=tr(key), style='F.TLabel')
+        if key in ('drive', 'slot'):
+            inp = ttk.Combobox(canvas, textvariable=fields[key], values=list(slots) if key == 'slot' else [],
+                               state='readonly', style='F.TCombobox', font=(UIF, 10))
+        else:
+            inp = ttk.Entry(canvas, textvariable=fields[key], show='*' if key == 'password' else '',
+                            style='F.TEntry', font=(UIF, 10))
+        rows[key] = [label, inp]
+        if key == 'drive':
+            rows[key].append(mkbtn(tr('browse'), browse))
+    srm_c = ttk.Checkbutton(canvas, text=tr('srm'), variable=srm, style='F.TCheckbutton')
+    more_c = ttk.Checkbutton(canvas, text=tr('more'), variable=more, command=lambda: layout(), style='F.TCheckbutton')
+    primary = mkbtn(tr('install'), lambda: click('install'), fg=P, bg=TX, outline=TX, bold=True)
+    buttons = {'install': primary,
+               'uninstall': mkbtn(tr('uninstall'), lambda: click('uninstall')),
+               'logs': mkbtn(tr('logs'), lambda: click('logs')),
+               'reboot': mkbtn(tr('reboot'), lambda: click('reboot'))}
+    ssh_buttons = {}
+    for key, action, confirm, cols in (('ssh_check', 'ssh-state', None, (P, TX, FD)),
+                                       ('ssh_open', 'ssh-open', 'confirm_ssh_open', (ACBG, AC, ACBD)),
+                                       ('ssh_close', 'ssh-close', 'confirm_ssh_close', (P, BAD, BADBD))):
+        bg, fg, ob = cols
+        ssh_buttons[action] = mkbtn(tr(key), lambda a=action, c=confirm: ssh_click(a, c), fg=fg, bg=bg, outline=ob)
+    progress = ttk.Progressbar(canvas, mode='indeterminate', style='F.Horizontal.TProgressbar')
+    output = scrolledtext.ScrolledText(canvas, state='disabled', wrap='word', font=(MONO, 9),
+                                       bg=C, fg=MU, bd=0, relief='flat', highlightthickness=0, padx=8, pady=6)
+
     def layout():
-        """Only the fields the chosen way needs."""
+        """Draw the window and show only the fields the chosen way needs."""
         usb = fields['method'].get() == 'usb'
-        shown = {'drive'} if usb else {'host', 'password'}
-        if more.get():
-            shown |= {'slot'} if usb else {'slot', 'port', 'user'}
-        for key, widgets in rows.items():
+        canvas.delete('deco')
+        for widgets in rows.values():
             for widget in widgets:
-                widget.grid() if key in shown else widget.grid_remove()
-        intro.configure(text=tr('intro_usb' if usb else 'intro_ssh'))
-        progress.grid() if working else progress.grid_remove()
-        buttons['install'].configure(text=tr('usb_write' if usb else 'install'))
+                widget.place_forget()
+
+        canvas.create_text(M, 36, anchor='w', fill=TX, font=(UIF, 19, 'bold'), tags='deco',
+                           text='NBT CarPlay / Android Auto Installer')
+        canvas.create_text(M, 64, anchor='w', fill=MU, font=(UIF, 10), tags='deco',
+                           text='Install CarPlay and Android Auto on the NBT head unit. Pick how to connect, then install.')
+        poly(canvas, R - 150, 24, R, 50, 13, P, LINE, tags='deco')
+        canvas.create_oval(R - 138, 33, R - 130, 41, fill='#b9b9b3', outline='', tags='deco')
+        canvas.create_text(R - 124, 37, anchor='w', fill=MU, font=(UIF, 9), tags='deco', text='Not connected')
+
+        seg['usb'].place(x=M, y=92, width=130, height=36)
+        seg['ssh'].place(x=M + 138, y=92, width=180, height=36)
+        for key, b in seg.items():
+            on = key == fields['method'].get()
+            b._bg, b._fg, b._outline = (TX, P, TX) if on else (P, TX, FD)
+            b._draw()
+
+        # Install card
+        canvas.create_text(M, 156, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Install')
+        top = 168
+        keys = ['drive'] if usb else ['host', 'password']
+        if more.get():
+            keys += ['slot'] if usb else ['slot', 'port', 'user']
+        card_h = 20 + len(keys) * 36 + 26 + 26 + 8
+        bottom = top + card_h
+        card(M, top, R, bottom)
+        ry = top + 16
+        fx = M + 180
+        for key in keys:
+            right = R - 18
+            if key == 'drive':
+                rows['drive'][2].place(x=right - 74, y=ry + 3, width=74, height=24)
+                right -= 82
+            rows[key][0].place(x=M + 18, y=ry + 7)
+            poly(canvas, fx, ry, right, ry + 28, 8, P, FD, tags='deco')
+            rows[key][1].place(x=fx + 6, y=ry + 4, width=right - fx - 12)
+            hint(fx - 14, ry + 14, key)
+            ry += 36
+        srm_c.place(x=M + 18, y=ry)
+        hint(R - 20, ry + 8, 'srm')
+        ry += 26
+        more_c.place(x=M + 18, y=ry)
+        hint(R - 20, ry + 8, 'more')
+
+        primary.place(x=M, y=bottom + 16, width=R - M, height=42)
+        primary._text = tr('usb_write' if usb else 'install')
+        primary._draw()
+        if working:
+            progress.place(x=M, y=bottom + 62, width=R - M, height=6)
+        else:
+            progress.place_forget()
+        y = bottom + 16 + 42 + 24
+
+        # Head unit card
+        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Head unit')
+        y += 12
+        card(M, y, R, y + 70)
+        bw = (R - M - 36 - 16) // 3
+        for i, action in enumerate(('uninstall', 'logs', 'reboot')):
+            x = M + 18 + i * (bw + 8)
+            buttons[action].place(x=x, y=y + 18, width=bw, height=36)
+            hint(x + bw - 15, y + 18 + 18, action)
+        y += 70 + 24
+
+        # SSH-over-ENET card (independent of the install way; both methods)
+        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='SSH access over ENET')
+        y += 12
+        card(M, y, R, y + 88)
+        canvas.create_text(M + 18, y + 26, anchor='w', fill=MU, font=(UIF, 9), tags='deco',
+                           text='Open or close the head unit\u2019s SSH over the ENET cable. No password \u2014 raw diagnostics.')
+        bw2 = (R - M - 36 - 16) // 3
+        for i, action in enumerate(('ssh-state', 'ssh-open', 'ssh-close')):
+            x = M + 18 + i * (bw2 + 8)
+            ssh_buttons[action].place(x=x, y=y + 46, width=bw2, height=36)
+            ssh_buttons[action]._draw()
+            hint(x + bw2 - 15, y + 46 + 18, action)
+        y += 88 + 24
+
+        # Log card (fills the rest)
+        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Log')
+        y += 12
+        card(M, y, R, H - 24)
+        output.place(x=M + 8, y=y + 8, width=R - M - 16, height=H - 24 - y - 16)
+
+        # states
         for action, button in buttons.items():
-            button.configure(state='disabled' if working or (usb and action == 'logs') else 'normal')
-        for button in ssh_buttons.values():                 # SSH open/close: the network way only, and only with the module
-            button.grid_remove() if usb else button.grid()
-            button.configure(state='disabled' if working or ssh is None else 'normal')
+            button._state = 'disabled' if working or (usb and action == 'logs') else 'normal'
+            button._draw()
+        for button in ssh_buttons.values():
+            button._state = 'disabled' if working or ssh is None else 'normal'
+            button._draw()
 
     def find_drives():
         """Every 2 s: a stick plugged in now is chosen by itself, the chosen one stays."""
@@ -1337,11 +1554,6 @@ def run_gui(args):
                     fields['drive'].set(next((k for k, d in found.items() if d['root'] == root), next(iter(found), '')))
                 drives = found
         window.after(2000, find_drives)
-
-    def browse():
-        folder = filedialog.askdirectory()
-        if folder:
-            fields['drive'].set(folder)
 
     def pump():
         while not messages.empty():
@@ -1420,48 +1632,6 @@ def run_gui(args):
         if target:
             start('logs', output=target)
 
-    methods = ttk.Frame(frame)
-    methods.grid(row=0, column=0, columnspan=3, sticky='w')
-    for column, method in enumerate(('usb', 'ssh')):
-        ttk.Radiobutton(methods, text=tr('method_' + method), variable=fields['method'], value=method,
-                        command=layout).grid(row=0, column=column, padx=(0, 16))
-    intro = ttk.Label(frame, wraplength=620)
-    intro.grid(row=1, column=0, columnspan=3, sticky='w', pady=8)
-    rows = {}
-    for row, key in enumerate(('drive', 'host', 'password', 'slot', 'port', 'user'), start=2):
-        if key in ('drive', 'slot'):
-            field = ttk.Combobox(frame, textvariable=fields[key], values=list(slots) if key == 'slot' else [],
-                                 state='readonly')
-        else:
-            field = ttk.Entry(frame, textvariable=fields[key], show='*' if key == 'password' else '')
-        rows[key] = [ttk.Label(frame, text=tr(key)), field]
-        if key == 'drive':
-            rows[key].append(ttk.Button(frame, text=tr('browse'), command=browse))
-        for column, widget in enumerate(rows[key]):
-            widget.grid(row=row, column=column, sticky='ew', padx=(0, 8), pady=2)
-    ttk.Checkbutton(frame, text=tr('srm'), variable=srm).grid(row=8, column=0, columnspan=3, sticky='w', pady=2)
-    ttk.Checkbutton(frame, text=tr('more'), variable=more, command=layout).grid(row=9, column=0, sticky='w', pady=2)
-    others = ttk.Frame(frame)
-    others.grid(row=13, column=0, columnspan=3, sticky='w', pady=(8, 0))
-    buttons = {action: ttk.Button(frame if action == 'install' else others, text=tr(action),
-                                  command=lambda action=action: click(action))
-               for action in ('install', 'uninstall', 'logs', 'reboot')}
-    buttons['install'].grid(row=10, column=0, columnspan=3, sticky='ew', pady=(8, 4), ipady=6)
-    for column, action in enumerate(('uninstall', 'logs', 'reboot')):
-        buttons[action].grid(row=0, column=column, padx=(0, 8))
-    # SSH open / close over ENET (no SSH login needed); shown only for the network way
-    ssh_buttons = {}
-    for column, (key, action, confirm) in enumerate((('ssh_check', 'ssh-state', None),
-                                                     ('ssh_open', 'ssh-open', 'confirm_ssh_open'),
-                                                     ('ssh_close', 'ssh-close', 'confirm_ssh_close'))):
-        ssh_buttons[action] = ttk.Button(others, text=tr(key),
-                                         command=lambda action=action, confirm=confirm: ssh_click(action, confirm))
-        ssh_buttons[action].grid(row=1, column=column, padx=(0, 8), pady=(6, 0))
-    progress = ttk.Progressbar(frame, mode='indeterminate')
-    progress.grid(row=11, column=0, columnspan=3, sticky='ew', pady=4)
-    output = scrolledtext.ScrolledText(frame, height=14, state='disabled', wrap='word', font=('Courier', 9))
-    output.grid(row=12, column=0, columnspan=3, sticky='nsew')
-    frame.rowconfigure(12, weight=1)
     try:
         manifest = json.loads((payload_dir() / 'manifest.json').read_text(encoding='utf-8'))
         log('Package: %s (%d files)' % (manifest.get('version', '?'), len(manifest['files'])))
