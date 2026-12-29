@@ -187,6 +187,11 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 > restarts, or loss of camera, parking assistance and other functions. Read the
 > [disclaimer](#disclaimer-and-limitation-of-liability) and the [known limitations](#known-limitations) first.
 
+> [!NOTE]
+> **Your antivirus may call the Windows installer a trojan and delete it.** We take it for a false alarm: older releases that used to
+> be fine are hit now too. Leave your antivirus on and use the [Python version](installer/README.md#without-the-app-windows-macos-linux),
+> the same installer as plain text. [What we know, and how to check your download](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan).
+
 **Pick your way.** Both end up the same. The newest builds are marked **Pre-release** on the
 [Releases](../../releases) page: more fixes, tried in fewer cars.
 
