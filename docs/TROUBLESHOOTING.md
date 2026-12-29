@@ -53,8 +53,8 @@ Music needs [newer NBT software](COMPATIBILITY.md#nbt-software-of-2012) either w
 **There's no CarPlay / Android Auto in Multimedia, and holding <kbd>BACK</kbd> does nothing.**
 
 It isn't running at all:
-- REMOTE_HMI and TERMINAL_UI have to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. Some
-  units only showed it after 6NR was added to the vehicle order.
+- REMOTE_HMI has to be active in the HU_NBT coding, or install again with **Install with SRM** ticked. TERMINAL_UI isn't needed:
+  leave it, switching it on can turn the screen black. Some units only showed CarPlay after 6NR was added to the vehicle order.
 - [Restart the head unit](#restarting-the-head-unit) after installing, and don't cut the 2-minute check short.
 - Installed with a USB stick? The error iDrive shows at the end is normal: the update goes in at the next real restart.
 - It stopped after a crash or a coding change? Run **Install / Update** again.

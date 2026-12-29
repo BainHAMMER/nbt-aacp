@@ -6,7 +6,7 @@ both ways: [the main README](../README.md#install). This page has the details be
 Afterwards hold <kbd>BACK</kbd> on any iDrive screen, or open <kbd>MENU</kbd> → **Multimedia** → **CarPlay / Android Auto**. The
 installer's window is in German or English, following the computer's language. The SSH password is not stored anywhere.
 
-| | Needs SSH on the NBT | Needs REMOTE_HMI and TERMINAL_UI coded |
+| | Needs SSH on the NBT | Needs REMOTE_HMI coded |
 |---|---|---|
 | **SSH (head unit)** | yes | yes, or tick **Install with SRM** |
 | **USB stick** | no | yes, or tick **Install with SRM** |
@@ -41,7 +41,7 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
      checks that after unpacking it. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
    - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
      rebooting the head unit (removed on the next start).
-   Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` / `TERMINAL_UI` coded; the installer then
+   Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` coded; the installer then
    also writes `/var/opt/sys/srm.cfg` and `libnbt_aa_guard.so` so SRM preloads the guard into `HmiMain3D` before
    iDrive starts. The hook is part of the slot (`slot-<a|b>/libnbt_aa_hook.so`). A `srm.cfg` that is already there is
    replaced: with HU Tool's, SSH on port 31 is gone from the next start on.

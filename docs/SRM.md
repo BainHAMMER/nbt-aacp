@@ -2,8 +2,8 @@
 
 SRM replaces the coding, not SSH: a USB stick installs the plugin with or without it.
 
-The plugin normally needs `REMOTE_HMI` and `TERMINAL_UI` in the head unit's coding (README). This fork supports
-both the normal coded loader path and an SRM path that runs the plugin without those coding bits, with one shared
+The plugin normally needs `REMOTE_HMI` in the head unit's coding (README; not `TERMINAL_UI`). This fork supports
+both the normal coded loader path and an SRM path that runs the plugin without that coding bit, with one shared
 install/update/uninstall service:
 
 - `src/srm/aa_service.h` – the boot service shared by `aa_guard.c` (SRM) and `aa_loader.c` (normal). Installers only

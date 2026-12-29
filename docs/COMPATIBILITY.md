@@ -88,7 +88,7 @@ Before you do it:
 - A dealer can, or a coder who flashes head units with E-Sys and the full BMW data over the network cable. One owner who has done it counts about two
   hours and a power supply of at least 40 A ([Metsavend, discussion 238](https://github.com/valinet/nbt-aacp/discussions/238)).
 - If the flash breaks off, the NBT can be dead. That has happened to people.
-- Nobody has reported what a flash leaves in place. Plan on SSH access, coding (REMOTE_HMI, TERMINAL_UI) and the plug-in again, and ask
+- Nobody has reported what a flash leaves in place. Plan on SSH access, coding (REMOTE_HMI) and the plug-in again, and ask
   about the map code first.
 
 ## Special cases

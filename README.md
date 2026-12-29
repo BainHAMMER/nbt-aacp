@@ -202,8 +202,10 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 - **The original NBT**: [check yours](#compatibility).
 - **A Windows PC** for the installer. On a Mac or Linux use the
   [Python version](installer/README.md#without-the-app-windows-macos-linux).
-- **REMOTE_HMI and TERMINAL_UI active in the HU_NBT coding**, with E-Sys or any other coding tool. Not coded? Tick **Install with
-  SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
+- **REMOTE_HMI active in the HU_NBT coding**, with E-Sys or any other coding tool. Many cars have it already. Not coded? Tick
+  **Install with SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
+- **Leave TERMINAL_UI as it is.** It isn't needed, and switching it on turned the iDrive screen black in several cars until the old
+  coding was put back.
 - **A good, short USB data cable** for the phone, or [one of the six adapters](#wi-fi-adapters).
 - **For the USB stick way:** a stick you can erase (FAT32).
 - **For the network way:** an ENET cable to the OBD port, and **SSH root access** to the NBT. Unlock it once with
