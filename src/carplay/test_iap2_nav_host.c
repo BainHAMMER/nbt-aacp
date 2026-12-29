@@ -52,6 +52,7 @@ int location_wait(const struct loc_link* k, int max_ms) { (void)k; return max_ms
 void mdns_reannounce(void) {}
 void tel_call_state(int status, int direction, const unsigned char* uuid, unsigned uuid_n) { (void)status; (void)direction; (void)uuid; (void)uuid_n; }
 void wifi_link_ask(void) {}
+void wifi_link_session(int on) { (void)on; }
 long long wifi_link_heard_ms(void) { return 0; }
 long long wifi_link_lease_ms(void) { return 0; }
 

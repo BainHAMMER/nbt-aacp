@@ -690,9 +690,9 @@ int iap2_bt_start_retry(long long now, long long first_sent, long long last_sent
 /* Whose iPhone (owner 2026-12-21: Settings > Connections > Wireless, a tick per phone of the car's; the same day,
  * before it: a friend's phone on the car's Bluetooth first, ours on our Wi-Fi, CarPlay on neither). /dev/IAP1 is the
  * iAP channel of whichever iPhone has the car's Bluetooth audio, and that one got our Wi-Fi (an iPhone joins on 5703
- * at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point keeps one station (wifi_ap.c:
- * one that joins puts the other off). Its 4e0e names its Bluetooth address (parameter 0, 6 bytes or text; car
- * 2026-12-21: 57 bytes on the Bluetooth link, 0.3 s after its 5702, and in the tunnel; what is in them the log says
+ * at once: car 2026-12-18, 0.9 s later) and CarPlayStartSession, while our access point has one station (wifi_ap.c:
+ * another one gets on only while that one has no session). Its 4e0e names its Bluetooth address (parameter 0, 6 bytes or
+ * text; car 2026-12-21: 57 bytes on the Bluetooth link, 0.3 s after its 5702, and in the tunnel; what is in them the log says
  * from now on). A phone that is not ticked (bt/<addr>.on, nbt_devices.h) gets nothing of our own Wi-Fi:
  *   - on the car's Bluetooth: no Wi-Fi (5703) and no CarPlayStartSession for as long as the link lasts, while
  *     BT_WAIT_FLAG has nbt_knob ask the car for the last CarPlay phone (if that one is ticked: its audio takes the iAP
@@ -761,8 +761,10 @@ static int bt_phone(struct link* l, const unsigned char* p, unsigned n)
     l->refused_at = ms_now();
     if (l->mode == IAP2_BLUETOOTH)
         flag_set(BT_WAIT_FLAG, 0);
-    else if (l->mode == IAP2_TUNNEL)
+    else if (l->mode == IAP2_TUNNEL) {
+        wifi_link_session(0);
         g_stop = 1;
+    }
     return 1;
 }
 
@@ -2331,6 +2333,7 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
             l->refused_at = now;
             if (!bt_ticked(l->bt)) {
                 say("%s: the iPhone was unticked for wireless: its session ends", l->name);
+                wifi_link_session(0);
                 g_stop = 1;
             }
         }
