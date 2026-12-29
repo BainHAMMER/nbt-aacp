@@ -17,6 +17,12 @@ The USB stick doesn't unlock SSH, it only installs this plug-in.
 
 Only for the SSH way. The stock NBT does not accept SSH logins, so SSH has to be unlocked once:
 
+- with the installer's own **Open SSH** button (network way), over the ENET cable, no other tool needed. It accepts
+  only the original, locked NBT, saves the unit's original state on the PC first, and reports success only once a real
+  SSH banner answers on port 22. **Close SSH** restores that saved state; on a unit this installer did not open it
+  forces the stock locked state instead. On the command line: `--cli ssh-open` / `--cli ssh-close` / `--cli ssh-state`
+  (see [NOTICE.md](NOTICE.md) for the licence and credit). It does not change the firewall or run any command on the
+  unit;
 - with **FeatureInstaller**. It can take several attempts, and the last step sometimes reports errors although SSH
   works: test the connection afterwards, e.g. `ssh root@169.254.199.99`;
 - with a USB file made by HU Tool: SSH then answers on port `31`. What it leaves in `/var/opt/sys/srm.cfg` switches the head unit's

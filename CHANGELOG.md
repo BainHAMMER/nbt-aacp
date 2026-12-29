@@ -192,6 +192,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Installer and web page
 
+- **The installer can open and close SSH itself** on an original, locked NBT over the ENET cable, so no separate tool is needed
+  for the network way. It accepts only the original NBT, saves the unit's original state on the PC first, and reports success only
+  once a real SSH banner answers on port 22; **Close SSH** restores that saved state. Ported with credit from Kammelleon's
+  myNBT-iD4-Apps (the method is mmsa-tech's nbt-tool), see `installer/NOTICE.md`: host (PC only, not yet tried on a car).
 - **The installer asks for less.** The USB stick comes first, is found when you plug it in, and is formatted only if it has to be,
   after a question. For the network cable the IP address and the password are enough, the port is found by itself; the slot, the port
   and the user are under **Advanced**. After an install over the cable it offers the restart: host (Windows, not in a car).

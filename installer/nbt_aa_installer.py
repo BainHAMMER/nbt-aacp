@@ -54,6 +54,15 @@ try:
 except ImportError:  # shown nicely by the GUI / CLI below
     paramiko = None
 
+try:
+    import nbt_ssh_unlock as ssh   # the ENET SSH open/close (GPL-3.0, ported from myNBT-iD4-Apps); stdlib only
+except ImportError:
+    try:                            # isolated mode (-I) drops the script's own folder from sys.path: add it back
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import nbt_ssh_unlock as ssh
+    except Exception:
+        ssh = None
+
 APP_NAME = 'NBT Android Auto Installer'
 DEFAULT_HOST = '169.254.199.99'
 RT_DIR = '/var/opt/hmi/data/rw/NbtAndroidAutoRT'
@@ -283,6 +292,24 @@ T = {
     'uninstall': ('Deinstallieren', 'Uninstall'),
     'logs': ('Diagnose-Logs speichern', 'Save diagnostic logs'),
     'reboot': ('Head Unit neu starten', 'Reboot head unit'),
+    'ssh_check': ('SSH pruefen', 'Check SSH'),
+    'ssh_open': ('SSH freischalten', 'Open SSH'),
+    'ssh_close': ('SSH schliessen', 'Close SSH'),
+    'confirm_ssh_open': ('SSH am NBT ueber ENET freischalten? Der urspruengliche Zustand wird vorher auf diesem PC '
+                         'gespeichert. Nur ein original verriegeltes Geraet wird veraendert.',
+                         'Open SSH on the NBT over ENET? The original state is saved on this PC first. Only an '
+                         'original, locked unit is changed.'),
+    'confirm_ssh_close': ('SSH am NBT wieder schliessen und den urspruenglichen Zustand wiederherstellen?',
+                          'Close SSH on the NBT again and restore the original state?'),
+    'ssh_need_car': ('ENET-Kabel und Zuendung an pruefen: kein Gateway gefunden.',
+                     'Check the ENET cable and the ignition: no gateway found.'),
+    'ssh_state': ('Zustand: Debug %s, Port 22 %s. Einheit: %s.', 'State: debug %s, port 22 %s. Unit: %s.'),
+    'ssh_open_ok': ('SSH ist offen auf %s: %s', 'SSH is open on %s: %s'),
+    'ssh_open_already': ('SSH antwortet bereits auf %s; nichts gesendet.', 'SSH already answers on %s; nothing sent.'),
+    'ssh_close_ok': ('SSH ist geschlossen auf %s (Port 22 abgewiesen).', 'SSH is closed on %s (port 22 refused).'),
+    'ssh_saved': ('Urspruenglicher Zustand gespeichert: %s', 'Original state saved: %s'),
+    'ssh_no_module': ('Das SSH-Modul (nbt_ssh_unlock.py) fehlt neben dem Installer.',
+                      'The SSH module (nbt_ssh_unlock.py) is missing next to the installer.'),
     'confirm_format': ('%s\n\nDer Stick ist nicht FAT32, das braucht die Head Unit. Jetzt formatieren? ALLE Daten darauf '
                        'werden geloescht.',
                        '%s\n\nThis stick is not FAT32, which the head unit needs. Format it now? ALL DATA on it will be '
@@ -1191,8 +1218,45 @@ def find_port(host):
     return 22
 
 
+def default_state_dir():
+    """Where the original-state records for an SSH open are kept, so a later close can restore the exact unit."""
+    return os.path.join(os.path.expanduser('~'), '.nbt-aacp', 'ssh-state')
+
+
+def run_ssh(args, log):
+    """Open, close or read the NBT's SSH state over ENET (nbt_ssh_unlock). No password, no SSH: raw diagnostics."""
+    if ssh is None:
+        raise InstallError(tr('ssh_no_module'))
+    try:
+        if args.cli == 'ssh-state':
+            state = ssh.ssh_state(host=args.host, gateway_ip=args.gateway, log=log)
+            log(tr('ssh_state') % (state['debug'], state['port'], ' / '.join(state['identity'][:2])))
+            return state
+        if args.cli == 'ssh-open':
+            out = ssh.unlock_ssh(host=args.host, gateway_ip=args.gateway,
+                                 state_dir=args.state_dir or default_state_dir(), log=log)
+            if out.get('already_open'):
+                log(tr('ssh_open_already') % out['hu_ip'])
+            else:
+                log(tr('ssh_saved') % out['state_file'])
+                log(tr('ssh_open_ok') % (out['hu_ip'], out['banner']))
+            return out
+        # ssh-close: restore the exact saved state when we have the record, else force the stock locked state
+        if args.state_file:
+            out = ssh.restore_ssh(host=args.host, gateway_ip=args.gateway, state_file=args.state_file, log=log)
+        else:
+            checked = ssh.ssh_state(host=args.host, gateway_ip=args.gateway, log=log)
+            out = ssh.force_close_ssh(host=args.host, gateway_ip=args.gateway, expected=checked, log=log)
+        log(tr('ssh_close_ok') % out['hu_ip'])
+        return out
+    except ssh.UnlockError as exc:
+        raise InstallError(str(exc))
+
+
 def perform(args, log):
     """The action named in args.cli, for the window and the command line alike."""
+    if args.cli in ('ssh-open', 'ssh-close', 'ssh-state'):
+        return run_ssh(args, log)
     if args.method == 'usb' and args.cli in ('install', 'uninstall'):
         if not args.drive:
             raise InstallError(tr('usb_need_target'))
@@ -1238,6 +1302,7 @@ def run_gui(args):
         ('slot', {v: k for k, v in slots.items()}[args.slot or 'auto']), ('port', args.port or tr('port_auto')),
         ('user', args.user))}
     srm, more = tk.BooleanVar(value=args.srm), tk.BooleanVar()
+    ssh_state_file = tk.StringVar(value=args.state_file or '')   # set after a successful Open SSH, so Close can restore
     messages, drives, working = queue.Queue(), {}, False
     log = messages.put                                # text for the log box, or a function for the window's own thread
 
@@ -1255,6 +1320,9 @@ def run_gui(args):
         buttons['install'].configure(text=tr('usb_write' if usb else 'install'))
         for action, button in buttons.items():
             button.configure(state='disabled' if working or (usb and action == 'logs') else 'normal')
+        for button in ssh_buttons.values():                 # SSH open/close: the network way only, and only with the module
+            button.grid_remove() if usb else button.grid()
+            button.configure(state='disabled' if working or ssh is None else 'normal')
 
     def find_drives():
         """Every 2 s: a stick plugged in now is chosen by itself, the chosen one stays."""
@@ -1309,8 +1377,11 @@ def run_gui(args):
         def work():
             done = False
             try:
-                perform(job, log)
+                result = perform(job, log)
                 done = True
+                if isinstance(result, dict) and result.get('state_file'):   # a successful Open SSH: remember it for Close
+                    path = result['state_file']
+                    log(lambda: ssh_state_file.set(path))
             except InstallError as exc:
                 log('%s: %s' % (tr('error'), exc))
             except Exception as exc:                  # unexpected: show it instead of dying silently
@@ -1327,6 +1398,16 @@ def run_gui(args):
         if done and job.method == 'ssh' and job.cli in ('install', 'uninstall') and \
                 messagebox.askyesno(APP_NAME, tr('ask_reboot')):
             start('reboot')
+
+    def ssh_click(action, confirm):
+        if confirm and not messagebox.askyesno(APP_NAME, tr(confirm)):
+            return
+        extra = {}
+        if action == 'ssh-open':
+            extra['state_dir'] = default_state_dir()
+        if action == 'ssh-close' and ssh_state_file.get():
+            extra['state_file'] = ssh_state_file.get()     # restore the exact unit we opened; else a forced close
+        start(action, **extra)
 
     def click(action):
         if action in ('uninstall', 'reboot') and not messagebox.askyesno(APP_NAME, tr('confirm_' + action)):
@@ -1368,6 +1449,14 @@ def run_gui(args):
     buttons['install'].grid(row=10, column=0, columnspan=3, sticky='ew', pady=(8, 4), ipady=6)
     for column, action in enumerate(('uninstall', 'logs', 'reboot')):
         buttons[action].grid(row=0, column=column, padx=(0, 8))
+    # SSH open / close over ENET (no SSH login needed); shown only for the network way
+    ssh_buttons = {}
+    for column, (key, action, confirm) in enumerate((('ssh_check', 'ssh-state', None),
+                                                     ('ssh_open', 'ssh-open', 'confirm_ssh_open'),
+                                                     ('ssh_close', 'ssh-close', 'confirm_ssh_close'))):
+        ssh_buttons[action] = ttk.Button(others, text=tr(key),
+                                         command=lambda action=action, confirm=confirm: ssh_click(action, confirm))
+        ssh_buttons[action].grid(row=1, column=column, padx=(0, 8), pady=(6, 0))
     progress = ttk.Progressbar(frame, mode='indeterminate')
     progress.grid(row=11, column=0, columnspan=3, sticky='ew', pady=4)
     output = scrolledtext.ScrolledText(frame, height=14, state='disabled', wrap='word', font=('Courier', 9))
@@ -1388,7 +1477,8 @@ def run_gui(args):
 
 def main():
     parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument('--cli', choices=['install', 'uninstall', 'logs', 'reboot'], help='run without a window')
+    parser.add_argument('--cli', choices=['install', 'uninstall', 'logs', 'reboot', 'ssh-state', 'ssh-open',
+                                           'ssh-close'], help='run without a window')
     parser.add_argument('--host', default=DEFAULT_HOST)
     parser.add_argument('--port', type=int, help='SSH port (default: the first of 22, 31 and 8000 that answers)')
     parser.add_argument('--user', default='root')
@@ -1406,6 +1496,11 @@ def main():
                         help='USB method: target drive root (E:) or folder to receive the generated update file')
     parser.add_argument('--format', action='store_true',
                         help='USB method: format the target drive as FAT32 first (erases it)')
+    parser.add_argument('--gateway', help='SSH open/close: the ENET gateway IP (default: found by broadcast)')
+    parser.add_argument('--state-dir', dest='state_dir',
+                        help='SSH open: folder for the saved original-state record (default: ~/.nbt-aacp/ssh-state)')
+    parser.add_argument('--state-file', dest='state_file',
+                        help='SSH close: restore the exact unit from this saved original-state record')
     # development only: key login and installing below a test directory (e.g. in a QNX build VM)
     parser.add_argument('--key', help=argparse.SUPPRESS)
     parser.add_argument('--root', default='', help=argparse.SUPPRESS)
@@ -1418,7 +1513,8 @@ def main():
     if args.cli == 'logs' or not args.method:
         args.method = 'ssh'
     try:
-        if args.method == 'ssh' and paramiko and not args.key and not (args.cli == 'reboot' and args.dry_run):
+        no_password = args.cli in ('ssh-state', 'ssh-open', 'ssh-close') or (args.cli == 'reboot' and args.dry_run)
+        if args.method == 'ssh' and paramiko and not args.key and not no_password:
             args.password = getpass.getpass('%s %s@%s: ' % (tr('password'), args.user, args.host))
         perform(args, print)
     except InstallError as exc:
