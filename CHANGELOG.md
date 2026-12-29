@@ -201,8 +201,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
   once a real SSH banner answers on port 22; **Close SSH** restores that saved state. Ported with credit from Kammelleon's
   myNBT-iD4-Apps (the method is mmsa-tech's nbt-tool), see `installer/NOTICE.md`: host (PC only, not yet tried on a car).
 - **The installer asks for less.** The USB stick comes first, is found when you plug it in, and is formatted only if it has to be,
-  after a question. For the network cable the IP address and the password are enough, the port is found by itself; the slot, the port
+  after a question. For the network cable the password is enough, the address and the port are found by themselves; they, the slot
   and the user are under **Advanced**. After an install over the cable it offers the restart: host (Windows, not in a car).
+- **The installer shows whether the car is connected and whether SSH is open,** by itself, and says in one line what was done and
+  what comes next; every step is under **Show log**. A small window with Windows' own controls, sharp and whole on a laptop at
+  150 % too: host (Windows, not in a car).
 - **"Reboot head unit" works with the USB way too,** over an ENET cable, without SSH or a password: host.
 - **TERMINAL_UI doesn't have to be coded, the instructions were wrong.** Only REMOTE_HMI counts, or SRM. Switching TERMINAL_UI on
   turned the iDrive screen black in several cars (jordan-trahanov, LaMD97 and others, put together by logisk, discussion 453): car.

@@ -230,14 +230,10 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`).
 2. **Connect the laptop** with the ENET cable and turn the ignition on. The car's battery should be well charged: if it's
    low, don't start.
-3. **Start the installer**, choose **Network cable (SSH)** and fill in:
+3. **Start the installer** and choose **Network cable (SSH)**. After a few seconds it shows whether the car is connected and whether
+   SSH is open. Enter the NBT's root **Password**.
 
-   | Field | What to enter |
-   |---|---|
-   | **NBT IP address** | `169.254.199.99` is already there. After a restart the NBT sometimes picks another `169.254.x.x` address |
-   | **Password** | The NBT's root password |
-
-   The port is found by itself. **Advanced** has the port, the user and the slot, if you ever need them.
+   The address and the port are found by themselves. **Advanced** has them, the user and the slot, if you ever need them.
 
 4. **Click Install / Update** and wait a few minutes, until it asks whether to restart the head unit now: **Yes**. If it stops with
    an error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).

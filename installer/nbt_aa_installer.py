@@ -272,8 +272,8 @@ GERMAN = _is_german()
 T = {
     'intro_usb': ('USB-Stick einstecken und "USB-Update schreiben" klicken. SSH ist dafuer nicht noetig.',
                   'Plug in a USB stick and click "Write USB update". This way needs no SSH.'),
-    'intro_ssh': ('Laptop per Ethernet (ENET) mit dem Auto verbinden, Zuendung an, root-Passwort eingeben.',
-                  'Connect the laptop to the car via Ethernet (ENET), ignition on, and enter the root password.'),
+    'intro_ssh': ('ENET-Kabel an den Laptop, Zuendung an, SSH oeffnen, wenn es geschlossen ist, und das root-Passwort eingeben.',
+                  'Plug the ENET cable into the laptop, ignition on, open SSH if it is closed, and enter the root password.'),
     'method_usb': ('USB-Stick', 'USB stick'),
     'method_ssh': ('Netzwerkkabel (SSH)', 'Network cable (SSH)'),
     'drive': ('USB-Stick oder Ordner', 'USB drive or folder'),
@@ -301,10 +301,20 @@ T = {
                          'original, locked unit is changed.'),
     'confirm_ssh_close': ('SSH am NBT wieder schliessen und den urspruenglichen Zustand wiederherstellen?',
                           'Close SSH on the NBT again and restore the original state?'),
-    'ssh_need_car': ('ENET-Kabel und Zuendung an pruefen: kein Gateway gefunden.',
-                     'Check the ENET cable and the ignition: no gateway found.'),
-    'ssh_state': ('Zustand: Debug %s, Port 22 %s. Einheit: %s.', 'State: debug %s, port 22 %s. Unit: %s.'),
-    'ssh_open_ok': ('SSH ist offen auf %s: %s', 'SSH is open on %s: %s'),
+    'car': ('Auto', 'Car'),
+    'checking': ('wird geprueft ...', 'checking ...'),
+    'car_found': ('verbunden', 'connected'),
+    'car_none': ('nicht gefunden. ENET-Kabel eingesteckt, Zuendung an?', 'not found. ENET cable plugged in, ignition on?'),
+    'car_log': ('Auto verbunden: Gateway %s, Head Unit %s, SSH %s (%s)', 'Car connected: gateway %s, head unit %s, SSH %s (%s)'),
+    'open': ('offen', 'open'),
+    'closed': ('geschlossen', 'closed'),
+    'unknown': ('nicht bekannt', 'not known'),
+    'need_ssh': ('SSH ist geschlossen. Zuerst auf "SSH freischalten" klicken.', 'SSH is closed. Click "Open SSH" first.'),
+    'need_password': ('Zuerst das root-Passwort der Head Unit eingeben.', 'Enter the head unit\'s root password first.'),
+    'details': ('Protokoll zeigen', 'Show log'),
+    'ssh_state': ('SSH ist %s auf %s (Debug %s, Port 22 %s). Einheit: %s.', 'SSH is %s on %s (debug %s, port 22 %s). Unit: %s.'),
+    'ssh_open_ok': ('SSH ist offen auf %s. Jetzt das root-Passwort eingeben und installieren.',
+                    'SSH is open on %s. Now enter the root password and install.'),
     'ssh_open_already': ('SSH antwortet bereits auf %s; nichts gesendet.', 'SSH already answers on %s; nothing sent.'),
     'ssh_close_ok': ('SSH ist geschlossen auf %s (Port 22 abgewiesen).', 'SSH is closed on %s (port 22 refused).'),
     'ssh_saved': ('Urspruenglicher Zustand gespeichert: %s', 'Original state saved: %s'),
@@ -1223,6 +1233,11 @@ def default_state_dir():
     return os.path.join(os.path.expanduser('~'), '.nbt-aacp', 'ssh-state')
 
 
+def ssh_answer(state):
+    """'open', 'closed' or 'unknown' from nbt_ssh_unlock's ssh_state: closed only when both of its signs say so."""
+    return 'open' if state['port'] == 'open' else 'closed' if (state['debug'], state['port']) == (0, 'refused') else 'unknown'
+
+
 def run_ssh(args, log):
     """Open, close or read the NBT's SSH state over ENET (nbt_ssh_unlock). No password, no SSH: raw diagnostics."""
     if ssh is None:
@@ -1230,7 +1245,8 @@ def run_ssh(args, log):
     try:
         if args.cli == 'ssh-state':
             state = ssh.ssh_state(host=args.host, gateway_ip=args.gateway, log=log)
-            log(tr('ssh_state') % (state['debug'], state['port'], ' / '.join(state['identity'][:2])))
+            log(tr('ssh_state') % (tr(ssh_answer(state)), state['hu_ip'], state['debug'], state['port'],
+                                   ' / '.join(state['identity'][:2])))
             return state
         if args.cli == 'ssh-open':
             out = ssh.unlock_ssh(host=args.host, gateway_ip=args.gateway,
@@ -1239,7 +1255,7 @@ def run_ssh(args, log):
                 log(tr('ssh_open_already') % out['hu_ip'])
             else:
                 log(tr('ssh_saved') % out['state_file'])
-                log(tr('ssh_open_ok') % (out['hu_ip'], out['banner']))
+                log(tr('ssh_open_ok') % out['hu_ip'])
             return out
         # ssh-close: restore the exact saved state when we have the record, else force the stock locked state
         if args.state_file:
@@ -1286,361 +1302,300 @@ def perform(args, log):
         nbt.close()
 
 
+def car_status(args, known=None):
+    """What the cable shows, changing nothing: {'gateway': IP or None, 'host': the head unit's IP, 'ssh': 'open', 'closed' or
+    'unknown', 'offer': 'ssh-open', 'ssh-close' or None, 'why': what was read, or why not}. known, the answer before, stands
+    while the same gateway answers: then only one UDP packet is sent."""
+    status = {'gateway': None, 'host': args.host, 'ssh': 'unknown', 'offer': None, 'why': ''}
+    if ssh is None:
+        return dict(status, why=tr('ssh_no_module'))
+    try:
+        gateway = status['gateway'] = args.gateway or ssh.discover_gateway(ssh.enet_source(args.host))
+        if not gateway:
+            return status
+        if known and known['ssh'] != 'unknown' and known['gateway'] == gateway:
+            return known
+        state = run_ssh(argparse.Namespace(**{**vars(args), 'cli': 'ssh-state', 'gateway': gateway}), lambda line: None)
+        status.update(host=state['hu_ip'], ssh=ssh_answer(state), why='debug %(debug)s, port 22 %(port)s' % state)
+        if status['ssh'] == 'closed' and find_port(state['hu_ip']) != 22:
+            status['ssh'] = 'open'                    # by another tool, on port 31 or 8000: not ours to close
+        elif state['debug'] == 1 or status['ssh'] == 'closed':
+            status['offer'] = 'ssh-close' if state['debug'] == 1 else 'ssh-open'
+    except (InstallError, ssh.UnlockError, OSError) as exc:
+        status['why'] = str(exc)
+    return status
+
+
 def run_gui(args):
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-    # White, flat, rounded-card look (inspired by the ID4 apps' manager UI).
-    P, C, LINE, FD = '#ffffff', '#fafaf9', '#e6e6e2', '#d6d6d0'
-    TX, MU, AC = '#1d1d1b', '#6e6e68', '#1c69d4'
-    ACBG, ACBD, BAD, BADBD = '#e7eef9', '#a9c7ec', '#b3261e', '#e7b4b0'
-    UIF, MONO = 'Segoe UI', 'Cascadia Mono'
-    W, H, M = 760, 904, 28
-    R = W - M
-
+    WHITE, TEXT, GREY, GREEN, RED = '#ffffff', '#1d1d1b', '#6b6b66', '#1e7b34', '#b3261e'
+    if os.name == 'nt':
+        try:                        # else Windows stretches the window at 125 or 150 %: blurred, and too tall for a laptop
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except (AttributeError, OSError):
+            pass
     window = tk.Tk()
     window.title('NBT CarPlay / Android Auto Installer')
-    window.configure(bg=P)
     window.resizable(False, False)
-    window.geometry('%dx%d' % (W, H))
-    canvas = tk.Canvas(window, width=W, height=H, bg=P, highlightthickness=0)
-    canvas.pack(fill='both', expand=True)
-
-    style = ttk.Style(window)
-    try:
+    style = ttk.Style(window)                         # the system's own look
+    if style.theme_use() == 'default':                # Linux has none
         style.theme_use('clam')
-    except tk.TclError:
-        pass
-    style.configure('.', background=C, foreground=TX, font=(UIF, 10))
-    style.configure('F.TLabel', background=C, foreground=MU, font=(UIF, 9))
-    style.configure('F.TCheckbutton', background=C, foreground=TX, font=(UIF, 10))
-    style.map('F.TCheckbutton', background=[('active', C)])
-    style.configure('F.TEntry', fieldbackground=P, bordercolor=FD, lightcolor=FD, darkcolor=FD,
-                    insertcolor=TX, relief='flat', padding=3)
-    style.configure('F.TCombobox', fieldbackground=P, background=P, bordercolor=FD, arrowcolor=MU,
-                    lightcolor=FD, darkcolor=FD, relief='flat', padding=3)
-    style.map('F.TCombobox', fieldbackground=[('readonly', P)], background=[('readonly', P)])
-    style.configure('F.Horizontal.TProgressbar', background=AC, troughcolor=C, bordercolor=LINE,
-                    lightcolor=AC, darkcolor=AC)
+    style.configure('.', background=WHITE, font=('Segoe UI', 10))
+    style.configure('Main.TButton', padding='6p 5p', font=('Segoe UI', 11, 'bold'))
+    body = ttk.Frame(window, padding='16p 12p')
+    body.pack()
+    body.columnconfigure(0, minsize='96p')
+    body.columnconfigure(1, weight=1)
+    ttk.Frame(body, width='400p').grid(row=99, columnspan=3)      # the width stays, whatever the texts say
 
     slots = {tr('slot_auto'): 'auto', 'A': 'a', 'B': 'b'}
     fields = {key: tk.StringVar(value=value) for key, value in (
         ('method', args.method), ('drive', args.drive or ''), ('host', args.host), ('password', ''),
         ('slot', {v: k for k, v in slots.items()}[args.slot or 'auto']), ('port', args.port or tr('port_auto')),
         ('user', args.user))}
-    srm, more = tk.BooleanVar(value=args.srm), tk.BooleanVar()
-    ssh_state_file = tk.StringVar(value=args.state_file or '')   # set after a successful Open SSH, so Close can restore
-    messages, drives, working = queue.Queue(), {}, False
-    log = messages.put                                # text for the log box, or a function for the window's own thread
+    srm, more, details = tk.BooleanVar(value=args.srm), tk.BooleanVar(), tk.BooleanVar()
+    drives, car, car_logged, state_file, working, check_number, quiet_until = {}, None, None, args.state_file, False, 0, 0
+    messages = queue.Queue()                          # from the threads: a line for the log, or a function to call
+    cable = threading.Lock()                          # one at a time talks to the car
+    rows, buttons = [], {}
 
-    HINTS = {
-        'drive': ('USB drive or folder', 'The USB stick to write the update to, or a folder to save the update file in.'),
-        'host': ('NBT IP address', 'The head unit\u2019s address on the ENET cable. Usually found on its own.'),
-        'password': ('Password', 'The head unit\u2019s root password for the SSH login.'),
-        'slot': ('Slot', 'Which of the unit\u2019s two system slots to use. Auto picks the one not running.'),
-        'port': ('Port', 'SSH port. Auto tries 22, then 31, then 8000.'),
-        'user': ('User', 'SSH login name. Normally root.'),
-        'srm': ('SRM install', 'Installs with SRM, so the car needs no REMOTE_HMI coding.'),
-        'more': ('Advanced', 'Also shows the slot, and for the network way the port and user.'),
-        'uninstall': ('Uninstall', 'Removes the plug-in from the head unit at the next restart.'),
-        'logs': ('Diagnostic logs', 'Pulls the plug-in\u2019s logs over SSH into a zip, personal data stripped.'),
-        'reboot': ('Reboot', 'Restarts the head unit over the ENET cable so a new install takes effect.'),
-        'ssh-state': ('Check SSH', 'Reads whether SSH is open on the head unit, over the ENET cable.'),
-        'ssh-open': ('Open SSH', 'Opens SSH over the ENET cable and saves the unit\u2019s original state first, '
-                     'so Close can put it back.'),
-        'ssh-close': ('Close SSH', 'Closes SSH again and restores the original state saved when it was opened.'),
-    }
+    def usb():
+        return fields['method'].get() == 'usb'
 
-    def poly(cv, x1, y1, x2, y2, r, fill, outline, width=1, tags=''):
-        cv.create_polygon(x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2,
-                          x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
-                          smooth=True, fill=fill, outline=outline, width=width, tags=tags)
+    def row(when, *cells):
+        """The next row, there while when() is true; its last cell takes the columns that are left of 3."""
+        for column, cell in enumerate(cells):
+            cell.grid(row=len(rows), column=column, columnspan=4 - len(cells) if cell is cells[-1] else 1, sticky='ew',
+                      pady='3p', padx=('8p' if column else 0, 0))
+        rows.append((when, cells))
 
-    def card(x1, y1, x2, y2):
-        poly(canvas, x1, y1, x2, y2, 12, C, LINE, tags='deco')
-
-    # Small Apple-style info "i" with a dark hover tooltip (one shared pop-up).
-    tip = tk.Toplevel(window)
-    tip.withdraw()
-    tip.overrideredirect(True)
-    tip_f = tk.Frame(tip, bg=TX, padx=12, pady=9)
-    tip_f.pack()
-    tip_title = tk.Label(tip_f, bg=TX, fg='#ffffff', font=(UIF, 10, 'bold'), justify='left', anchor='w')
-    tip_title.pack(fill='x')
-    tip_body = tk.Label(tip_f, bg=TX, fg='#e6e6e2', font=(UIF, 9), justify='left', anchor='w', wraplength=250)
-    tip_body.pack(fill='x')
-
-    def hint(cx, cy, key):
-        tag = 'h%d_%d' % (cx, cy)
-        canvas.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, outline='#cbcbc6', width=1, tags=('deco', tag))
-        canvas.create_text(cx, cy + 1, text='i', fill='#9a9a94', font=('Georgia', 8, 'italic'), tags=('deco', tag))
-        title, body = HINTS[key]
-
-        def enter(_):
-            tip_title.configure(text=title)
-            tip_body.configure(text=body)
-            tip.update_idletasks()
-            tip.geometry('+%d+%d' % (window.winfo_rootx() + cx - 18, window.winfo_rooty() + cy + 14))
-            tip.deiconify()
-            tip.lift()
-        canvas.tag_bind(tag, '<Enter>', enter)
-        canvas.tag_bind(tag, '<Leave>', lambda _: tip.withdraw())
-
-    def mkbtn(text, command, fg=TX, bg=P, outline=FD, bold=False):
-        b = tk.Canvas(canvas, bg=P, highlightthickness=0, bd=0)
-        b._text, b._state, b._command = text, 'normal', command
-        b._fg, b._bg, b._outline, b._bold = fg, bg, outline, bold
-
-        def draw(_=None):
-            b.delete('all')
-            w, h = b.winfo_width(), b.winfo_height()
-            poly(b, 1, 1, w - 1, h - 1, 9, b._bg, b._outline)
-            b.create_text(w // 2, h // 2, text=b._text, fill=MU if b._state == 'disabled' else b._fg,
-                          font=(UIF, 10, 'bold' if b._bold else 'normal'))
-        b._draw = draw
-        b.bind('<Configure>', draw)
-        b.bind('<Button-1>', lambda e: b.invoke())
-        b.invoke = lambda: b._command() if b._state == 'normal' else None
-        return b
-
-    def pick(method):
-        fields['method'].set(method)
-        layout()
-
-    def browse():
-        folder = filedialog.askdirectory()
-        if folder:
-            fields['drive'].set(folder)
-
-    seg = {'usb': mkbtn(tr('method_usb'), lambda: pick('usb')),
-           'ssh': mkbtn(tr('method_ssh'), lambda: pick('ssh'))}
-    rows = {}
-    for key in ('drive', 'host', 'password', 'slot', 'port', 'user'):
-        label = ttk.Label(canvas, text=tr(key), style='F.TLabel')
+    def field(key, when, *button):
         if key in ('drive', 'slot'):
-            inp = ttk.Combobox(canvas, textvariable=fields[key], values=list(slots) if key == 'slot' else [],
-                               state='readonly', style='F.TCombobox', font=(UIF, 10))
+            cell = ttk.Combobox(body, textvariable=fields[key], values=list(slots) if key == 'slot' else [], state='readonly')
         else:
-            inp = ttk.Entry(canvas, textvariable=fields[key], show='*' if key == 'password' else '',
-                            style='F.TEntry', font=(UIF, 10))
-        rows[key] = [label, inp]
-        if key == 'drive':
-            rows[key].append(mkbtn(tr('browse'), browse))
-    srm_c = ttk.Checkbutton(canvas, text=tr('srm'), variable=srm, style='F.TCheckbutton')
-    more_c = ttk.Checkbutton(canvas, text=tr('more'), variable=more, command=lambda: layout(), style='F.TCheckbutton')
-    primary = mkbtn(tr('install'), lambda: click('install'), fg=P, bg=TX, outline=TX, bold=True)
-    buttons = {'install': primary,
-               'uninstall': mkbtn(tr('uninstall'), lambda: click('uninstall')),
-               'logs': mkbtn(tr('logs'), lambda: click('logs')),
-               'reboot': mkbtn(tr('reboot'), lambda: click('reboot'))}
-    ssh_buttons = {}
-    for key, action, confirm, cols in (('ssh_check', 'ssh-state', None, (P, TX, FD)),
-                                       ('ssh_open', 'ssh-open', 'confirm_ssh_open', (ACBG, AC, ACBD)),
-                                       ('ssh_close', 'ssh-close', 'confirm_ssh_close', (P, BAD, BADBD))):
-        bg, fg, ob = cols
-        ssh_buttons[action] = mkbtn(tr(key), lambda a=action, c=confirm: ssh_click(a, c), fg=fg, bg=bg, outline=ob)
-    progress = ttk.Progressbar(canvas, mode='indeterminate', style='F.Horizontal.TProgressbar')
-    output = scrolledtext.ScrolledText(canvas, state='disabled', wrap='word', font=(MONO, 9),
-                                       bg=C, fg=MU, bd=0, relief='flat', highlightthickness=0, padx=8, pady=6)
+            cell = ttk.Entry(body, textvariable=fields[key], show='*' if key == 'password' else '')
+        row(when, ttk.Label(body, text=tr(key)), cell, *button)
+        return cell
 
-    def layout():
-        """Draw the window and show only the fields the chosen way needs."""
-        usb = fields['method'].get() == 'usb'
-        canvas.delete('deco')
-        for widgets in rows.values():
-            for widget in widgets:
-                widget.place_forget()
+    def side_by_side(*names):
+        frame = ttk.Frame(body)
+        for name in names:
+            buttons[name] = ttk.Button(frame, text=tr(name.replace('-', '_')), command=lambda name=name: click(name))
+            buttons[name].pack(side='left', expand=True, fill='x', padx=(0 if name == names[0] else '6p', 0))
+        return frame
 
-        canvas.create_text(M, 36, anchor='w', fill=TX, font=(UIF, 19, 'bold'), tags='deco',
-                           text='NBT CarPlay / Android Auto Installer')
-        canvas.create_text(M, 64, anchor='w', fill=MU, font=(UIF, 10), tags='deco',
-                           text='Install CarPlay and Android Auto on the NBT head unit. Pick how to connect, then install.')
-        poly(canvas, R - 150, 24, R, 50, 13, P, LINE, tags='deco')
-        canvas.create_oval(R - 138, 33, R - 130, 41, fill='#b9b9b3', outline='', tags='deco')
-        canvas.create_text(R - 124, 37, anchor='w', fill=MU, font=(UIF, 9), tags='deco', text='Not connected')
+    def show():
+        """Only the rows of use now, and nothing to click while something runs."""
+        for when, cells in rows:
+            for cell in cells:
+                cell.grid() if when() else cell.grid_remove()
+        for name, button in buttons.items():
+            off = working or name == 'logs' and usb() or name == 'ssh-open' and not (car and car['offer'])
+            button.state(['disabled' if off else '!disabled'])
+        buttons['install'].configure(text=tr('usb_write' if usb() else 'install'))
+        buttons['ssh-open'].configure(text=tr('ssh_close' if car and car['offer'] == 'ssh-close' else 'ssh_open'))
 
-        seg['usb'].place(x=M, y=92, width=130, height=36)
-        seg['ssh'].place(x=M + 138, y=92, width=180, height=36)
-        for key, b in seg.items():
-            on = key == fields['method'].get()
-            b._bg, b._fg, b._outline = (TX, P, TX) if on else (P, TX, FD)
-            b._draw()
+    def say(text, colour=GREY):
+        result.configure(text=text, foreground=colour)
 
-        # Install card
-        canvas.create_text(M, 156, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Install')
-        top = 168
-        keys = ['drive'] if usb else ['host', 'password']
-        if more.get():
-            keys += ['slot'] if usb else ['slot', 'port', 'user']
-        card_h = 20 + len(keys) * 36 + 26 + 26 + 8
-        bottom = top + card_h
-        card(M, top, R, bottom)
-        ry = top + 16
-        fx = M + 180
-        for key in keys:
-            right = R - 18
-            if key == 'drive':
-                rows['drive'][2].place(x=right - 74, y=ry + 3, width=74, height=24)
-                right -= 82
-            rows[key][0].place(x=M + 18, y=ry + 7)
-            poly(canvas, fx, ry, right, ry + 28, 8, P, FD, tags='deco')
-            rows[key][1].place(x=fx + 6, y=ry + 4, width=right - fx - 12)
-            hint(fx - 14, ry + 14, key)
-            ry += 36
-        srm_c.place(x=M + 18, y=ry)
-        hint(R - 20, ry + 8, 'srm')
-        ry += 26
-        more_c.place(x=M + 18, y=ry)
-        hint(R - 20, ry + 8, 'more')
+    def write(text, *tag):
+        output.configure(state='normal')
+        output.insert('end', text + '\n', *tag)
+        output.see('end')
+        output.configure(state='disabled')
 
-        primary.place(x=M, y=bottom + 16, width=R - M, height=42)
-        primary._text = tr('usb_write' if usb else 'install')
-        primary._draw()
-        if working:
-            progress.place(x=M, y=bottom + 62, width=R - M, height=6)
-        else:
-            progress.place_forget()
-        y = bottom + 16 + 42 + 24
+    def pump():
+        window.after(50, pump)
+        while not messages.empty():
+            item = messages.get()
+            item() if callable(item) else write(item)
 
-        # Head unit card
-        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Head unit')
-        y += 12
-        card(M, y, R, y + 70)
-        bw = (R - M - 36 - 16) // 3
-        for i, action in enumerate(('uninstall', 'logs', 'reboot')):
-            x = M + 18 + i * (bw + 8)
-            buttons[action].place(x=x, y=y + 18, width=bw, height=36)
-            hint(x + bw - 15, y + 18 + 18, action)
-        y += 70 + 24
+    def background(task, then):
+        """then(task()), with task beside the window: the window never waits for the car or a stick."""
+        def run():
+            value = task()
+            messages.put(lambda: then(value))
+        threading.Thread(target=run, daemon=True).start()
 
-        # SSH-over-ENET card (independent of the install way; both methods)
-        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='SSH access over ENET')
-        y += 12
-        card(M, y, R, y + 88)
-        canvas.create_text(M + 18, y + 26, anchor='w', fill=MU, font=(UIF, 9), tags='deco',
-                           text='Open or close the head unit\u2019s SSH over the ENET cable. No password \u2014 raw diagnostics.')
-        bw2 = (R - M - 36 - 16) // 3
-        for i, action in enumerate(('ssh-state', 'ssh-open', 'ssh-close')):
-            x = M + 18 + i * (bw2 + 8)
-            ssh_buttons[action].place(x=x, y=y + 46, width=bw2, height=36)
-            ssh_buttons[action]._draw()
-            hint(x + bw2 - 15, y + 46 + 18, action)
-        y += 88 + 24
+    def chosen():
+        say(tr('intro_' + fields['method'].get()))
+        check_car(fresh=True)
 
-        # Log card (fills the rest)
-        canvas.create_text(M, y, anchor='w', fill=TX, font=(UIF, 11, 'bold'), tags='deco', text='Log')
-        y += 12
-        card(M, y, R, H - 24)
-        output.place(x=M + 8, y=y + 8, width=R - M - 16, height=H - 24 - y - 16)
-
-        # states
-        for action, button in buttons.items():
-            button._state = 'disabled' if working or (usb and action == 'logs') else 'normal'
-            button._draw()
-        for button in ssh_buttons.values():
-            button._state = 'disabled' if working or ssh is None else 'normal'
-            button._draw()
-
-    def find_drives():
-        """Every 2 s: a stick plugged in now is chosen by itself, the chosen one stays."""
-        nonlocal drives
-        if not working:
-            found = {'%s  %s  (%.0f GB, %s)' % (d['root'], d['label'], d['total'] / 1e9, d['fs']): d for d in usb_drives()}
+    def look():
+        """Every 2 s: is the car still there; a stick plugged in now is chosen by itself, the chosen one stays."""
+        def update(sticks):
+            nonlocal drives
+            found = {'%s  %s  (%.0f GB, %s)' % (d['root'], d['label'], d['total'] / 1e9, d['fs']): d for d in sticks}
             chosen = fields['drive'].get()
             if found != drives:
-                rows['drive'][1].configure(values=list(found))
+                drive_box.configure(values=list(found))
                 if chosen in drives or not chosen:
                     root = drives.get(chosen, {}).get('root')
                     fields['drive'].set(next((k for k, d in found.items() if d['root'] == root), next(iter(found), '')))
                 drives = found
-        window.after(2000, find_drives)
+            window.after(2000, look)
+        check_car()
+        background(lambda: list(drives.values()) if working else usb_drives(), update)
 
-    def pump():
-        while not messages.empty():
-            item = messages.get()
-            if callable(item):
-                item()
-                continue
-            output.configure(state='normal')
-            output.insert('end', item + '\n')
-            output.see('end')
-            output.configure(state='disabled')
-        window.after(100, pump)
+    def check_car(fresh=False):
+        """Is the car there, is SSH open. fresh: the head unit is read again; else, once known, only the gateway is asked."""
+        nonlocal check_number
+        if fresh:
+            show_car(None)
+        if usb() or working or time.monotonic() < quiet_until or cable.locked() and not fresh:
+            return
+        check_number += 1
+        number, job, known = check_number, job_args('ssh-state'), car
+
+        def read():
+            with cable:
+                return car_status(job, known)
+        background(read, lambda status: show_car(status) if number == check_number else None)
+
+    def show_car(status):
+        """status: from car_status, None while it is being read."""
+        nonlocal car, car_logged
+        if status and status == car:
+            return
+        car = status
+        there = car and car['gateway']
+        if car and car != car_logged:
+            write('%s  %s' % (time.strftime('%H:%M:%S'), tr('car_log') % (there, car['host'], tr(car['ssh']), car['why'])
+                              if there else tr('car') + ' ' + (car['why'] or tr('car_none'))))
+            car_logged = car
+        if there and fields['host'].get() == args.host:   # not one typed in: the NBT sometimes takes another after a restart
+            args.host = car['host']
+            fields['host'].set(args.host)
+        if not car:
+            texts = (tr('checking'), GREY), (tr('checking'), GREY)
+        elif not there:
+            texts = (car['why'] or tr('car_none'), RED), (tr('unknown'), GREY)
+        else:
+            why = ' (%s)' % car['why'] if car['ssh'] == 'unknown' else ''
+            texts = (tr('car_found'), GREEN), (tr(car['ssh']) + why, {'open': GREEN, 'closed': RED}.get(car['ssh'], GREY))
+        for label, (text, colour) in zip((car_text, ssh_text), texts):
+            label.configure(text='\u25cf ' + text[0].upper() + text[1:], foreground=colour)
+        show()
+
+    def job_args(action, **extra):
+        values = {key: var.get().strip() if key != 'password' else var.get() for key, var in fields.items()}
+        values.update(cli=action, srm=srm.get(), slot=slots[values['slot']], format=False, state_file=state_file,
+                      port=int(values['port']) if values['port'].isdecimal() else None)
+        return argparse.Namespace(**{**vars(args), **values, **extra})
+
+    def click(action):
+        closed, extra = not usb() and car and car['ssh'] == 'closed', {}
+        if action == 'ssh-check':
+            return check_car(fresh=True)
+        if action == 'ssh-open':
+            action = car['offer']
+        elif not usb() and action != 'reboot':
+            if closed:
+                return say(tr('need_ssh'), RED)
+            if not (fields['password'].get() or args.key):
+                password.focus_set()
+                return say(tr('need_password'), RED)
+        question = 'confirm_' + action.replace('-', '_')
+        if question in T and not messagebox.askyesno(APP_NAME, tr(question)):
+            return
+        if action == 'logs':
+            extra['output'] = filedialog.asksaveasfilename(
+                defaultextension='.zip', initialfile='nbt-aa-logs-%s.zip' % time.strftime('%Y%m%d-%H%M%S'))
+            if not extra['output']:
+                return
+        if action == 'reboot' and closed:
+            extra['password'] = None                  # over the ENET cable, which needs no SSH
+        start(action, **extra)
 
     def start(action, **extra):
         nonlocal working
-        values = {key: var.get().strip() if key != 'password' else var.get() for key, var in fields.items()}
-        drive = drives.get(fields['drive'].get())
-        values.update(cli=action, srm=srm.get(), slot=slots[values['slot']], format=False,
-                      port=int(values['port']) if values['port'].isdecimal() else None)
+        job = job_args(action, **extra)
+        drive = drives.get(job.drive)
         if drive:
-            values['drive'] = drive['root']
-            if values['method'] == 'usb' and action in ('install', 'uninstall') and drive['fs'] != FAT32:
-                if not messagebox.askyesno(APP_NAME, tr('confirm_format') % fields['drive'].get(), icon='warning',
-                                           default='no'):
+            job.drive = drive['root']
+            if usb() and action in ('install', 'uninstall') and drive['fs'] != FAT32:
+                job.format = messagebox.askyesno(APP_NAME, tr('confirm_format') % fields['drive'].get(), icon='warning',
+                                                 default='no')
+                if not job.format:
                     return
-                values['format'] = True
-        job = argparse.Namespace(**{**vars(args), **values, **extra})
+        title = buttons.get(action, buttons['ssh-open']).cget('text')
+        write('\n%s  %s' % (time.strftime('%H:%M:%S'), title), 'head')
+        say('%s: %s' % (title, tr('busy')), TEXT)
         working = True
-        layout()
-        progress.start()
-        log('--- %s %s' % (time.strftime('%H:%M:%S'), tr('busy')))
+        show()
+        bar.start()
 
         def work():
-            done = False
+            lines = ['']
+
+            def line(text):
+                lines.append(text)
+                messages.put(text)
             try:
-                result = perform(job, log)
-                done = True
-                if isinstance(result, dict) and result.get('state_file'):   # a successful Open SSH: remember it for Close
-                    path = result['state_file']
-                    log(lambda: ssh_state_file.set(path))
+                with cable:
+                    return True, perform(job, line), lines    # the last line says what was done and what comes next
             except InstallError as exc:
-                log('%s: %s' % (tr('error'), exc))
+                return False, None, [str(exc)]
             except Exception as exc:                  # unexpected: show it instead of dying silently
-                log('%s: %s: %s' % (tr('error'), type(exc).__name__, exc))
-            log(lambda: finished(job, done))
+                return False, None, ['%s: %s' % (type(exc).__name__, exc)]
+        background(work, lambda outcome: finished(job, *outcome))
 
-        threading.Thread(target=work, daemon=True).start()
-
-    def finished(job, done):
-        nonlocal working
+    def finished(job, done, value, lines):
+        nonlocal working, quiet_until, state_file
         working = False
-        progress.stop()
-        layout()
+        bar.stop()
+        if done:
+            say(lines[-1], GREEN)
+        else:
+            say('%s: %s' % (tr('error'), lines[-1]), RED)
+            write('%s: %s' % (tr('error'), lines[-1]), 'bad')
+        if done and job.cli in ('ssh-open', 'ssh-close'):
+            state_file = value.get('state_file')      # Close restores the unit this window opened; else a forced close
+        if done and job.cli == 'reboot':
+            quiet_until = time.monotonic() + 30       # it answers for a moment longer, then not until it is up
+        check_car(fresh=True)
         if done and job.method == 'ssh' and job.cli in ('install', 'uninstall') and \
                 messagebox.askyesno(APP_NAME, tr('ask_reboot')):
             start('reboot')
 
-    def ssh_click(action, confirm):
-        if confirm and not messagebox.askyesno(APP_NAME, tr(confirm)):
-            return
-        extra = {}
-        if action == 'ssh-open':
-            extra['state_dir'] = default_state_dir()
-        if action == 'ssh-close' and ssh_state_file.get():
-            extra['state_file'] = ssh_state_file.get()     # restore the exact unit we opened; else a forced close
-        start(action, **extra)
+    ways = ttk.Frame(body)
+    for way in ('usb', 'ssh'):
+        ttk.Radiobutton(ways, text=tr('method_' + way), variable=fields['method'], value=way,
+                        command=chosen).pack(side='left', padx=(0, '16p'))
+    row(lambda: True, ways)
+    drive_box = field('drive', usb, ttk.Button(body, text=tr('browse'), command=lambda: fields['drive'].set(
+        filedialog.askdirectory() or fields['drive'].get())))
+    car_text, ssh_text = ttk.Label(body, wraplength='290p'), ttk.Label(body, wraplength='140p')
+    row(lambda: not usb(), ttk.Label(body, text=tr('car')), car_text)
+    row(lambda: not usb(), ttk.Label(body, text='SSH'), ssh_text, side_by_side('ssh-check', 'ssh-open'))
+    password = field('password', lambda: not usb())
+    row(lambda: True, ttk.Checkbutton(body, text=tr('srm'), variable=srm))
+    row(lambda: True, ttk.Checkbutton(body, text=tr('more'), variable=more, command=show))
+    field('slot', more.get)
+    for key in ('host', 'port', 'user'):
+        field(key, lambda: more.get() and not usb())
+    buttons['install'] = ttk.Button(body, style='Main.TButton', default='active', command=lambda: click('install'))
+    row(lambda: True, buttons['install'])
+    row(lambda: True, side_by_side('uninstall', 'logs', 'reboot'))
+    result, bar = ttk.Label(body, wraplength='400p'), ttk.Progressbar(body, mode='indeterminate')
+    row(lambda: True, result)
+    row(lambda: True, ttk.Checkbutton(body, text=tr('details'), variable=details, command=show), bar)
+    rows.append((lambda: working, [bar]))
+    output = scrolledtext.ScrolledText(body, state='disabled', wrap='word', font=('Consolas', 9), height=14, width=1,
+                                       relief='flat', bg='#f6f6f4', fg=GREY)
+    output.tag_configure('head', foreground=TEXT, font=('Consolas', 9, 'bold'))
+    output.tag_configure('bad', foreground=RED)
+    row(details.get, output)
 
-    def click(action):
-        if action in ('uninstall', 'reboot') and not messagebox.askyesno(APP_NAME, tr('confirm_' + action)):
-            return
-        if action != 'logs':
-            start(action)
-            return
-        target = filedialog.asksaveasfilename(defaultextension='.zip',
-                                              initialfile='nbt-aa-logs-%s.zip' % time.strftime('%Y%m%d-%H%M%S'))
-        if target:
-            start('logs', output=target)
-
+    chosen()
     try:
-        manifest = json.loads((payload_dir() / 'manifest.json').read_text(encoding='utf-8'))
-        log('Package: %s (%d files)' % (manifest.get('version', '?'), len(manifest['files'])))
+        window.title('%s  %s' % (window.title(), json.loads(
+            (payload_dir() / 'manifest.json').read_text(encoding='utf-8')).get('version', '?')))
     except Exception as exc:
-        log('%s: payload: %s' % (tr('error'), exc))
-    if paramiko is None:
-        log(tr('no_paramiko'))
-    layout()
-    find_drives()
+        say('%s: %s' % (tr('error'), exc), RED)
+    look()
     pump()
     window.mainloop()
 

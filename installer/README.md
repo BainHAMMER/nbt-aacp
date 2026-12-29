@@ -41,13 +41,14 @@ Unlocking SSH changes the head unit's configuration. Like everything here, you d
    - Windows: the `.exe` from [Releases](https://github.com/valinet/nbt-aacp/releases/latest)
    - macOS, Linux: the `-python.zip` from there, [run with Python](#without-the-app-windows-macos-linux)
 2. Choose **USB stick** or **Network cable (SSH)**. **Advanced** shows the slot (the one not in use by default, or A/B) and, for
-   SSH, the port and the user.
+   SSH, the address, the port and the user. The line under the buttons says what was done and what comes next; **Show log** has every step.
    - USB: plug the stick in, it's found by itself (or browse to a folder), and click **Write USB update** (writes `UPD12345.BIN`).
      A stick that isn't FAT32 is formatted, after a question that names it. Then plug the stick into the car and
      start **Settings > Software update** in iDrive. The error it reports is expected: the file isn't signed by BMW, and iDrive only
      checks that after unpacking it. **Uninstall** in USB mode writes an uninstall-only `UPD12345.BIN` to the same target.
-   - SSH: connect the laptop to the car with the ENET cable, ignition on, enter the password and click **Install / Update**. The NBT
-     usually answers at `169.254.199.99`; the port (22, 31 or 8000) is tried by itself.
+   - SSH: connect the laptop to the car with the ENET cable, ignition on. **Car** and **SSH** show by themselves whether the car is
+     there and whether SSH is open (**Check SSH** reads it again). Click **Open SSH** if it's closed, enter the password and click
+     **Install / Update**. The head unit's address and the port (22, 31 or 8000) are found by themselves.
    - In iDrive, **Settings > System > Uninstall** asks for confirmation and queues the same uninstall request before
      rebooting the head unit (removed on the next start).
    Tick **Install with SRM** when the head unit does not have `REMOTE_HMI` coded; the installer then
