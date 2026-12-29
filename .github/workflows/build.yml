@@ -111,10 +111,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version || format('{0}-{1}', github.run_number, steps.short.outputs.sha) }}
         run: |
-          # as "Without the app" in installer/README.md: script, requirements, README, payload/ (made by build_all.py)
+          # as "Without the app" in installer/README.md: scripts, requirements, README, notice, payload/ (made by build_all.py)
           name="NBT-AndroidAuto-Installer-$VERSION-python"
           mkdir -p "release/$name"
-          cp installer/nbt_aa_installer.py installer/requirements.txt installer/README.md "release/$name/"
+          cp installer/nbt_aa_installer.py installer/nbt_ssh_unlock.py installer/requirements.txt installer/README.md installer/NOTICE.md "release/$name/"
           cp -r installer/payload "release/$name/payload"
           (cd release && python -m zipfile -c "$name.zip" "$name" && rm -rf "$name")
 

@@ -627,12 +627,15 @@ def drive_root(target):
 
 
 def usb_drive(root):
-    """{root, label, fs, total} of a removable Windows drive with a readable file system, else None."""
+    """{root, label, fs, total} of a removable Windows drive, fs 'RAW' without a file system Windows knows; else None."""
     k32 = ctypes.windll.kernel32
     label, fs, total = ctypes.create_unicode_buffer(261), ctypes.create_unicode_buffer(261), ctypes.c_ulonglong()
-    if k32.GetDriveTypeW(root) != DRIVE_REMOVABLE or \
-       not k32.GetVolumeInformationW(root, label, 261, None, None, None, fs, 261):
+    if k32.GetDriveTypeW(root) != DRIVE_REMOVABLE:
         return None
+    if not k32.GetVolumeInformationW(root, label, 261, None, None, None, fs, 261):
+        if ctypes.GetLastError() != 1005:             # ERROR_UNRECOGNIZED_VOLUME; else a card reader without a card
+            return None
+        fs.value = 'RAW'
     k32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), None)
     return {'root': root, 'label': label.value, 'fs': fs.value.upper(), 'total': total.value}
 
@@ -1243,7 +1246,7 @@ def run_ssh(args, log):
     if ssh is None:
         raise InstallError(tr('ssh_no_module'))
     try:
-        if args.cli == 'ssh-state':
+        if args.cli == 'ssh-state' or args.dry_run:
             state = ssh.ssh_state(host=args.host, gateway_ip=args.gateway, log=log)
             log(tr('ssh_state') % (tr(ssh_answer(state)), state['hu_ip'], state['debug'], state['port'],
                                    ' / '.join(state['identity'][:2])))
@@ -1266,7 +1269,9 @@ def run_ssh(args, log):
         log(tr('ssh_close_ok') % out['hu_ip'])
         return out
     except ssh.UnlockError as exc:
-        raise InstallError(str(exc))
+        error = InstallError(str(exc))
+        error.recovery = getattr(exc, 'recovery', None)   # opened only half way: with the saved state it can still be closed
+        raise error
 
 
 def perform(args, log):
@@ -1512,12 +1517,11 @@ def run_gui(args):
     def start(action, **extra):
         nonlocal working
         job = job_args(action, **extra)
-        drive = drives.get(job.drive)
-        if drive:
-            job.drive = drive['root']
-            if usb() and action in ('install', 'uninstall') and drive['fs'] != FAT32:
-                job.format = messagebox.askyesno(APP_NAME, tr('confirm_format') % fields['drive'].get(), icon='warning',
-                                                 default='no')
+        stick = next((k for k, d in drives.items() if job.drive == k or drive_root(job.drive) == d['root']), None)
+        if stick:                                     # from the list, or the same one with Browse
+            job.drive = drives[stick]['root']
+            if usb() and action in ('install', 'uninstall') and drives[stick]['fs'] != FAT32:
+                job.format = messagebox.askyesno(APP_NAME, tr('confirm_format') % stick, icon='warning', default='no')
                 if not job.format:
                     return
         title = buttons.get(action, buttons['ssh-open']).cget('text')
@@ -1537,7 +1541,7 @@ def run_gui(args):
                 with cable:
                     return True, perform(job, line), lines    # the last line says what was done and what comes next
             except InstallError as exc:
-                return False, None, [str(exc)]
+                return False, getattr(exc, 'recovery', None), [str(exc)]
             except Exception as exc:                  # unexpected: show it instead of dying silently
                 return False, None, ['%s: %s' % (type(exc).__name__, exc)]
         background(work, lambda outcome: finished(job, *outcome))
@@ -1551,7 +1555,7 @@ def run_gui(args):
         else:
             say('%s: %s' % (tr('error'), lines[-1]), RED)
             write('%s: %s' % (tr('error'), lines[-1]), 'bad')
-        if done and job.cli in ('ssh-open', 'ssh-close'):
+        if value and job.cli in ('ssh-open', 'ssh-close'):
             state_file = value.get('state_file')      # Close restores the unit this window opened; else a forced close
         if done and job.cli == 'reboot':
             quiet_until = time.monotonic() + 30       # it answers for a moment longer, then not until it is up

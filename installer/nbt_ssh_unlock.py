@@ -635,9 +635,7 @@ def restore_ssh(host=None, gateway_ip=None, source=None, state_file=None, log=la
         if record['vin'] != vin or record['identity'] != identity:
             raise UnlockError('The connected head unit does not match the one that was opened.')
         reached[0] = True
-        hu_ip = read_hu_ip(client, _pc_addresses(pc_addresses))
-        if record['hu_ip'] != hu_ip:
-            raise UnlockError('The head-unit address changed from the saved record; no close was sent.')
+        hu_ip = read_hu_ip(client, _pc_addresses(pc_addresses))   # not the record's: the NBT can take another after a restart
         current = read_debug_state(client)
         if current == 0xff:
             raise UnlockError('The head unit reports an undefined debug state; no close was sent.')
