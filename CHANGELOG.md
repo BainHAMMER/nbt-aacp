@@ -11,6 +11,11 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Cluster and head-up display
 
+- **The songs coming up, as a list in the cluster (CarPlay).** A turn of the roller or a push opens it with the song playing in
+  focus, a push on another song plays it, on the one playing it plays or pauses, two quick ones start it over. Up to 500 songs of
+  the iPhone's queue; an app without a queue, and Android Auto, keep next / previous. iDrive's own list no longer opens over
+  ours. In Apple's Music the phone's repeat sign may flicker once at the first song of a new playlist, see
+  `docs/CLUSTER-LISTS.md` (S1rWellingt0n, #313): car (F32 with a 6WA, parked).
 - **6WA clusters need no option files any more.** The plug-in finds out by itself which one it is (6WA-extended or
   6WA-full), where it sits on the MOST bus and whether the guidance is on the HUD. Your files still work, and
   `cluster-f15-hud-off` and `guidance-active-off` switch the new part off (logisk, #304): car (F10 and X3 F25 with

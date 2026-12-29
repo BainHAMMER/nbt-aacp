@@ -4322,7 +4322,7 @@ static void oeSyncRowLabel(int kind){
 //           (MOV EAX,[EBX+ESI*4+disp32]; TEST EAX,EAX; JZ): disp32 is the table offset, and it must occur once
 //   mode    the index of "CDMM_OE" in the mode-name table (an array of string pointers in .rodata)
 //   field   the current-mode field: the first `8b b3 <disp32>` after that push (openCurrentState's MOV ESI,[EBX+d])
-// The app object is found in writable memory by its vtable word and checked; the OE slot is then read. While the slot
+// The app object is found in writable memory by its vtable word, a sane mode and an object in its OE slot. While the slot
 // is still 0 (HmiMain3D has not filled the table yet) the hook tries again later. Once filled it writes 0. Any value
 // missing, found twice or out of range: one log line and nothing written. On by itself, no switch file.
 static sigjmp_buf g_olJump;
@@ -4337,6 +4337,7 @@ static unsigned long g_olApp=0;       // the live app object
 static unsigned int g_olOld=0;        // the slot value before the write, for destroy()
 static bool g_olDone=false;           // written
 static bool g_olGiveUp=false;         // stop trying (unresolvable or ambiguous)
+static int g_olFails=0;               // tries that resolved nothing or ended in a fault: three, then no more
 static int g_olResolveFailLogged=0;
 
 // A word that points at a short NUL-terminated printable string (a mode-name table entry)
@@ -4423,48 +4424,45 @@ static void olAttempt(){
     if(g_olDone||g_olGiveUp){ pthread_mutex_unlock(&g_olMu); return; }
     const int n=oeMaps(g_olMaps,1024);
     if(!n){ pthread_mutex_unlock(&g_olMu); return; }
-    if(!olResolve(g_olMaps,n)){ pthread_mutex_unlock(&g_olMu); return; }
+    if(!olResolve(g_olMaps,n)){ g_olGiveUp=++g_olFails>=3; pthread_mutex_unlock(&g_olMu); return; }
     const unsigned long need=(g_olCurOff>g_olTableOff+4UL*(unsigned long)g_olMode?
                               g_olCurOff:g_olTableOff+4UL*(unsigned long)g_olMode)+4;
     const unsigned int wantVt=(unsigned int)g_olVt;
-    unsigned long app=0; char msg[240];
+    unsigned long app=0; unsigned int cur=0; int found=0; char msg[240];
     struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
     if(sigsetjmp(g_olJump,1)==0){
-        for(int i=0;i<n&&!app;++i){
+        for(int i=0;i<n;++i){
             if(!g_olMaps[i].w)continue;
             const unsigned long long rs=(g_olMaps[i].start+3ULL)&~3ULL,re=g_olMaps[i].end&~3ULL;
             if(rs+4>re)continue;
             const unsigned int* p=(const unsigned int*)(unsigned long)rs;
             const unsigned int* q=(const unsigned int*)(unsigned long)re;
-            for(;p<q&&!app;++p){
+            for(;p<q;++p){
                 if((unsigned long)*p!=(unsigned long)wantVt)continue;
                 const unsigned long cand=(unsigned long)p;
                 if(cand+need>g_olMaps[i].end)continue;
                 if(*(volatile unsigned int*)(cand+g_olCurOff)>=64)continue;   // current-mode field must be sane
-                app=cand;
+                const unsigned int c=*(volatile unsigned int*)(cand+g_olTableOff+4UL*(unsigned long)g_olMode);
+                if(!c||!oeClassTi(g_olMaps,n,c))continue;   // not filled yet, or only a copy of the address: a stack, our g_olVt
+                app=cand; cur=c; ++found;
             }
         }
-        if(app){
+        if(found>1){
+            g_olGiveUp=true;
+            snprintf(msg,sizeof msg,"one-list: %d app objects found -- nothing written",found);
+            plog(msg,0);
+        } else if(app){
             const unsigned long slot=app+g_olTableOff+4UL*(unsigned long)g_olMode;
-            const unsigned int cur=*(volatile unsigned int*)slot;
-            if(cur==0){
-                // the table is not filled yet: try again later (nothing logged per retry)
-            } else if(!oeClassTi(g_olMaps,n,cur)){
-                g_olGiveUp=true;
-                snprintf(msg,sizeof msg,"one-list: slot 0x%lx holds 0x%x, not a valid object -- nothing written",slot,cur);
-                plog(msg,0);
-            } else {
-                *(volatile unsigned int*)slot=0;
-                g_olApp=app; g_olOld=cur; g_olDone=true;
-                const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
-                snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
-                         app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
-                plog(msg,0);
-            }
+            *(volatile unsigned int*)slot=0;
+            g_olApp=app; g_olOld=cur; g_olDone=true;
+            const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
+            snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
+                     app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
+            plog(msg,0);
         }
-        // app==0: the app object is not on the heap yet, try again later (nothing logged per retry)
+        // app==0: no object, or its table is not filled yet: try again later (nothing logged per retry)
     } else {
-        g_olGiveUp=true;
+        g_olGiveUp=++g_olFails>=3;   // iDrive can give memory back during the scan (speedLockHook)
         plog("one-list: fault while scanning for the app object",0);
     }
     sigaction(SIGSEGV,&old,NULL);
@@ -4505,7 +4503,7 @@ static void olRestore(){
         plog(restored?"one-list: old slot pointer restored on destroy()"
                      :"one-list: slot not restored on destroy() (changed or app object gone)",0);
     }
-    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olResolveFailLogged=0;
+    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olFails=0; g_olResolveFailLogged=0;
     pthread_mutex_unlock(&g_olMu);
 }
 

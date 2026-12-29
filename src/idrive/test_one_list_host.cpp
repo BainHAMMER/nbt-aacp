@@ -199,6 +199,7 @@ static unsigned long g_olApp=0;
 static unsigned int g_olOld=0;
 static bool g_olDone=false;
 static bool g_olGiveUp=false;
+static int g_olFails=0;
 static int g_olResolveFailLogged=0;
 
 static int olIsStrEntry(const OeMap* m,int n,unsigned long w){
@@ -272,47 +273,44 @@ static void olAttempt(){
     if(g_olDone||g_olGiveUp){ pthread_mutex_unlock(&g_olMu); return; }
     const int n=oeMaps(g_olMaps,1024);
     if(!n){ pthread_mutex_unlock(&g_olMu); return; }
-    if(!olResolve(g_olMaps,n)){ pthread_mutex_unlock(&g_olMu); return; }
+    if(!olResolve(g_olMaps,n)){ g_olGiveUp=++g_olFails>=3; pthread_mutex_unlock(&g_olMu); return; }
     const unsigned long need=(g_olCurOff>g_olTableOff+4UL*(unsigned long)g_olMode?
                               g_olCurOff:g_olTableOff+4UL*(unsigned long)g_olMode)+4;
     const unsigned int wantVt=(unsigned int)g_olVt;
-    unsigned long app=0; char msg[240];
+    unsigned long app=0; unsigned int cur=0; int found=0; char msg[240];
     struct sigaction sa,old; memset(&sa,0,sizeof sa); sa.sa_handler=olSegvGuard; sigaction(SIGSEGV,&sa,&old);
     if(sigsetjmp(g_olJump,1)==0){
-        for(int i=0;i<n&&!app;++i){
+        for(int i=0;i<n;++i){
             if(!g_olMaps[i].w)continue;
             const unsigned long long rs=(g_olMaps[i].start+3ULL)&~3ULL,re=g_olMaps[i].end&~3ULL;
             if(rs+4>re)continue;
             const unsigned int* p=(const unsigned int*)(unsigned long)rs;
             const unsigned int* q=(const unsigned int*)(unsigned long)re;
-            for(;p<q&&!app;++p){
+            for(;p<q;++p){
                 if((unsigned long)*p!=(unsigned long)wantVt)continue;
                 const unsigned long cand=(unsigned long)p;
                 if(cand+need>g_olMaps[i].end)continue;
                 if(*(volatile unsigned int*)(cand+g_olCurOff)>=64)continue;
-                app=cand;
+                const unsigned int c=*(volatile unsigned int*)(cand+g_olTableOff+4UL*(unsigned long)g_olMode);
+                if(!c||!oeClassTi(g_olMaps,n,c))continue;   // not filled yet, or only a copy of the address: a stack, our g_olVt
+                app=cand; cur=c; ++found;
             }
         }
-        if(app){
+        if(found>1){
+            g_olGiveUp=true;
+            snprintf(msg,sizeof msg,"one-list: %d app objects found -- nothing written",found);
+            plog(msg,0);
+        } else if(app){
             const unsigned long slot=app+g_olTableOff+4UL*(unsigned long)g_olMode;
-            const unsigned int cur=*(volatile unsigned int*)slot;
-            if(cur==0){
-                // not filled yet
-            } else if(!oeClassTi(g_olMaps,n,cur)){
-                g_olGiveUp=true;
-                snprintf(msg,sizeof msg,"one-list: slot 0x%lx holds 0x%x, not a valid object -- nothing written",slot,cur);
-                plog(msg,0);
-            } else {
-                *(volatile unsigned int*)slot=0;
-                g_olApp=app; g_olOld=cur; g_olDone=true;
-                const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
-                snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
-                         app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
-                plog(msg,0);
-            }
+            *(volatile unsigned int*)slot=0;
+            g_olApp=app; g_olOld=cur; g_olDone=true;
+            const unsigned int curMode=*(volatile unsigned int*)(app+g_olCurOff);
+            snprintf(msg,sizeof msg,"one-list: cleared OE slot app=0x%lx slot=0x%lx (table +0x%lx, mode %d, was 0x%x, cur mode %d, vt=0x%lx)",
+                     app,slot,g_olTableOff,g_olMode,cur,curMode,g_olVt);
+            plog(msg,0);
         }
     } else {
-        g_olGiveUp=true;
+        g_olGiveUp=++g_olFails>=3;
         plog("one-list: fault while scanning for the app object",0);
     }
     sigaction(SIGSEGV,&old,NULL);
@@ -337,7 +335,7 @@ static void olRestore(){
         plog(restored?"one-list: old slot pointer restored on destroy()"
                      :"one-list: slot not restored on destroy() (changed or app object gone)",0);
     }
-    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olResolveFailLogged=0;
+    g_olDone=false; g_olApp=0; g_olGiveUp=false; g_olFails=0; g_olResolveFailLogged=0;
     pthread_mutex_unlock(&g_olMu);
 }
 // ===================== end of the copied code =====================
@@ -352,7 +350,7 @@ static int oeMaps(OeMap* out,int omax){
 }
 static void olReset(){
     g_olVt=0; g_olTableOff=0; g_olMode=-1; g_olCurOff=0;
-    g_olApp=0; g_olOld=0; g_olDone=false; g_olGiveUp=false; g_olResolveFailLogged=0;
+    g_olApp=0; g_olOld=0; g_olDone=false; g_olGiveUp=false; g_olFails=0; g_olResolveFailLogged=0;
     g_logs.clear();
 }
 
@@ -490,6 +488,39 @@ int main(){
         olAttempt();
         check("nothing written while the slot is 0",*(volatile unsigned int*)u.slot==0&&!g_olDone);
     }
+    {   // the vtable's address is in other places too (a stack, the plugin's own g_olVt), before the app object: passed over
+        static const unsigned kSlot[2]={0,0x12345};
+        for(int i=0;i<2;++i){
+            MadeUp u=buildMadeUp();
+            olReset();
+            put32(kBase+0x1100,u.VT_app);
+            put32(kBase+0x1100+kTableOff+4*kMode,kSlot[i]);
+            g_case=i?"made-up: a copy of the address, rubbish behind it":"made-up: a copy of the address, zeros behind it";
+            olAttempt();
+            check("the real object's slot is cleared",*(volatile unsigned int*)u.slot==0&&g_olDone);
+        }
+    }
+    {   // two objects that both pass: which one is the app's is not known
+        MadeUp u=buildMadeUp();
+        olReset();
+        put32(kBase+0x4000,u.VT_app);
+        put32(kBase+0x4000+kTableOff+4*kMode,u.CTL);
+        g_case="made-up: two app objects";
+        olAttempt();
+        check("nothing is written",*(volatile unsigned int*)u.slot==u.CTL&&!g_olDone&&g_olGiveUp);
+    }
+    {   // iDrive gives a block back during the scan: the next try finds the object; three times: no more
+        MadeUp u=buildMadeUp();
+        olReset();
+        g_testMaps[3]=g_testMaps[2];
+        g_testMaps[2].start=kBase+0x100000; g_testMaps[2].end=kBase+0x101000; g_testN=4;   // not mapped
+        g_case="made-up: a block given back";
+        olAttempt();
+        check("a fault does not end it",!g_olDone&&!g_olGiveUp);
+        g_testMaps[2]=g_testMaps[3]; g_testN=3;
+        olAttempt();
+        check("the next try clears the slot",*(volatile unsigned int*)u.slot==0&&g_olDone);
+    }
     {   // our source already current: the current mode is the OE mode; the hook still clears the slot
         MadeUp u=buildMadeUp();
         olReset();
@@ -508,6 +539,8 @@ int main(){
         olReset(); g_testN=3; g_testMaps[0]=u.ro; g_testMaps[1]=u.ex; g_testMaps[2]=u.heap;
         olAttempt();
         check("nothing is written",*(volatile unsigned int*)u.slot==u.CTL&&!g_olDone);
+        olAttempt(); olAttempt();
+        check("not searched for again and again",g_olGiveUp);
     }
     {   // found twice: a second reference to CDMM_OE, the finder will not guess
         MadeUp u=buildMadeUp();
