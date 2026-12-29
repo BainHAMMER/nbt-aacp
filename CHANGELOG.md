@@ -192,6 +192,10 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 
 ### Installer and web page
 
+- **The installer asks for less.** The USB stick comes first, is found when you plug it in, and is formatted only if it has to be,
+  after a question. For the network cable the IP address and the password are enough, the port is found by itself; the slot, the port
+  and the user are under **Advanced**. After an install over the cable it offers the restart: host (Windows, not in a car).
+- **"Reboot head unit" works with the USB way too,** over an ENET cable, without SSH or a password: host.
 - **TERMINAL_UI doesn't have to be coded, the instructions were wrong.** Only REMOTE_HMI counts, or SRM. Switching TERMINAL_UI on
   turned the iDrive screen black in several cars (jordan-trahanov, LaMD97 and others, put together by logisk, discussion 453): car.
 - **"Save diagnostic logs" takes personal data out of the zip:** street names, phone names and numbers, Wi-Fi names, addresses

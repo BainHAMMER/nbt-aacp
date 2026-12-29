@@ -187,16 +187,16 @@ three real `HmiMain3D` builds (`003_005_001`, `003_012_003`, and the emulator's 
 ## The installer
 
 `installer/nbt_aa_installer.py` (Windows .exe: `installer\dist\NBT-AndroidAuto-Installer.exe`, built with
-`installer\build_windows.ps1`) has a **Method** choice:
+`installer\build_windows.ps1`) installs one of two ways:
 
-- **SSH (head unit):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
+- **Network cable (SSH):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
   for normal mode, guard/srm.cfg for SRM). The slot can be automatic (the other than the running one) or A/B.
   Uninstall queues an uninstall request.
-- **USB stick:** the user selects the slot not in use (default), A or B, and optionally **Install with SRM**.
+- **USB stick:** into the slot not in use (default), or A or B under **Advanced**, optionally with **Install with SRM**.
   The installer builds the SWIP update from the bundled payload (staged files, bootstrap files, request last) and writes `UPD12345.BIN`
   to the selected folder or removable drive (the car's **Settings > Software update** looks for `UPD*.BIN`). **Uninstall** in USB mode writes a tiny
-  `UPD12345.BIN` containing only the uninstall request. **Format the drive as FAT32 first** works for a
-  Windows drive root and refuses fixed disks and `C:`.
+  `UPD12345.BIN` containing only the uninstall request. A stick that isn't FAT32 is formatted after a question (`--format`
+  on the command line): Windows drive roots only, never fixed disks or `C:`.
 
 Both methods are only transports for the same staged package and boot service. Uninstall finishes on the next start
 of the head unit; no service processes are running yet when the guard/loader service runs.

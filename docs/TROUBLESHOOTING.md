@@ -64,8 +64,7 @@ It isn't running at all:
 **A new version only goes in when the head unit really restarts.** Ignition off and on again isn't enough: it stays awake for a few
 minutes. Any one of these does it, but not while the box on the screen is counting down its 2 minutes:
 
-- **With the installer and an ENET cable**, no SSH or password needed. Ignition on, set **Method** to **SSH (head unit)**, leave the
-  password empty and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
+- **With the installer and an ENET cable**, no SSH or password needed. Ignition on and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
   `No gateway found`, check the cable and the ignition, and let the installer through the Windows firewall.
 - **Let the car go to sleep.** Lock it, keep the key well away and wait until the Start/Stop button and the light switch are dark.
   Often that takes 3 to 10 minutes, give it 30 to be sure, or leave it overnight. Then turn the ignition on.
