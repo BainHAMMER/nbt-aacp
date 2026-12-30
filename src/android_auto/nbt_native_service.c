@@ -766,6 +766,107 @@ static int carplay_retry_s(int failures)
     return s > 30 ? 30 : s;
 }
 
+/* Unsigned decimal integer after option flag `opt` (e.g. "-b" or "-d") in `s`. */
+static int opt_uint(const char* s, const char* opt, unsigned* v)
+{
+    const size_t n = strlen(opt);
+    const char* p = s;
+    while ((p = strstr(p, opt)) != 0) {
+        if (p == s || p[-1] == ' ' || p[-1] == '\t') {
+            const char* q = p + n;
+            if (*q == ' ' || *q == '\t' || (*q >= '0' && *q <= '9')) {
+                char* end = 0;
+                unsigned long u;
+                while (*q == ' ' || *q == '\t')
+                    ++q;
+                if (*q >= '0' && *q <= '9') {
+                    u = strtoul(q, &end, 10);
+                    if (end != q && (*end == '\0' || *end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')) {
+                        *v = (unsigned)u;
+                        return 1;
+                    }
+                }
+            }
+        }
+        p += n;
+    }
+    return 0;
+}
+
+/* End BMW's pre-boot USB handlers holding this exact bus/device (aoap-switch and io-fs-media -dpfs).
+ * Modeled after cp_usb.c:end_ipod_handlers(): called only when --switch-aa hits EBUSY (code=16) on a known
+ * Android phone, and never touches handlers of other bus:dev addresses, USB sticks, or BT/iPod/qdb services. */
+static int end_android_usb_handlers(int bus, int devno)
+{
+    FILE* f;
+    char line[1024];
+    pid_t pids[8];
+    int n = 0, i, t;
+    if (bus < 0 || devno < 0)
+        return 0;
+    f = popen("pidin arg", "r");
+    if (!f) {
+        logt("USB busy (bus %d device %d): pidin did not run\n", bus, devno);
+        return 0;
+    }
+    while (fgets(line, sizeof(line), f) && n < 8) {
+        unsigned pid = 0, b = 0, d = 0;
+        int consumed = 0, match = 0;
+        char exe[256];
+        const char* base;
+        const char* rest;
+        if (sscanf(line, "%u %255s%n", &pid, exe, &consumed) < 2 || (pid_t)pid == getpid())
+            continue;
+        rest = line + consumed;
+        base = strrchr(exe, '/');
+        base = base ? base + 1 : exe;
+        if (!strcmp(base, "aoap-switch")) {
+            if (opt_uint(rest, "-b", &b) && opt_uint(rest, "-d", &d) &&
+                b == (unsigned)bus && d == (unsigned)devno)
+                match = 1;
+        } else if (!strcmp(base, "io-fs-media") && strstr(rest, "-dpfs")) {
+            const char* dp = strstr(rest, "device=");
+            if (dp) {
+                char* end1 = 0;
+                char* end2 = 0;
+                unsigned long ub = strtoul(dp + 7, &end1, 10);
+                if (end1 != dp + 7 && *end1 == ':') {
+                    unsigned long ud = strtoul(end1 + 1, &end2, 10);
+                    if (end2 != end1 + 1 &&
+                        (*end2 == ':' || *end2 == ',' || *end2 == ' ' || *end2 == '\t' ||
+                         *end2 == '\0' || *end2 == '\r' || *end2 == '\n') &&
+                        ub == (unsigned long)bus && ud == (unsigned long)devno)
+                        match = 1;
+                }
+            }
+        }
+        if (!match)
+            continue;
+        line[strcspn(line, "\r\n")] = 0;
+        logt("USB busy (bus %d device %d): ending the car's handler: %.160s\n", bus, devno, line);
+        pids[n++] = (pid_t)pid;
+        kill((pid_t)pid, SIGTERM);
+    }
+    pclose(f);
+    /* Wait up to 1 s, then SIGKILL. Car 2026-12-30 (F34, 2 boots): both aoap-switch and io-fs-media -dpfs
+     * ignored SIGTERM and only exited on SIGKILL (matching io-fs-media -dipod in cp_usb.c). */
+    for (t = 0; t < 10 && n; ++t) {
+        int alive_any = 0;
+        for (i = 0; i < n; ++i)
+            alive_any |= kill(pids[i], 0) == 0;
+        if (!alive_any)
+            break;
+        usleep(100000);
+    }
+    for (i = 0; i < n; ++i) {
+        if (kill(pids[i], 0) == 0) {
+            logt("USB busy: process %d still there: SIGKILL\n", (int)pids[i]);
+            kill(pids[i], SIGKILL);
+        }
+    }
+    return n;
+}
+
 /* USB reset of the phone through oneplus_native --reset (see oneplus_aoa.c); log of the last one in reset.log */
 static void reset_phone(int bus, int device, int type, int n)
 {
@@ -1441,7 +1542,7 @@ int main(int argc, char** argv)
     int unticked = 0;
     int reconnect = 0; /* the session ended for a new DPI (RECONNECT_FILE): the phone again, not a failed attempt */
     (void)argv;
-    int guard = -1, lock = -1, bus, device, type, attempts = 0, resets = 0;
+    int guard = -1, lock = -1, bus, device, type, attempts = 0, resets = 0, busy_tries = 0, busy_bus = -1, busy_dev = -1;
     long long absent_since = 0;
     int live = 0, wal = 0, gate = 0, hw = 0, res720 = 0, center = 0, ana = 0, right = 0, dmode = 0; /* mode switches */
     int dmode_want60 = 1; /* decoder mode frame rate (its display shape: g_dmode_sharp, layout_session) */
@@ -2010,6 +2111,8 @@ int main(int argc, char** argv)
                                                                            : "no Wi-Fi stick");
         if (!type) {
             attempts = 0;
+            busy_tries = 0;
+            busy_bus = busy_dev = -1;
             /* gone for more than 10 s: really unplugged (a USB reset of ours only makes it vanish for a moment) */
             if (!absent_since)
                 absent_since = ms();
@@ -2150,13 +2253,40 @@ int main(int argc, char** argv)
             end(&sw);
             if (stopping)
                 break;
-            /* no AOA answer at all: not an Android phone (USB stick, other device): leave it alone until it is unplugged */
+            /* no AOA answer: distinguish EBUSY (pre-boot OEM handler holding the port) from non-Android devices */
             if (!log_has("switch.log", "AOA_PROTOCOL_OK")) {
+                char busy_tok[40];
+                snprintf(busy_tok, sizeof(busy_tok), "AOA_ATTACH_FAILED code=%d", EBUSY);
+                if (log_has("switch.log", busy_tok)) {
+                    if (bus != busy_bus || device != busy_dev) {
+                        busy_bus = bus;
+                        busy_dev = device;
+                        busy_tries = 0;
+                    }
+                    if (++busy_tries <= 3) {
+                        int released = end_android_usb_handlers(bus, device);
+                        logt("AOA switch busy (%d of 3, bus %d device %d, released %d handler(s)): retrying\n",
+                             busy_tries, bus, device, released);
+                        usleep(300000);
+                        continue;
+                    }
+                    logt("AOA switch still busy after 3 tries (bus %d device %d): replug required\n", bus, device);
+                    ignore_dev(bus, device, found_v, found_p);
+                    report("replug_required", session);
+                    busy_tries = 0;
+                    busy_bus = busy_dev = -1;
+                    sleep(1);
+                    continue;
+                }
                 ignore_dev(bus, device, found_v, found_p);
                 report("unsupported_device", session);
+                busy_tries = 0;
+                busy_bus = busy_dev = -1;
                 sleep(1);
                 continue;
             }
+            busy_tries = 0;
+            busy_bus = busy_dev = -1;
             sleep(1);
             if (find_phone(&bus, &device) != PHONE_ACCESSORY) {
                 ++attempts;
